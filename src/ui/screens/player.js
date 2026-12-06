@@ -9,7 +9,8 @@ import { portrait, flag, crest, ovrPill, posPill, meter, modal, closeModal, toas
   from '../components.js';
 import { avgRating, happiness, renewalDemand, TRAINING, contractExpiring }
   from '../../game/progress.js';
-import { fitRating, fitLabel, FORMATIONS } from '../../game/tactics.js';
+import { fitRating, fitLabel, FORMATIONS, placementOf, assignTo }
+  from '../../game/tactics.js';
 
 export function openPlayer(app, playerId) {
   const g = app.game;
@@ -29,6 +30,7 @@ export function openPlayer(app, playerId) {
         seasonPanel(app, p),
         contractPanel(app, p, isMine),
         isMine ? moodPanel(app, p) : interestPanel(app, p))),
+    isMine ? selectionPanel(app, p) : null,
     positionsPanel(app, p),
   );
 
@@ -274,6 +276,42 @@ const row = (label, value) => h('div', {
   style: { display: 'flex', justifyContent: 'space-between', padding: '4px 0',
            borderBottom: '1px solid var(--line-soft)' },
 }, h('span.dim.tiny', label), h('span.num', value));
+
+/**
+ * Where he is in the matchday squad, and how to change it without dragging.
+ *
+ * The pitch is the quick way round this and should stay the quick way, but it
+ * cannot be the only way: a drop that lands between two cards used to do
+ * nothing at all, and nothing on the screen said why.
+ */
+function selectionPanel(app, p) {
+  const t = app.game.save.tactics;
+  const squad = app.game.mySquad();
+  const byId = new Map(squad.map((q) => [q.id, q]));
+  const at = placementOf(t, p.id);
+  const slots = FORMATIONS[t.formation]?.slots || [];
+  const idx = (t.lineup || []).indexOf(p.id);
+  const where = at === 'xi'
+    ? `Starting at ${(t.shape || slots)[idx]?.[0] || '—'}`
+    : at === 'bench' ? 'Named among the substitutes' : 'Not in the matchday squad';
+
+  const move = (to) => () => {
+    const r = assignTo(t, p, to, byId);
+    toast(r.message, r.ok ? '' : 'warn');
+    if (r.ok) { closeModal(); app.refresh(); }
+  };
+
+  const btn = (to, label, on) => h(`button.btn.sm${on ? '.on' : ''}`,
+    { onclick: move(to), disabled: on }, label);
+
+  return h('div.panel', h('h3', 'Team selection'),
+    h('div.panel-body',
+      h('p.tiny.dim', { style: { marginBottom: '10px' } }, where),
+      h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } },
+        btn('xi', 'Put in the XI', at === 'xi'),
+        btn('bench', 'Name on the bench', at === 'bench'),
+        btn('reserve', 'Leave out', at === 'reserve'))));
+}
 
 /* --------------------------------------------------------------- actions */
 

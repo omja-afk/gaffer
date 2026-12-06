@@ -1,0 +1,249 @@
+/* Drawing the tactical view.
+ *
+ * Everything on this canvas comes out of pitchsim, which in turn only ever shows
+ * what the engine already decided. Nothing here changes the match; if the drawing
+ * and the scoreline ever disagreed, the drawing is wrong.
+ */
+
+import { h } from '../../core/dom.js';
+import { MARKS } from '../../game/pitchsim.js';
+
+const GRASS = ['#112e22', '#143427'];
+const LINE = 'rgba(236, 248, 243, 0.26)';
+
+/**
+ * A canvas that paints a pitchsim.
+ *
+ * Returns { el, start, stop, resize }. It owns its own animation frame rather
+ * than being driven by the matchday loop, because the loop runs at one tick a
+ * minute and football does not.
+ */
+export function tacticalView(pitchSim, opts) {
+  const canvas = h('canvas.md-pitch');
+  const el = h('div.md-stage-pitch', canvas);
+  const ctx = canvas.getContext('2d');
+
+  let raf = null, last = 0, w = 0, hgt = 0;
+
+  function resize() {
+    const r = el.getBoundingClientRect();
+    if (!r.width) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    w = r.width; hgt = r.height;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(hgt * dpr);
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${hgt}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function frame(now) {
+    // The screen can be replaced without anybody telling us; a loop left running
+    // against a detached canvas is a leak and a wasted frame every 16ms.
+    if (!canvas.isConnected) { if (raf) cancelAnimationFrame(raf); raf = null; return; }
+    raf = requestAnimationFrame(frame);
+    const dt = Math.min(90, now - (last || now));
+    last = now;
+    if (!w) { resize(); if (!w) return; }
+    if (!opts.paused?.()) pitchSim.tick(dt);
+    draw(ctx, w, hgt, pitchSim, opts);
+  }
+
+  return {
+    el,
+    canvas,
+    resize,
+    start() { if (!raf) { last = 0; resize(); raf = requestAnimationFrame(frame); } },
+    stop() { if (raf) { cancelAnimationFrame(raf); raf = null; } },
+  };
+}
+
+/* ------------------------------------------------------------------ paint */
+
+/* A pitch is 105 by 68. Stretching one to whatever shape the panel happens to be
+ * squashes the whole picture — a back four ends up looking like a back four
+ * standing on each other — so the playing surface keeps its own proportions and
+ * the panel letterboxes around it. */
+const ASPECT = 105 / 68;
+
+function draw(ctx, w, h, sim, opts) {
+  const margin = Math.max(8, Math.min(20, Math.min(w, h) * 0.035));
+  const availW = w - margin * 2, availH = h - margin * 2;
+  let pw = availW, ph = pw / ASPECT;
+  if (ph > availH) { ph = availH; pw = ph * ASPECT; }
+  const padX = (w - pw) / 2, padY = (h - ph) / 2;
+  const X = (x) => padX + (x / 100) * pw;
+  const Y = (y) => padY + (y / 100) * ph;
+  const pad = padX;
+
+  const shake = sim.state.shake || 0;
+  ctx.save();
+  if (shake > 0) {
+    ctx.translate((Math.random() - 0.5) * 6 * shake, (Math.random() - 0.5) * 6 * shake);
+  }
+
+  ctx.clearRect(-30, -30, w + 60, h + 60);
+  grass(ctx, w, h, padX, padY, pw, ph);
+  markings(ctx, X, Y, pw, ph);
+
+  // The ball's recent path, so a pass reads as a pass rather than a jump.
+  const tr = sim.state.trail;
+  if (tr.length > 1) {
+    ctx.strokeStyle = 'rgba(255,255,255,.22)';
+    ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(X(tr[0].x), Y(tr[0].y));
+    for (const p of tr) ctx.lineTo(X(p.x), Y(p.y));
+    ctx.stroke();
+  }
+
+  const r = Math.max(6.5, Math.min(15, Math.min(pw * 0.0135, ph * 0.0215)));
+  const holder = sim.state.holder;
+
+  // Away first so the home side reads on top when they overlap — the user's own
+  // team is the one being watched.
+  const order = [...sim.men].sort((a, b) => (a.side === 'home' ? 1 : 0) - (b.side === 'home' ? 1 : 0));
+  for (const m of order) {
+    if (m.off) continue;
+    const cx = X(m.x), cy = Y(m.y);
+    const col = m.side === 'home' ? opts.home : opts.away;
+    man(ctx, cx, cy, r, col, m, holder === m);
+  }
+
+  ball(ctx, X(sim.ball.x), Y(sim.ball.y), sim.ball.z, r);
+  ctx.restore();
+
+  if (sim.flash) flash(ctx, w, h, sim.flash, opts);
+}
+
+function grass(ctx, w, h, padX, padY, pw, ph) {
+  ctx.fillStyle = '#081a13';
+  ctx.fillRect(-30, -30, w + 60, h + 60);
+  ctx.fillStyle = GRASS[0];
+  ctx.fillRect(padX, padY, pw, ph);
+  // Mown bands across the pitch; seven of them, as a camera would show.
+  const bands = 7;
+  for (let i = 0; i < bands; i++) {
+    ctx.fillStyle = GRASS[i % 2];
+    ctx.fillRect(padX + (pw / bands) * i, padY, pw / bands + 0.5, ph);
+  }
+  // Vignette, so the eye goes to the middle where the ball is.
+  const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.25,
+                                     w / 2, h / 2, Math.max(w, h) * 0.72);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(1, 'rgba(0,0,0,.45)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+}
+
+function markings(ctx, X, Y, pw, ph) {
+  ctx.strokeStyle = LINE;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.rect(X(0), Y(0), pw, ph);
+  ctx.moveTo(X(50), Y(0)); ctx.lineTo(X(50), Y(100));
+  ctx.stroke();
+
+  // Centre circle: an ellipse, because the two axes are different lengths.
+  ctx.beginPath();
+  ctx.ellipse(X(50), Y(50), (MARKS.circleX / 100) * pw, (MARKS.circleY / 100) * ph,
+              0, 0, Math.PI * 2);
+  ctx.stroke();
+  dot(ctx, X(50), Y(50));
+
+  for (const side of [0, 1]) {
+    const sgn = side ? -1 : 1;
+    const base = side ? 100 : 0;
+    ctx.beginPath();
+    ctx.rect(X(base), Y(50 - MARKS.boxHalf),
+             (MARKS.boxDepth / 100) * pw * sgn, (MARKS.boxHalf * 2 / 100) * ph);
+    ctx.rect(X(base), Y(50 - MARKS.sixHalf),
+             (MARKS.sixDepth / 100) * pw * sgn, (MARKS.sixHalf * 2 / 100) * ph);
+    ctx.stroke();
+    dot(ctx, X(base + MARKS.spot * sgn), Y(50));
+    // Goal, drawn outside the line.
+    ctx.fillStyle = 'rgba(255,255,255,.14)';
+    ctx.fillRect(X(base) - (side ? 0 : 5), Y(50 - MARKS.goalHalf), 5,
+                 (MARKS.goalHalf * 2 / 100) * ph);
+    ctx.strokeRect(X(base) - (side ? 0 : 5), Y(50 - MARKS.goalHalf), 5,
+                   (MARKS.goalHalf * 2 / 100) * ph);
+  }
+}
+
+const dot = (ctx, x, y) => {
+  ctx.fillStyle = LINE;
+  ctx.beginPath(); ctx.arc(x, y, 1.8, 0, Math.PI * 2); ctx.fill();
+};
+
+function man(ctx, x, y, r, col, m, onBall) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,.55)';
+  ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
+  ctx.fillStyle = m.keeper ? col.keeper : col.kit;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+
+  ctx.lineWidth = onBall ? 2.4 : 1.2;
+  ctx.strokeStyle = onBall ? '#ffffff' : 'rgba(0,0,0,.42)';
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+
+  ctx.fillStyle = col.ink;
+  ctx.font = `700 ${Math.round(r * 1.05)}px Barlow, system-ui, sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(String(m.num), x, y + 0.5);
+
+  if (r >= 7) {
+    const surname = (m.name || '').split(' ').pop();
+    ctx.font = `600 ${Math.round(r * 0.78)}px Barlow, system-ui, sans-serif`;
+    ctx.textBaseline = 'top';
+    ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(0,0,0,.6)';
+    ctx.strokeText(surname, x, y + r + 2);
+    ctx.fillStyle = 'rgba(255,255,255,.88)';
+    ctx.fillText(surname, x, y + r + 2);
+  }
+}
+
+function ball(ctx, x, y, z, r) {
+  const lift = z * r * 1.6;
+  ctx.fillStyle = 'rgba(0,0,0,.34)';
+  ctx.beginPath();
+  ctx.ellipse(x, y, r * 0.42, r * 0.22, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(255,255,255,.5)';
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(x, y - lift, Math.max(3.2, r * 0.40), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function flash(ctx, w, h, f, opts) {
+  const t = Math.min(1, f.left / 320);
+  ctx.save();
+  ctx.globalAlpha = t;
+  const big = f.kind === 'goal';
+  const col = f.kind === 'goal' ? (f.side === 'home' ? opts.home.kit : opts.away.kit)
+    : f.kind === 'red' ? '#ff5a5a' : '#ffffff';
+
+  ctx.font = `800 ${big ? Math.round(w * 0.085) : Math.round(w * 0.04)}px `
+           + `"Barlow Condensed", Barlow, system-ui, sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = big ? 7 : 4;
+  ctx.strokeStyle = 'rgba(0,0,0,.65)';
+  ctx.strokeText(f.text, w / 2, h / 2);
+  ctx.fillStyle = col;
+  ctx.fillText(f.text, w / 2, h / 2);
+
+  if (f.sub) {
+    ctx.font = `700 ${Math.round(w * 0.024)}px Barlow, system-ui, sans-serif`;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(0,0,0,.65)';
+    ctx.strokeText(f.sub.toUpperCase(), w / 2, h / 2 + (big ? w * 0.062 : w * 0.034));
+    ctx.fillStyle = 'rgba(255,255,255,.92)';
+    ctx.fillText(f.sub.toUpperCase(), w / 2, h / 2 + (big ? w * 0.062 : w * 0.034));
+  }
+  ctx.restore();
+}

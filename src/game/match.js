@@ -16,6 +16,42 @@ const BASE_SEQUENCES = 0.285;      // attacking moves per team per minute
 const BASE_SHOT_RATE = 0.455;      // share of moves that end in a shot
 const BASE_CONVERSION = 0.112;     // expected goals per shot at reference quality
 
+/* How often one of your side's chances is handed to you to call, and how many
+ * minutes must pass before the next one. Every clear chance would turn a match
+ * into a quiz; one every quarter of an hour or so is a decision you feel. */
+const KEY_MOMENT_RATE = 0.34;
+const KEY_MOMENT_GAP = 11;
+
+/**
+ * The calls available when the game stops on one of your chances.
+ *
+ * Each is resolved against the player's own attributes, so "take him on" is a
+ * real option for a dribbler and a bad one for a centre-half, and squaring it
+ * is worth more the better the vision of the man with the ball.
+ */
+/**
+ * How likely a call is to come off, read straight off the player.
+ *
+ * The screen shows this number and the engine rolls against it, from here, so
+ * the odds you were given are the odds you got.
+ */
+export function callOdds(id, p) {
+  if (id === 'square') {
+    return clamp(0.48 + (p.vision * 0.6 + p.shortPass * 0.4 - 64) / 150, 0.30, 0.88);
+  }
+  if (id === 'dribble') {
+    return clamp(0.36 + (p.dribbling * 0.5 + p.agility * 0.3 + p.balance * 0.2 - 64) / 140,
+                 0.18, 0.80);
+  }
+  return 1;
+}
+
+export const CHANCE_CALLS = [
+  { id: 'shoot', name: 'Hit it', note: 'Take the shot on from here. No risk of losing it.' },
+  { id: 'square', name: 'Square it', note: 'Lay it off for a better-placed team-mate — if the pass finds him.' },
+  { id: 'dribble', name: 'Take him on', note: 'Beat the defender for a clear sight of goal, or lose it trying.' },
+];
+
 /* How likely each slot is to be the one taking the shot.
  *
  * Tuned so a lone striker ends up with roughly a fifth to a quarter of his team's
@@ -69,7 +105,8 @@ export function makeSide(club, xi, bench, tactics, opts = {}) {
 }
 
 /** A new live match. Call step() until state.finished. */
-export function createMatch({ home, away, rng, competition = 'League', neutral = false }) {
+export function createMatch({ home, away, rng, competition = 'League', neutral = false,
+                              keyMoments = false }) {
   home.homeAdv = neutral ? 0 : HOME_ADVANTAGE;
   away.homeAdv = 0;
 
@@ -83,6 +120,9 @@ export function createMatch({ home, away, rng, competition = 'League', neutral =
     competition,
     neutral,
     possessionTicks: { home: 0, away: 0 },
+    keyMoments,
+    pendingChance: null,
+    lastKeyMoment: -99,
   };
 
   const m = {
@@ -90,11 +130,25 @@ export function createMatch({ home, away, rng, competition = 'League', neutral =
     step: () => stepMinute(state, rng),
     runToEnd() {
       let guard = 0;
-      while (!state.finished && guard++ < 400) stepMinute(state, rng);
+      while (!state.finished && guard++ < 400) {
+        // Simming past a chance you were asked to call takes the safe option
+        // rather than leaving the shot unresolved.
+        if (state.pendingChance) resolveChance(state, 'shoot', rng);
+        stepMinute(state, rng);
+      }
+      if (state.pendingChance) resolveChance(state, 'shoot', rng);
       return result(state);
     },
     result: () => result(state),
     substitute: (side, offId, onId, slot) => doSub(state, side, offId, onId, slot, rng),
+    /** The chance waiting on your call, if there is one. */
+    pending: () => state.pendingChance,
+    /** Answer it. Returns the events the decision produced. */
+    decide(choice) {
+      const before = state.events.length;
+      resolveChance(state, choice, rng);
+      return state.events.slice(before);
+    },
   };
 
   push(state, 0, 'kickoff', 'big',
@@ -212,6 +266,25 @@ function shoot(state, side, opp, edge, rng) {
              + p.player.longShots * 0.2) - 62) / 110, 0.6, 1.3));
   if (!shooter) return;
 
+  /* A chance the manager gets to call.
+   *
+   * The engine stops here with nothing recorded, hands the decision out, and
+   * resolves the same shot once an answer comes back. The call moves the odds
+   * — and can lose the ball altogether — but it never writes the outcome, so a
+   * live match and the identical fixture simulated in the background still
+   * come from one model rather than two. */
+  if (state.keyMoments && side.isUser && !state.pendingChance
+      && state.minute - state.lastKeyMoment >= KEY_MOMENT_GAP
+      && edge > -0.16 && rng() < KEY_MOMENT_RATE) {
+    state.pendingChance = { side, opp, edge, shooter, minute: state.minute };
+    return;
+  }
+
+  shootFrom(state, side, opp, edge, rng, shooter);
+}
+
+/** The shot itself, once it is known who is taking it and from how good a spot. */
+function shootFrom(state, side, opp, edge, rng, shooter) {
   side.stats.shots++;
   shooter.shots++;
   shooter.rating += 0.045;
@@ -254,6 +327,53 @@ function shoot(state, side, opp, edge, rng) {
     push(state, state.minute, 'save', 'save', saveLine(shooter, keeper, rng), null, side);
     if (rng() < 0.33) side.stats.corners++;
   }
+}
+
+/**
+ * Play out the chance the manager was asked about.
+ *
+ * Squaring it and running at the defender can both end the move with nothing,
+ * which is the point: a call that only ever helped would not be a call.
+ */
+function resolveChance(state, choice, rng) {
+  const pc = state.pendingChance;
+  if (!pc) return;
+  state.pendingChance = null;
+  state.lastKeyMoment = state.minute;
+
+  const { side, opp, edge, shooter } = pc;
+  const sp = shooter.player;
+
+  if (choice === 'square') {
+    const mate = pickPlayer(side, SHOT_SHARE, rng, (p) => clamp(
+      0.7 + (p.player.positioning - 62) / 110, 0.6, 1.4), shooter);
+    if (mate && rng() < callOdds('square', sp)) {
+      shooter.rating += 0.12;
+      shootFrom(state, side, opp, edge + 0.26, rng, mate);
+    } else {
+      shooter.rating -= 0.18;
+      push(state, state.minute, 'blocked', 'info',
+           `${name(shooter)} looks for the square ball and a defender reads it. `
+           + 'The chance goes.', null, side);
+    }
+    return;
+  }
+
+  if (choice === 'dribble') {
+    if (rng() < callOdds('dribble', sp)) {
+      shooter.rating += 0.22;
+      shootFrom(state, side, opp, edge + 0.34, rng, shooter);
+    } else {
+      shooter.rating -= 0.22;
+      push(state, state.minute, 'blocked', 'info',
+           `${name(shooter)} tries to go round his man and is crowded out.`, null, side);
+    }
+    return;
+  }
+
+  // Hit it: a shade better than the engine would have managed unprompted,
+  // because the decision was made early, and nothing to lose.
+  shootFrom(state, side, opp, edge + 0.07, rng, shooter);
 }
 
 function scoreGoal(state, side, opp, shooter, rng, kind = 'open') {

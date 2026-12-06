@@ -171,6 +171,8 @@ const DEFAULTS = {
   portraits: true,       // pull official player photos from EA's ratings CDN
   crests: true,
   commentarySpeed: 'normal',
+  tacticalView: true,    // the 2D pitch alongside the commentary on matchday
+  keyMoments: true,      // stop on your side's clear chances and ask for a call
   autoSave: true,
   confirmAdvance: true,
   cloudSync: true,       // mirror the career to Supabase, if one is connected

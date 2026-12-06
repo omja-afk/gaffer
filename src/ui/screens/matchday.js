@@ -3,9 +3,12 @@
 
 import { h, icon, clear, mount } from '../../core/dom.js';
 import { crest, portrait, ovrPill, posPill, meter, modal, closeModal, toast,
-         performanceList, performanceHeader } from '../components.js';
-import { MENTALITIES, PRESSING, FORMATIONS, fitRating } from '../../game/tactics.js';
-import { getSettings } from '../../game/save.js';
+         performanceList, performanceHeader, matchRatingColour } from '../components.js';
+import { MENTALITIES, PRESSING, FORMATIONS, fitRating, shapeOf } from '../../game/tactics.js';
+import { getSettings, setSetting } from '../../game/save.js';
+import { createPitch } from '../../game/pitchsim.js';
+import { tacticalView } from './matchview.js';
+import { CHANCE_CALLS, callOdds as chanceOdds } from '../../game/match.js';
 
 const SPEEDS = { slow: 900, normal: 420, fast: 150, instant: 0 };
 
@@ -19,29 +22,61 @@ export function renderMatchday(app) {
   const homeClub = g.data.clubById.get(pm.home);
   const awayClub = g.data.clubById.get(pm.away);
 
+  const settings = getSettings();
   const ui = {
-    speed: getSettings().commentarySpeed,
+    speed: settings.commentarySpeed,
     playing: false,
     timer: null,
     sidePanel: 'stats',
+    showPitch: settings.tacticalView !== false,
   };
   app.matchUI = ui;
 
   /* ------------------------------------------------------------- layout */
 
-  const hGoals = h('div.g', '0');
-  const aGoals = h('div.g', '0');
-  const clock = h('div.md-clock', h('span', "0'"), h('small', 'KICK OFF'));
+  const hGoals = h('b.md-sb-goals', '0');
+  const aGoals = h('b.md-sb-goals', '0');
+  const clock = h('span.md-sb-clock', '00:00');
+  const ticker = h('div.md-ticker');
   const feed = h('div.md-feed');
   const side = h('div.md-side');
   const foot = h('div.md-foot');
 
+  /* The scoreboard the broadcast would put up: competition, both sides in three
+   * letters, the score, and a running clock. The clock counts seconds between
+   * engine minutes so it reads as a game being played rather than a list being
+   * stepped through — the minute underneath it is the real one. */
   const scoreBar = h('div.md-score',
-    h('div.md-team.a', h('b', homeClub?.name), crest(homeClub, 52)),
-    h('div.md-nums', hGoals, clock, aGoals),
-    h('div.md-team', crest(awayClub, 52), h('b', awayClub?.name)));
+    h('div.md-sb',
+      h('span.md-sb-comp', compCode(pm.competition)),
+      crest(homeClub, 20),
+      h('span.md-sb-team', abbr(homeClub?.name)),
+      hGoals, h('span.md-sb-dash', '–'), aGoals,
+      h('span.md-sb-team', abbr(awayClub?.name)),
+      crest(awayClub, 20),
+      clock),
+    ticker,
+    h('div.grow'),
+    h('div.md-live', h('i'), 'LIVE'));
 
-  const root = h('div.md', scoreBar, h('div.md-body', feed, side), foot);
+  /* ---------------------------------------------------- the tactical view */
+
+  const colours = kits(homeClub, awayClub);
+
+  const sim = createPitch(
+    { entries: m.state.home.onPitch, shape: shapeOf(m.state.home.tactics) },
+    { entries: m.state.away.onPitch, shape: shapeOf(m.state.away.tactics) });
+  app.matchSim = sim;
+
+  const lower = h('div.md-lower');
+  const chance = h('div.md-chance');
+  const view = tacticalView(sim, { ...colours, paused: () => false });
+  const stage = h('div.md-stage', view.el, lower, chance);
+  app.matchView = view;
+
+  const main = h(`div.md-main${ui.showPitch ? '' : '.no-pitch'}`, stage, feed);
+  const root = h('div.md', scoreBar, h('div.md-body', main, side), foot);
+  if (ui.showPitch) view.start();
 
   /* -------------------------------------------------------------- draw */
 
@@ -66,11 +101,28 @@ export function renderMatchday(app) {
     hGoals.textContent = String(m.state.home.goals);
     aGoals.textContent = String(m.state.away.goals);
     const mi = m.state.minute;
-    const label = m.state.finished ? 'FULL TIME'
-      : mi === 0 ? 'KICK OFF'
-      : mi > 90 ? `+${mi - 90}` : m.state.half === 2 ? 'SECOND HALF' : 'FIRST HALF';
-    clear(clock);
-    clock.append(h('span', `${Math.min(mi, 90)}'`), h('small', label));
+    clock.textContent = m.state.finished ? 'FT' : `${String(mi).padStart(2, '0')}:00`;
+    clock.classList.toggle('ft', m.state.finished);
+    const last = [...m.state.events].reverse()
+      .find((e) => ['goal', 'card-y', 'card-r', 'sub', 'injury', 'penalty'].includes(e.type));
+    clear(ticker);
+    if (last) {
+      ticker.append(
+        h(`span.md-tick-kind.${last.type}`, TICKER_LABEL[last.type] || ''),
+        h('span.md-tick-txt', `${last.minute}'  ${tickerName(last, m)}`));
+    }
+  };
+
+  /* Seconds between engine minutes. The engine knows nothing about them; this
+     only stops the clock from sitting still for most of a second. */
+  let clockStart = 0;
+  const runClock = () => {
+    if (m.state.finished || !ui.playing) return;
+    const span = SPEEDS[ui.speed] || 420;
+    const frac = Math.min(0.98, (performance.now() - clockStart) / span);
+    const secs = Math.floor(frac * 60);
+    clock.textContent = `${String(m.state.minute).padStart(2, '0')}:`
+                      + `${String(secs).padStart(2, '0')}`;
   };
 
   const drawSide = () => {
@@ -88,35 +140,112 @@ export function renderMatchday(app) {
 
   /* -------------------------------------------------------------- loop */
 
+  /* The possession tick the engine awarded for the minute just played — the
+     cumulative counters, differenced, because the engine does not record it. */
+  let possBefore = { home: 0, away: 0 };
+
+  const feedPitch = (evs) => {
+    if (!ui.showPitch) return;
+    const t = m.state.possessionTicks;
+    const possHome = (t.home - possBefore.home) >= (t.away - possBefore.away);
+    possBefore = { ...t };
+    sim.minute(m.state.minute, evs, {
+      budget: Math.max(150, SPEEDS[ui.speed] || 420),
+      possHome,
+    });
+  };
+
+  const drawLower = () => {
+    if (!ui.showPitch) return;
+    const c = sim.carrier();
+    if (!c) { lower.classList.remove('on'); return; }
+    if (lower.dataset.id === String(c.id)) return;
+    lower.dataset.id = String(c.id);
+    const club = c.side === 'home' ? homeClub : awayClub;
+    const live = (c.side === 'home' ? m.state.home : m.state.away)
+      .onPitch.find((p) => p.player.id === c.id);
+    clear(lower);
+    lower.classList.add('on');
+    lower.append(
+      h('span.md-lower-bar', { style: { background: colours[c.side].kit } }),
+      crest(club, 18),
+      h('b', c.name),
+      h('span.md-lower-pos', c.slot),
+      live ? h('span.md-lower-rate',
+        { style: { color: matchRatingColour(live.rating) } }, live.rating.toFixed(1)) : null);
+  };
+
   function tick() {
     if (m.state.finished) { stop(); finish(); return; }
-    m.step();
+    if (m.pending()) { stop(); askChance(); return; }
+    const evs = m.step();
+    feedPitch(evs);
+    clockStart = performance.now();
     drawScore();
     drawEvents();
     if (ui.sidePanel === 'stats') drawSide();
+    if (m.pending()) { stop(); askChance(); return; }
     if (m.state.finished) { stop(); finish(); }
   }
 
   function stop() {
     ui.playing = false;
     if (ui.timer) { clearInterval(ui.timer); ui.timer = null; }
+    if (ui.frameTimer) { clearInterval(ui.frameTimer); ui.frameTimer = null; }
     drawFoot();
   }
 
   function play() {
     if (m.state.finished) return;
+    chance.classList.remove('on');
     const delay = SPEEDS[ui.speed] ?? 420;
     if (delay === 0) {
-      while (!m.state.finished) m.step();
+      // Simming to the end answers any chance that is waiting rather than
+      // leaving the engine stopped mid-shot.
+      m.runToEnd();
       drawScore(); drawEvents(); drawSide(); stop(); finish();
       return;
     }
     ui.playing = true;
+    clockStart = performance.now();
     ui.timer = setInterval(tick, delay);
+    // The clock and the name bar move between engine minutes; the pitch has its
+    // own animation frame and does not need this.
+    ui.frameTimer = setInterval(() => { runClock(); drawLower(); }, 110);
     drawFoot();
   }
   ui.play = play;
   ui.stop = stop;
+
+  /* --------------------------------------------------------- your chances */
+
+  /**
+   * The engine has stopped on one of your side's chances and wants an answer.
+   *
+   * Nothing is recorded until a button here is pressed: no shot, no xG, no
+   * rating. The call shifts the odds the engine then rolls against, so the
+   * answer matters without the screen deciding the outcome.
+   */
+  function askChance() {
+    const pc = m.pending();
+    if (!pc) return;
+    const sp = pc.shooter.player;
+    clear(chance);
+    chance.classList.add('on');
+    chance.appendChild(h('div.md-chance-card',
+      h('div.md-chance-kick', `${m.state.minute}' · YOUR CALL`),
+      h('h4', `${sp.name} is through`),
+      h('div.md-chance-calls',
+        ...CHANCE_CALLS.map((c) => h('button.md-call', {
+          onclick: () => {
+            chance.classList.remove('on');
+            const evs = m.decide(c.id);
+            feedPitch(evs);
+            drawScore(); drawEvents(); drawSide();
+            if (!m.state.finished) play(); else { stop(); finish(); }
+          },
+        }, h('b', c.name), h('span', c.note), h('i', callOdds(c.id, sp)))))));
+  }
 
   function finish() {
     const res = m.result();
@@ -140,6 +269,7 @@ const EVENT_ICON = {
   goal: 'ball', save: 'whistle', 'shot-off': 'next', 'card-y': 'card', 'card-r': 'card',
   sub: 'swap', injury: 'injury', kickoff: 'whistle', halftime: 'whistle',
   fulltime: 'whistle', penalty: 'ball', offside: 'whistle', added: 'whistle',
+  blocked: 'whistle',
 };
 
 function eventNode(e, colour, names) {
@@ -284,7 +414,8 @@ function footControls(app, m, ui, ctl) {
         icon('chart'), 'Player Performance'),
       h('button.btn.pri', {
         onclick: () => {
-          app.liveMatch = null; app.matchCommitted = false;
+          app.matchView?.stop();
+          app.liveMatch = null; app.matchCommitted = false; app.matchSim = null;
           app.screen = 'hub'; app.render();
         },
       }, 'Continue', icon('next')),
@@ -300,7 +431,14 @@ function footControls(app, m, ui, ctl) {
     h('button.btn', { onclick: () => ctl.tick(), disabled: ui.playing }, 'Advance a Minute'),
     speed,
     h('div', { style: { flex: 1 } }),
-    h('button.btn', { onclick: () => openTouchline(app, m) }, icon('tactics'), 'Tactical View'),
+    h(`button.btn${ui.showPitch ? '.on' : ''}`, {
+      onclick: () => {
+        ui.showPitch = !ui.showPitch;
+        setSetting('tacticalView', ui.showPitch);
+        app.go('matchday');
+      },
+    }, icon('tactics'), ui.showPitch ? 'Tactical View' : 'Commentary Only'),
+    h('button.btn', { onclick: () => openTouchline(app, m) }, icon('whistle'), 'Touchline'),
     h(`button.btn${mine.subsLeft > 0 ? '.pri' : ''}`, {
       onclick: () => openSubs(app, m), disabled: mine.subsLeft <= 0,
     }, icon('swap'), `Substitutions · ${mine.subsLeft}`),
@@ -549,3 +687,132 @@ function showFullTime(app, res, m) {
    Resume button. */
 const ratingColour = (r) => (r >= 8 ? 'var(--r-elite)' : r >= 7 ? 'var(--r-great)'
   : r >= 6.2 ? 'var(--r-good)' : 'var(--r-poor)');
+
+/* ------------------------------------------------------------- scoreboard */
+
+/* Three letters for the scoreboard, the way a broadcast graphic does it: the
+   first word that is not a club-type prefix, so "Real Madrid" is MAD and
+   "1. FC Köln" is KOL rather than "1. " or "FC ". */
+const SKIP = new Set(['fc', 'afc', 'cf', 'ac', 'as', 'sc', 'ss', 'ssc', 'us', 'sv',
+                      'vfl', 'vfb', 'rc', 'cd', 'ud', 'sd', 'real', 'club', 'athletic',
+                      'atletico', 'atlético', 'olympique', 'deportivo', '1.', 'borussia']);
+function abbr(name) {
+  if (!name) return '---';
+  const words = name.replace(/[.()]/g, ' ').split(/\s+/).filter(Boolean);
+  const main = words.find((w) => !SKIP.has(w.toLowerCase())) || words[0] || name;
+  return main.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase().padEnd(3, main.slice(0, 1).toUpperCase());
+}
+
+/**
+ * A club colour as hue, saturation and lightness.
+ *
+ * The squad data carries both notations — some clubs are stored as hsl(), some
+ * as #rrggbb — so a parser that only understood one of them quietly reported
+ * "no clash" for every hex club, which is how Liverpool and Ipswich ended up on
+ * the pitch in the same red.
+ */
+function toHsl(colour) {
+  const c = String(colour || '').trim();
+  const m = /hsl\(\s*([\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%/i.exec(c);
+  if (m) return { h: +m[1] % 360, s: +m[2], l: +m[3] };
+
+  const hex = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);
+  if (!hex) return null;
+  const t = hex[1].length === 3 ? hex[1].split('').map((x) => x + x).join('') : hex[1];
+  const n = parseInt(t, 16);
+  const r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  const l = (mx + mn) / 2;
+  let hh = 0;
+  if (d) {
+    hh = mx === r ? ((g - b) / d + (g < b ? 6 : 0))
+       : mx === g ? ((b - r) / d + 2)
+       : ((r - g) / d + 4);
+    hh *= 60;
+  }
+  return { h: hh, s: d ? (d / (1 - Math.abs(2 * l - 1))) * 100 : 0, l: l * 100 };
+}
+
+/* Black text on a light shirt, white on a dark one. A club's own colour is the
+   dot's fill, and the shirt number sitting on it has to stay readable. */
+function inkOn(colour) {
+  const c = toHsl(colour);
+  return c && c.l > 58 ? '#10100f' : '#ffffff';
+}
+
+const TICKER_LABEL = {
+  goal: 'GOAL', 'card-y': 'YELLOW CARD', 'card-r': 'RED CARD',
+  sub: 'SUBSTITUTION', injury: 'INJURY', penalty: 'PENALTY',
+};
+
+function tickerName(e, m) {
+  const ids = [...m.state.home.onPitch, ...m.state.away.onPitch];
+  if (e.type === 'goal' && e.data?.scorer) {
+    return ids.find((p) => p.player.id === e.data.scorer)?.player.name || '';
+  }
+  // Everything else only has the sentence, so take the first name-shaped run of
+  // words out of it rather than inventing one.
+  const match = /([A-ZÁÉÍÓÚÑÖÜÅØ][\wáéíóúñöüåø'’-]+(?:\s[A-ZÁÉÍÓÚÑÖÜÅØ][\wáéíóúñöüåø'’-]+)?)/
+    .exec(e.text || '');
+  return match ? match[1] : '';
+}
+
+/** The chance of a call coming off, as the overlay prints it. */
+function callOdds(id, player) {
+  const p = chanceOdds(id, player);
+  return p >= 1 ? 'certain to get the shot away' : `${Math.round(p * 100)}% to come off`;
+}
+
+/* ------------------------------------------------------------------ kits */
+
+/* Two shirts a human could not tell apart on a top-down view. Hue alone is not
+   enough — a dark red and a dark maroon are 15 degrees and a world apart in
+   name, and identical as dots. */
+function clashes(a, b) {
+  const x = toHsl(a), y = toHsl(b);
+  if (!x || !y) return false;
+  let d = Math.abs(x.h - y.h);
+  if (d > 180) d = 360 - d;
+  const lowSat = x.s < 14 && y.s < 14;
+  return (lowSat || d < 42) && Math.abs(x.l - y.l) < 26;
+}
+
+/**
+ * What each side wears on the tactical view.
+ *
+ * Both clubs playing in their first colour is how the view looked on its first
+ * run — Ipswich and Liverpool in the same red, twenty-two indistinguishable
+ * dots. The away side changes, to its own second colour where that is distinct
+ * and to a neutral change strip where it is not, which is what actually happens.
+ */
+function kits(homeClub, awayClub) {
+  const hc = (homeClub?.colours || [])[0] || 'hsl(160 60% 45%)';
+  const ac = (awayClub?.colours || [])[0] || 'hsl(8 70% 56%)';
+  const alt = (awayClub?.colours || [])[1];
+  let away = ac;
+  if (clashes(hc, ac)) {
+    away = alt && !clashes(hc, alt) ? alt
+      : (toHsl(hc)?.l ?? 50) > 56 ? 'hsl(222 48% 26%)' : 'hsl(52 92% 62%)';
+  }
+  const keeper = (base, other) => {
+    const g = 'hsl(84 62% 52%)';
+    return clashes(g, base) || clashes(g, other) ? 'hsl(292 52% 62%)' : g;
+  };
+  return {
+    home: { kit: hc, keeper: keeper(hc, away), ink: inkOn(hc) },
+    away: { kit: away, keeper: keeper(away, hc), ink: inkOn(away) },
+  };
+}
+
+/* The competition in the corner of the scoreboard: initials when it has several
+   words, the first three letters when it does not. "Premier League" is PL, not
+   "PRE". */
+function compCode(name) {
+  if (!name) return 'LGE';
+  const words = String(name).split(/\s+/).filter((w) => /[A-Za-z]/.test(w));
+  if (words.length >= 2) {
+    return words.map((w) => w[0]).join('').toUpperCase().slice(0, 4);
+  }
+  return (words[0] || name).slice(0, 3).toUpperCase();
+}

@@ -533,26 +533,120 @@ table.tbl tbody tr.me:hover { background: rgba(243,175,156,.13); }
 
 .md { height: 100%; display: grid; grid-template-rows: auto 1fr auto; background: var(--bg); }
 
+/* The broadcast scoreboard: one compact bar, left-aligned, the way the game puts
+   it in the corner of the screen rather than a title card across the top. */
 .md-score {
-  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 22px;
-  padding: 20px 28px; border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; gap: 14px;
+  padding: 12px 20px; border-bottom: 1px solid var(--line);
   background: linear-gradient(180deg, var(--panel), var(--bg-2));
 }
-.md-team { display: flex; align-items: center; gap: 14px; }
-.md-team.a { justify-content: flex-end; }
-.md-team .crest { width: 52px; height: 52px; }
-.md-team b { font-family: var(--fd); font-size: 22px; text-transform: uppercase; letter-spacing: .02em; }
-.md-nums { display: flex; align-items: center; gap: 16px; }
-.md-nums .g { font-family: var(--fd); font-size: 54px; font-weight: 700; line-height: .9; font-variant-numeric: tabular-nums; }
-.md-clock {
-  text-align: center; min-width: 76px;
-  font-family: var(--fd); font-size: 20px; font-weight: 600; color: var(--acc);
+.md-sb {
+  display: flex; align-items: center; gap: 9px; height: 38px; padding: 0 4px 0 0;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  border: 1px solid var(--line); border-radius: 4px; overflow: hidden;
 }
-.md-clock small { display: block; font-size: 10px; letter-spacing: .15em; color: var(--ink-3); }
+.md-sb .crest { width: 20px; height: 20px; flex: none; }
+.md-sb-comp {
+  align-self: stretch; display: grid; place-items: center; padding: 0 10px;
+  background: var(--acc); color: var(--acc-ink);
+  font: 700 11px/1 var(--fd); letter-spacing: .12em;
+}
+.md-sb-team {
+  font: 600 15px/1 var(--fd); letter-spacing: .08em; color: var(--ink);
+  min-width: 34px; text-align: center;
+}
+.md-sb-goals {
+  font: 700 20px/1 var(--fd); font-variant-numeric: tabular-nums; color: var(--ink);
+  min-width: 15px; text-align: center;
+}
+.md-sb-dash { color: var(--ink-3); font-size: 14px; }
+.md-sb-clock {
+  margin-left: 4px; padding: 0 10px; align-self: stretch; display: grid; place-items: center;
+  border-left: 1px solid var(--line);
+  font: 600 14px/1 var(--fd); font-variant-numeric: tabular-nums; color: var(--acc);
+}
+.md-sb-clock.ft { color: var(--ink-3); }
+
+.md-ticker { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.md-tick-kind {
+  font: 700 9.5px/1 var(--fd); letter-spacing: .14em; padding: 4px 7px; border-radius: 2px;
+  background: var(--panel-3); color: var(--ink-2); white-space: nowrap;
+}
+.md-tick-kind.goal { background: var(--good); color: #0b1a10; }
+.md-tick-kind.card-y { background: var(--gold); color: #1a1403; }
+.md-tick-kind.card-r { background: var(--red); color: #fff; }
+.md-tick-txt {
+  font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis;
+}
+.md-live {
+  display: flex; align-items: center; gap: 6px; flex: none;
+  font: 700 10px/1 var(--fd); letter-spacing: .16em; color: var(--ink-2);
+}
+.md-live i { width: 7px; height: 7px; border-radius: 50%; background: var(--red);
+             animation: livepulse 1.6s ease-in-out infinite; }
+@keyframes livepulse { 50% { opacity: .25; } }
 
 .md-body { display: grid; grid-template-columns: minmax(0,1fr) 330px; overflow: hidden; }
-.md-feed { overflow-y: auto; padding: 18px 26px; }
+.md-main { display: grid; grid-template-rows: minmax(230px, 60%) minmax(0,1fr); min-height: 0; }
+.md-main.no-pitch { grid-template-rows: 0 minmax(0,1fr); }
+.md-main.no-pitch .md-stage { display: none; }
+.md-feed { overflow-y: auto; padding: 18px 26px; min-height: 0; }
 .md-side { border-left: 1px solid var(--line); overflow-y: auto; background: var(--bg-2); }
+
+/* ------------------------------------------------------------ the pitch */
+
+.md-stage { position: relative; min-height: 0; border-bottom: 1px solid var(--line);
+            background: #0c231b; overflow: hidden; }
+.md-stage-pitch { position: absolute; inset: 0; }
+.md-pitch { display: block; }
+
+/* The lower third: who has it, where he plays, how he is rated so far. */
+.md-lower {
+  position: absolute; left: 14px; bottom: 14px; z-index: 2;
+  display: none; align-items: center; gap: 9px; height: 32px; padding: 0 12px 0 0;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  border: 1px solid var(--line); border-radius: 3px;
+  backdrop-filter: blur(4px); overflow: hidden;
+}
+.md-lower.on { display: flex; }
+.md-lower-bar { width: 4px; align-self: stretch; }
+.md-lower .crest { width: 18px; height: 18px; }
+.md-lower b { font: 600 13px/1 var(--fb); color: var(--ink); white-space: nowrap; }
+.md-lower-pos {
+  font: 700 9.5px/1 var(--fd); letter-spacing: .1em; color: var(--ink-3);
+  border: 1px solid var(--line); border-radius: 2px; padding: 3px 5px;
+}
+.md-lower-rate { font: 700 13px/1 var(--fd); font-variant-numeric: tabular-nums; }
+
+/* Your call on a chance. The match is stopped behind it — nothing is recorded
+   until one of these is pressed. */
+.md-chance {
+  position: absolute; inset: 0; z-index: 4; display: none; place-items: center;
+  background: rgba(4, 10, 8, .62); backdrop-filter: blur(2px);
+  animation: fade .14s ease;
+}
+.md-chance.on { display: grid; }
+.md-chance-card { text-align: center; padding: 0 18px; max-width: 620px; }
+.md-chance-kick {
+  font: 700 10.5px/1 var(--fd); letter-spacing: .2em; color: var(--hi); margin-bottom: 8px;
+}
+.md-chance-card h4 {
+  margin: 0 0 14px; font: 700 clamp(20px, 2.4vw, 30px)/1.05 var(--fd);
+  text-transform: uppercase; letter-spacing: .02em; color: var(--ink);
+}
+.md-chance-calls { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.md-call {
+  width: 176px; padding: 11px 12px; text-align: left; cursor: pointer;
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px;
+  transition: border-color .12s, background .12s, transform .12s;
+}
+.md-call:hover { border-color: var(--acc); background: var(--panel-3); transform: translateY(-2px); }
+.md-call b { display: block; font: 700 14px/1 var(--fd); letter-spacing: .04em;
+             text-transform: uppercase; color: var(--ink); margin-bottom: 5px; }
+.md-call span { display: block; font-size: 11.5px; line-height: 1.45; color: var(--ink-3); }
+.md-call i { display: block; margin-top: 7px; font-style: normal;
+             font: 600 10.5px/1 var(--fd); letter-spacing: .08em; color: var(--acc); }
 
 .ev { display: grid; grid-template-columns: 44px 26px 1fr; gap: 11px; padding: 9px 0; align-items: start; }
 .ev + .ev { border-top: 1px solid var(--line-soft); }
@@ -777,10 +871,30 @@ table.tbl tbody tr.me:hover { background: rgba(243,175,156,.13); }
   background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius);
 }
 .bench-strip .fc { --fcw: 78px; flex: none; }
-.bench-slot.empty {
-  width: 78px; aspect-ratio: 5/7; flex: none; border: 1px dashed var(--ink-3);
-  border-radius: 3px; display: grid; place-items: center; color: var(--ink-3);
-  font: 700 20px var(--fd);
+/* Named .free, not .empty: the generic .empty state carries 34px of padding,
+   and inheriting it here shrank the drop target to a sliver of its own box. */
+.bench-slot.free {
+  width: 78px; aspect-ratio: 5/7; flex: none; padding: 0;
+  border: 1px dashed var(--line); border-radius: 4px;
+  background: color-mix(in srgb, var(--panel) 45%, transparent);
+  display: grid; place-items: center; align-content: center; gap: 4px;
+  color: var(--ink-3); transition: border-color .12s, background .12s;
+}
+.bench-slot.free .bench-plus { font: 700 22px/1 var(--fd); color: var(--ink-3); }
+.bench-slot.free .bench-free-label {
+  font-size: 9px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3);
+}
+.bench-slot.free.over { border-color: var(--acc); background: color-mix(in srgb, var(--acc) 16%, transparent); }
+
+/* A container lit up because a card is over it. The whole bench takes a drop,
+   so the whole bench has to look as though it will. */
+.zone-over { outline: 2px dashed var(--acc); outline-offset: -3px; }
+.bench-strip.zone-over { background: color-mix(in srgb, var(--acc) 10%, var(--bg-2)); }
+.res-grid { min-height: 96px; }
+.res-grid.zone-over { outline-offset: 2px; border-radius: var(--radius); }
+.res-empty {
+  grid-column: 1 / -1; align-self: center; text-align: center; color: var(--ink-3);
+  padding: 26px 10px;
 }
 /* --fcw must stay a LENGTH. The card sizes its type with calc(var(--fcw) * n),
    and a percentage there is read as a percentage of the parent FONT SIZE, not of

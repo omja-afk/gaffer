@@ -424,3 +424,82 @@ export function bestFormationFor(available) {
   }
   return best;
 }
+
+/* ------------------------------------------------------- squad selection */
+
+export const BENCH_SIZE = 7;
+
+/**
+ * Where a player currently is in the matchday squad.
+ * 'xi' | 'bench' | 'reserve'
+ */
+export function placementOf(tactics, playerId) {
+  if ((tactics.lineup || []).includes(playerId)) return 'xi';
+  if ((tactics.bench || []).includes(playerId)) return 'bench';
+  return 'reserve';
+}
+
+/**
+ * Move a player into the eleven, onto the bench, or out of the squad entirely,
+ * without a mouse.
+ *
+ * Dragging is the quick way to do this and the only way the screen used to
+ * offer, which left anybody whose drop landed a few pixels wide of a card with
+ * no way through at all. The profile calls this instead.
+ *
+ * Returns { ok, message } so the caller can say what happened.
+ */
+export function assignTo(tactics, player, where, squadById) {
+  const id = player.id;
+  const lineup = tactics.lineup || (tactics.lineup = []);
+  const bench = tactics.bench || (tactics.bench = []);
+  const dropBench = () => { tactics.bench = tactics.bench.filter((x) => x !== id); };
+  const name = player.name;
+
+  if (where === 'reserve') {
+    const i = lineup.indexOf(id);
+    if (i >= 0) lineup[i] = null;
+    dropBench();
+    return { ok: true, message: `${name} is left out.` };
+  }
+
+  if (where === 'bench') {
+    if (bench.includes(id)) return { ok: true, message: `${name} is already a substitute.` };
+    const i = lineup.indexOf(id);
+    if (i >= 0) lineup[i] = null;
+    if (tactics.bench.length >= BENCH_SIZE) {
+      return { ok: false, message: 'The bench is full — take someone off it first.' };
+    }
+    tactics.bench = [...tactics.bench, id];
+    return { ok: true, message: `${name} is named among the substitutes.` };
+  }
+
+  // Into the eleven: the slot where bringing him in gains the most, which is
+  // not always his own position — a better player in a slot he is merely
+  // accomplished in can still be the right call.
+  const slots = shapeOf(tactics);
+  if (lineup.includes(id)) return { ok: true, message: `${name} is already starting.` };
+
+  let best = -1, bestGain = -Infinity;
+  for (let i = 0; i < slots.length; i++) {
+    const slot = slots[i][0];
+    const holder = lineup[i] != null ? squadById.get(lineup[i]) : null;
+    const gain = fitRating(player, slot) - (holder ? fitRating(holder, slot) : -40);
+    if (gain > bestGain) { bestGain = gain; best = i; }
+  }
+  if (best < 0) return { ok: false, message: 'No position to put him in.' };
+
+  const displaced = lineup[best];
+  dropBench();
+  lineup[best] = id;
+  if (displaced != null) {
+    tactics.bench = [...tactics.bench.filter((x) => x !== displaced), displaced]
+      .slice(0, BENCH_SIZE);
+  }
+  return {
+    ok: true,
+    message: `${name} starts at ${slots[best][0]}`
+      + (displaced != null && squadById.get(displaced)
+          ? `, ${squadById.get(displaced).name} drops to the bench.` : '.'),
+  };
+}

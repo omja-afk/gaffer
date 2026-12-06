@@ -11,9 +11,10 @@ import { panel, toast, fcCard, fcEmpty } from '../components.js';
 import {
   FORMATIONS, FORMATION_IDS, MENTALITIES, PRESSING, TEMPO, WIDTH,
   fitRating, fitLabel, teamStrength, autoPickXI, autoPickBench, shapeOf, slotNameAt,
-  isCustomShape,
+  isCustomShape, BENCH_SIZE as BENCH_MAX,
 } from '../../game/tactics.js';
 import { openPlayer } from './player.js';
+
 
 export function pitchView(app) {
   const g = app.game;
@@ -213,7 +214,7 @@ function benchStrip(app, squad, byId) {
   const inXI = new Set(t.lineup.filter(Boolean));
   const benchIds = (t.bench || []).filter((id) => byId.has(id) && !inXI.has(id));
 
-  const strip = h('div.bench-strip', { dataset: { dropzone: 'bench', kind: 'bench' } });
+  const strip = h('div.bench-strip', { dataset: { kind: 'bench' } });
   benchIds.forEach((id) => {
     const p = byId.get(id);
     const node = h('div', { draggable: true, dataset: { id: String(id), kind: 'bench' },
@@ -223,15 +224,21 @@ function benchStrip(app, squad, byId) {
     wireDrag(app, node);
     strip.appendChild(node);
   });
-  for (let i = benchIds.length; i < 7; i++) {
-    const empty = h('div.bench-slot.empty', { dataset: { kind: 'bench' } }, '+');
-    wireDrag(app, empty);
-    strip.appendChild(empty);
+  for (let i = benchIds.length; i < BENCH_MAX; i++) {
+    const free = h('div.bench-slot.free', { dataset: { kind: 'bench' } },
+      h('span.bench-plus', '+'),
+      h('span.bench-free-label', 'Empty'));
+    wireDrag(app, free);
+    strip.appendChild(free);
   }
+  // The strip itself takes the drop, not only the 78px dashed square inside it.
+  // Padding and the gaps between cards are nearly half of its width, and a drop
+  // that lands on them has to mean the obvious thing rather than nothing at all.
+  wireZone(app, strip, { kind: 'bench' });
 
   return h('div.panel',
     h('h3', h('span', 'Bench'), h('div.grow'),
-      h('span.muted.tiny', `${benchIds.length} of 7`)),
+      h('span.muted.tiny', `${benchIds.length} of ${BENCH_MAX}`)),
     h('div', { style: { padding: '0 2px 2px' } }, strip));
 }
 
@@ -242,16 +249,20 @@ function reservesPanel(app, squad, byId) {
   const benchIds = new Set((t.bench || []).filter((id) => byId.has(id) && !inXI.has(id)));
   const rest = squad.filter((p) => !inXI.has(p.id) && !benchIds.has(p.id));
 
-  const grid = h('div.res-grid');
+  const grid = h('div.res-grid', { dataset: { kind: 'reserve' } });
   for (const p of rest) {
     const node = h('div', { draggable: true, dataset: { id: String(p.id), kind: 'reserve' } },
       fcCard(p, g.data, { condition: p.condition, onClick: () => openPlayer(app, p.id) }));
     wireDrag(app, node);
     grid.appendChild(node);
   }
+  wireZone(app, grid, { kind: 'reserve' });
 
-  return panel(h('span', 'Reserves ', h('span.muted.tiny', String(rest.length))),
-    h('div.panel-body', rest.length ? grid : h('div.empty.tiny', 'Everyone is involved')));
+  const body = h('div.panel-body', grid);
+  if (!rest.length) {
+    grid.appendChild(h('div.res-empty.tiny', 'Everyone is involved — drop a card here to leave him out'));
+  }
+  return panel(h('span', 'Reserves ', h('span.muted.tiny', String(rest.length))), body);
 }
 
 /* The slot or player the drag started from. Module-scoped because dragstart and
@@ -273,9 +284,36 @@ function wireDrag(app, node) {
   node.addEventListener('dragleave', () => node.classList.remove('over'));
   node.addEventListener('drop', (e) => {
     e.preventDefault();
+    // Without this the drop also reaches the bench strip or the reserves grid
+    // behind the card and the same move is applied twice.
+    e.stopPropagation();
     node.classList.remove('over');
     if (!dragSrc) return;
     applyDrop(app, dragSrc, { ...node.dataset });
+  });
+}
+
+/**
+ * A whole container that accepts a card — the bench, the reserves — rather than
+ * only the cards and placeholders inside it.
+ *
+ * `to` is the destination the drop means, the same shape the cards carry in
+ * their dataset but without an id, so the move appends rather than swaps.
+ */
+function wireZone(app, el, to) {
+  el.addEventListener('dragover', (e) => {
+    if (!dragSrc) return;
+    e.preventDefault();
+    el.classList.add('zone-over');
+  });
+  el.addEventListener('dragleave', (e) => {
+    if (e.target === el) el.classList.remove('zone-over');
+  });
+  el.addEventListener('drop', (e) => {
+    el.classList.remove('zone-over');
+    if (!dragSrc) return;
+    e.preventDefault();
+    applyDrop(app, dragSrc, { ...to });
   });
 }
 
@@ -301,21 +339,31 @@ function applyDrop(app, from, to) {
     t.lineup[j] = a;
     removeFromBench(a);
     if (displaced) {
-      t.bench = [...(t.bench || []).filter((x) => x !== displaced), displaced].slice(0, 7);
+      t.bench = [...(t.bench || []).filter((x) => x !== displaced), displaced].slice(0, BENCH_MAX);
     }
   } else if (from.kind === 'slot' && to.kind === 'bench') {
     const i = +from.index;
     t.lineup[i] = b || null;
     removeFromBench(b);
-    t.bench = [...(t.bench || []).filter((x) => x !== a), a].slice(0, 7);
+    t.bench = [...(t.bench || []).filter((x) => x !== a), a].slice(0, BENCH_MAX);
   } else {
     // Bench <-> reserves.
     if (to.kind === 'bench') {
+      const onBench = (t.bench || []).includes(a);
       removeFromBench(a);
       const idx = (t.bench || []).indexOf(b);
       const next = (t.bench || []).slice();
-      if (idx >= 0) next.splice(idx, 0, a); else next.push(a);
-      t.bench = next.slice(0, 7);
+      if (idx >= 0) {
+        next.splice(idx, 0, a);
+      } else if (next.length >= BENCH_MAX && !onBench) {
+        // Appending and then trimming to seven would have quietly thrown the
+        // card away, which looks exactly like a drop that did not register.
+        toast(`The bench is full — take someone off it first.`, 'warn');
+        return;
+      } else {
+        next.push(a);
+      }
+      t.bench = next.slice(0, BENCH_MAX);
     } else {
       removeFromBench(a);
     }

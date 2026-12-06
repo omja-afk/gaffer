@@ -13,6 +13,7 @@ import {
   shapeOf,
 } from './tactics.js';
 import { makeSide, createMatch, quickResult } from './match.js';
+import { getSettings } from './save.js';
 import {
   buildFixtures, buildCalendar, buildCup, drawCupRound, recordCupResult, closeCupRound,
   cupRoundName, emptyRow, applyResult, standings, positionOf, entriesOn, windowOpen,
@@ -506,6 +507,7 @@ export class Game {
     const away = this.buildSide(pm.away, false);
     return createMatch({
       home, away, rng: this.rng, competition: pm.competition,
+      keyMoments: getSettings().keyMoments !== false,
     });
   }
 
