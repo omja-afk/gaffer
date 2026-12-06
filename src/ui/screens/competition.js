@@ -126,7 +126,7 @@ function cupPanel(app) {
 
 /* -------------------------------------------------------------- fixtures */
 
-export function renderFixtures(app) {
+export function renderFixtures(app, opts = {}) {
   const g = app.game;
   const me = g.save.manager.clubId;
   const view = app.fixView || (app.fixView = 'mine');
@@ -159,9 +159,13 @@ export function renderFixtures(app) {
     { onclick: () => { app.fixView = id; app.refresh(); } }, label);
 
   return h('div',
-    pageHead('Fixtures & results', g.seasonLabel,
-      h('div', { style: { display: 'flex', gap: '6px' } },
-        toggle('mine', 'My club'), toggle('all', 'Whole division'))),
+    // The calendar screen embeds this under its own heading and tabs.
+    opts.bare
+      ? h('div', { style: { display: 'flex', gap: '6px', marginBottom: '12px' } },
+          toggle('mine', 'My club'), toggle('all', 'Whole division'))
+      : pageHead('Fixtures & results', g.seasonLabel,
+          h('div', { style: { display: 'flex', gap: '6px' } },
+            toggle('mine', 'My club'), toggle('all', 'Whole division'))),
     h('div.grid.g2',
       panel('Coming up', upcoming.length
         ? h('div', upcoming.slice(0, 22).map((f) => fixtureRow(app, f, me)))

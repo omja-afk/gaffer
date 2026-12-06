@@ -4,13 +4,20 @@
 import { clamp, stableUnit, randInt } from '../core/rng.js';
 
 export const TRAINING = [
-  { id: 'balanced',  name: 'Balanced',        growth: 1.00, fatigue: 1.00, injury: 1.00 },
-  { id: 'fitness',   name: 'Fitness & Conditioning', growth: 0.85, fatigue: 0.72, injury: 0.75 },
-  { id: 'attacking', name: 'Attacking Drills', growth: 1.10, fatigue: 1.12, injury: 1.05 },
-  { id: 'defending', name: 'Defensive Shape',  growth: 1.10, fatigue: 1.08, injury: 1.0 },
-  { id: 'technical', name: 'Technical Work',   growth: 1.18, fatigue: 1.05, injury: 0.95 },
-  { id: 'intense',   name: 'Double Sessions',  growth: 1.38, fatigue: 1.55, injury: 1.5 },
-  { id: 'recovery',  name: 'Recovery',         growth: 0.55, fatigue: 0.40, injury: 0.6 },
+  { id: 'balanced',  name: 'Balanced',               growth: 1.00, fatigue: 1.00, injury: 1.00,
+    note: 'Steady progress, no cost.' },
+  { id: 'fitness',   name: 'Fitness & Conditioning', growth: 0.85, fatigue: 0.72, injury: 0.75,
+    note: 'Keeps legs fresh through a crowded month.' },
+  { id: 'attacking', name: 'Attacking Drills',       growth: 1.10, fatigue: 1.12, injury: 1.05,
+    note: 'Faster growth, a little more fatigue.' },
+  { id: 'defending', name: 'Defensive Shape',        growth: 1.10, fatigue: 1.08, injury: 1.00,
+    note: 'Faster growth, a little more fatigue.' },
+  { id: 'technical', name: 'Technical Work',         growth: 1.18, fatigue: 1.05, injury: 0.95,
+    note: 'The best growth for the fatigue it costs.' },
+  { id: 'intense',   name: 'Double Sessions',        growth: 1.38, fatigue: 1.55, injury: 1.50,
+    note: 'Quickest development, and half again the injury risk.' },
+  { id: 'recovery',  name: 'Recovery',               growth: 0.55, fatigue: 0.40, injury: 0.60,
+    note: 'Barely develops anyone, but they come back fit.' },
 ];
 
 export const trainingById = (id) => TRAINING.find((t) => t.id === id) || TRAINING[0];

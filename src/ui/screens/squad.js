@@ -1,4 +1,7 @@
-/* The squad list — the screen you live on between matches. */
+/* The squad: the side you pick, the list you read, and what they work on.
+ *
+ * One screen with three tabs rather than three screens, because picking an XI,
+ * checking who is fit and deciding what they train are the same job. */
 
 import { h, icon } from '../../core/dom.js';
 import { money, wage, posGroup } from '../../core/fmt.js';
@@ -6,11 +9,32 @@ import { portrait, flag, ovrPill, posPill, potPill, meter, usageMeter, statusChi
          dataTable, pageHead, panel, toast } from '../components.js';
 import { avgRating, TRAINING, trainingById } from '../../game/progress.js';
 import { openPlayer } from './player.js';
+import { pitchView } from './tactics.js';
 
 export function renderSquad(app) {
   const g = app.game;
   const squad = g.mySquad();
-  const state = app.squadView || (app.squadView = { filter: 'all', sort: 'ovr' });
+  const view = app.squadView || (app.squadView = { tab: 'pitch', filter: 'all' });
+
+  const tab = (id, label) => h(`button.btn.sm${view.tab === id ? '.on' : ''}`,
+    { onclick: () => { view.tab = id; app.refresh(); } }, label);
+
+  const available = squad.filter((p) => p.available !== false).length;
+
+  return h('div',
+    pageHead('Squad', `${squad.length} players · ${available} available · ${g.club.name}`,
+      h('div', { style: { display: 'flex', gap: '6px' } },
+        tab('pitch', 'Pitch'), tab('list', 'List'), tab('training', 'Training'))),
+
+    view.tab === 'pitch' ? pitchView(app)
+      : view.tab === 'training' ? trainingView(app, squad)
+      : listView(app, squad, view));
+}
+
+/* ----------------------------------------------------------------- list */
+
+function listView(app, squad, view) {
+  const g = app.game;
 
   const counts = {
     all: squad.length,
@@ -19,13 +43,11 @@ export function renderSquad(app) {
     mf: squad.filter((p) => posGroup(p.pos) === 'mf').length,
     fw: squad.filter((p) => posGroup(p.pos) === 'fw').length,
   };
+  const filtered = view.filter === 'all'
+    ? squad : squad.filter((p) => posGroup(p.pos) === view.filter);
 
-  const filtered = state.filter === 'all'
-    ? squad : squad.filter((p) => posGroup(p.pos) === state.filter);
-
-  const filterBtn = (id, label) => h(`button.btn.sm${state.filter === id ? '.on' : ''}`,
-    { onclick: () => { state.filter = id; app.refresh(); } },
-    `${label} ${counts[id]}`);
+  const filterBtn = (id, label) => h(`button.btn.sm${view.filter === id ? '.on' : ''}`,
+    { onclick: () => { view.filter = id; app.refresh(); } }, `${label} ${counts[id]}`);
 
   const wageBill = squad.reduce((a, p) => a + (p.live?.contract.wage || 0), 0);
   const squadValue = squad.reduce((a, p) => a + (p.live?.value || 0), 0);
@@ -40,11 +62,9 @@ export function renderSquad(app) {
   });
 
   return h('div',
-    pageHead('Squad', `${squad.length} players · ${g.club.name}`,
-      h('div', { style: { display: 'flex', gap: '6px' } },
-        filterBtn('all', 'All'), filterBtn('gk', 'GK'), filterBtn('df', 'DEF'),
-        filterBtn('mf', 'MID'), filterBtn('fw', 'FWD'))),
-
+    h('div', { style: { display: 'flex', gap: '6px', marginBottom: '12px' } },
+      filterBtn('all', 'All'), filterBtn('gk', 'GK'), filterBtn('df', 'DEF'),
+      filterBtn('mf', 'MID'), filterBtn('fw', 'FWD')),
     h('div.grid.g-main',
       h('div.panel', { style: { overflow: 'hidden' } }, table),
       h('div.grid',
@@ -59,8 +79,84 @@ export function renderSquad(app) {
           wageBill > g.myClubState().wageBudget
             ? h('p.tiny', { style: { color: 'var(--red)', marginTop: '8px' } },
                 'Over the wage budget — the board have noticed.') : null)),
-        trainingPanel(app, squad),
         academyPanel(app, squad))));
+}
+
+/* ------------------------------------------------------------- training */
+
+function trainingView(app, squad) {
+  const g = app.game;
+  const counts = new Map();
+  for (const p of squad) counts.set(p.live?.training || 'balanced',
+    (counts.get(p.live?.training || 'balanced') || 0) + 1);
+
+  const setAll = (id) => {
+    for (const p of squad) if (p.live) p.live.training = id;
+    toast(`Whole squad switched to ${trainingById(id).name}`);
+    app.refresh();
+  };
+
+  const tired = squad.filter((p) => (p.live?.fitness ?? 1) < 0.75).length;
+  const injured = squad.filter((p) => p.live?.injury).length;
+
+  const regimeCols = [
+    { key: 'pos', label: 'Pos', width: '52px', value: (p) => p.pos,
+      render: (p) => posPill(p.pos), defaultDir: 1 },
+    { key: 'name', label: 'Player', value: (p) => p.name, defaultDir: 1,
+      render: (p) => h('div', { style: { display: 'flex', alignItems: 'center', gap: '9px' } },
+        portrait(p, 26, g.data),
+        h('div', h('div', { style: { fontWeight: 600 } }, p.name),
+          h('div.tiny.muted', `${p.live?.age ?? p.age} · ${p.ovr} ovr`))) },
+    { key: 'gap', label: 'Room to grow', width: '110px',
+      value: (p) => (p.live?.pot ?? p.pot) - p.ovr,
+      render: (p) => {
+        const gap = (p.live?.pot ?? p.pot) - p.ovr;
+        return h('span.num', { style: { color: gap > 4 ? 'var(--acc)' : 'var(--ink-3)' } },
+          gap > 0 ? `+${gap}` : '—');
+      } },
+    { key: 'fit', label: 'Fitness', width: '82px',
+      value: (p) => p.live?.fitness ?? 1,
+      render: (p) => meter(p.live?.fitness ?? 1, 1, 0.78, 0.6) },
+    { key: 'status', label: '', width: '104px', sortable: false,
+      render: (p) => statusChip(p) || '' },
+    { key: 'reg', label: 'Programme', width: '172px', sortable: false,
+      render: (p) => h('select.input', {
+        style: { fontSize: '12px', padding: '4px 6px' },
+        onchange: (e) => {
+          if (p.live) p.live.training = e.target.value;
+          app.refresh();
+        },
+        onclick: (e) => e.stopPropagation(),
+      }, TRAINING.map((t) => h('option',
+        { value: t.id, selected: (p.live?.training || 'balanced') === t.id }, t.name))) },
+  ];
+
+  return h('div.grid.g-main',
+    h('div.panel', { style: { overflow: 'hidden' } },
+      dataTable(squad, regimeCols, { sortKey: 'gap', sortDir: -1, empty: 'No players.' })),
+    h('div.grid',
+      panel('Set the whole squad', h('div.panel-body',
+        h('p.tiny.dim', { style: { marginBottom: '10px', lineHeight: 1.6 } },
+          'Heavier programmes develop players faster but tire them and raise the '
+          + 'injury risk. Individual players can be set in the table.'),
+        h('div', { style: { display: 'grid', gap: '4px' } },
+          TRAINING.map((t) => h('div', {
+            style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '5px 0',
+                     borderBottom: '1px solid var(--line-soft)' },
+          },
+            h('div', { style: { flex: 1 } },
+              h('div', { style: { fontSize: '12.5px' } }, t.name),
+              t.note ? h('div.tiny.muted', t.note) : null),
+            h('span.chip.tiny', String(counts.get(t.id) || 0)),
+            h('button.btn.sm', { onclick: () => setAll(t.id) }, 'All')))))),
+      panel('Fitness', h('div.panel-body',
+        stat('Below 75% fit', String(tired)),
+        stat('Injured', String(injured)),
+        tired > 4
+          ? h('p.tiny', { style: { color: 'var(--amber)', marginTop: '8px', lineHeight: 1.6 } },
+              'A lot of tired legs. Recovery sessions this week would help more than drills.')
+          : null)),
+      academyPanel(app, squad)));
 }
 
 function columns(app) {
@@ -104,35 +200,6 @@ function columns(app) {
     { key: 'status', label: '', width: '110px', sortable: false,
       render: (p) => statusChip(p) || '' },
   ];
-}
-
-function trainingPanel(app, squad) {
-  const g = app.game;
-  const counts = new Map();
-  for (const p of squad) {
-    const t = p.live?.training || 'balanced';
-    counts.set(t, (counts.get(t) || 0) + 1);
-  }
-
-  const apply = (id) => {
-    for (const p of squad) if (p.live) p.live.training = id;
-    toast(`Whole squad switched to ${trainingById(id).name}`);
-    app.refresh();
-  };
-
-  return panel('Training',
-    h('div.panel-body',
-      h('p.tiny.dim', { style: { marginBottom: '10px' } },
-        'Training drives development and fatigue. Heavier sessions improve players '
-        + 'faster but tire them and raise the injury risk.'),
-      h('div', { style: { display: 'grid', gap: '4px' } },
-        TRAINING.map((t) => h('div', {
-          style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0' },
-        },
-          h('span', { style: { flex: 1, fontSize: '12.5px' } }, t.name),
-          h('span.chip.tiny', `${counts.get(t.id) || 0}`),
-          h('button.btn.sm', { onclick: () => apply(t.id) }, 'All')))),
-    ));
 }
 
 function academyPanel(app, squad) {

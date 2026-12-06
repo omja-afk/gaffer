@@ -1,0 +1,237 @@
+/* The season as a month grid, the way you actually think about a fixture list:
+ * what is coming this month, how tight the week after the derby looks, and when
+ * the window shuts. The flat list is still here on a tab, because scanning every
+ * remaining fixture is a different question from planning a month. */
+
+import { h } from '../../core/dom.js';
+import { fmtDate, dayToDate } from '../../core/fmt.js';
+import { crest, panel, pageHead } from '../components.js';
+import { entriesOn } from '../../game/season.js';
+import { renderFixtures } from './competition.js';
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+                'August', 'September', 'October', 'November', 'December'];
+const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+export function renderCalendar(app) {
+  const g = app.game;
+  const view = app.calView || (app.calView = { tab: 'month', month: null });
+
+  // Open on the month you are in, not on July.
+  if (view.month == null) view.month = monthKey(g.startYear, g.day);
+
+  const tab = (id, label) => h(`button.btn.sm${view.tab === id ? '.on' : ''}`,
+    { onclick: () => { view.tab = id; app.refresh(); } }, label);
+
+  if (view.tab === 'list') {
+    return h('div',
+      pageHead('Calendar', g.seasonLabel,
+        h('div', { style: { display: 'flex', gap: '6px' } },
+          tab('month', 'Month'), tab('list', 'Fixtures & results'))),
+      renderFixtures(app, { bare: true }));
+  }
+
+  return h('div',
+    pageHead('Calendar', g.seasonLabel,
+      h('div', { style: { display: 'flex', gap: '6px' } },
+        tab('month', 'Month'), tab('list', 'Fixtures & results'))),
+    h('div.grid', { style: { gridTemplateColumns: 'minmax(0,1fr) 320px', alignItems: 'start',
+                             gap: '16px' } },
+      monthPanel(app, view),
+      h('div.grid', { style: { gap: '12px' } },
+        nextUpPanel(app),
+        monthSummary(app, view),
+        keyPanel())));
+}
+
+/* ------------------------------------------------------------ the grid */
+
+const monthKey = (startYear, day) => {
+  const { y, m } = dayToDate(startYear, day);
+  return y * 12 + m;
+};
+
+/** Every day of the season, bucketed by calendar month. */
+function seasonMonths(g) {
+  const first = monthKey(g.startYear, 0);
+  const last = monthKey(g.startYear, g.calendar.seasonEnd);
+  const out = [];
+  for (let k = first; k <= last; k++) out.push(k);
+  return out;
+}
+
+function monthPanel(app, view) {
+  const g = app.game;
+  const months = seasonMonths(g);
+  const idx = Math.max(0, months.indexOf(view.month));
+
+  const step = (by) => {
+    const next = months[idx + by];
+    if (next == null) return;
+    view.month = next;
+    app.refresh();
+  };
+
+  const y = Math.floor(view.month / 12);
+  const m = view.month % 12;
+
+  // Day 0 is 1 July of the starting year, so the whole grid is addressed by
+  // offset from it rather than by juggling Date objects per cell.
+  const firstOfMonth = Math.round((Date.UTC(y, m, 1) - Date.UTC(g.startYear, 6, 1)) / 86400000);
+  const daysInMonth = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  // Monday-first grid.
+  const lead = (new Date(Date.UTC(y, m, 1)).getUTCDay() + 6) % 7;
+
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push(h('div.cal-cell.blank'));
+  for (let d = 1; d <= daysInMonth; d++) cells.push(dayCell(app, firstOfMonth + d - 1, d));
+  while (cells.length % 7) cells.push(h('div.cal-cell.blank'));
+
+  return h('div.panel',
+    h('h3',
+      h('button.btn.sm', { onclick: () => step(-1), disabled: idx <= 0 }, '‹'),
+      h('span', { style: { minWidth: '160px', textAlign: 'center' } }, `${MONTHS[m]} ${y}`),
+      h('button.btn.sm', { onclick: () => step(1), disabled: idx >= months.length - 1 }, '›'),
+      h('div.grow'),
+      h('button.btn.sm', {
+        onclick: () => { view.month = monthKey(g.startYear, g.day); app.refresh(); },
+      }, 'Today')),
+    h('div', { style: { padding: '10px 12px 12px' } },
+      h('div.cal-dow', DOW.map((d) => h('div', d))),
+      h('div.cal-grid', cells)));
+}
+
+function dayCell(app, day, dayNum) {
+  const g = app.game;
+  const me = g.save.manager.clubId;
+  const today = day === g.day;
+  const past = day < g.day;
+  const inWindow = (g.calendar.transferWindows || [])
+    .some((w) => day >= w.from && day <= w.to);
+
+  const match = matchOn(g, day, me);
+  const result = g.save.results.find((r) => r.day === day && r.mine);
+
+  const classes = ['cal-cell'];
+  if (today) classes.push('today');
+  if (past) classes.push('past');
+  if (inWindow) classes.push('window');
+  if (match || result) classes.push('has');
+
+  const cell = h(`div.${classes.join('.')}`,
+    h('div.cal-num', String(dayNum)));
+
+  if (result) {
+    const mineHome = result.homeId === me;
+    const my = mineHome ? result.hg : result.ag;
+    const th = mineHome ? result.ag : result.hg;
+    const r = my > th ? 'W' : my === th ? 'D' : 'L';
+    const opp = g.data.clubById.get(mineHome ? result.awayId : result.homeId);
+    cell.append(h(`div.cal-match.res.${r}`,
+      crest(opp, 16),
+      h('span.cal-opp', opp?.name || ''),
+      h('span.cal-score', `${my}–${th}`)));
+  } else if (match) {
+    const opp = g.data.clubById.get(match.home === me ? match.away : match.home);
+    cell.append(h('div.cal-match',
+      crest(opp, 16),
+      h('span.cal-opp', opp?.name || ''),
+      h('span.cal-ha', match.home === me ? 'H' : 'A')));
+    if (match.comp && match.comp !== g.league.name) {
+      cell.append(h('div.cal-comp', match.comp));
+    }
+  }
+
+  return cell;
+}
+
+/** My club's match on a given day, league or cup, if there is one. */
+function matchOn(g, day, me) {
+  for (const e of entriesOn(g.calendar, day)) {
+    if (e.type === 'league') {
+      const f = (g.save.fixtures[e.round] || []).find((x) => x.home === me || x.away === me);
+      if (f) return { ...f, comp: g.league.name, round: e.round };
+    } else if (e.type === 'cup') {
+      const cup = g.save.cups[e.cup];
+      if (!cup || cup.winner || cup.round !== e.round) continue;
+      const t = (cup.ties || []).find((x) => !x.played && (x.home === me || x.away === me));
+      if (t) return { home: t.home, away: t.away, comp: cup.name };
+    }
+  }
+  return null;
+}
+
+/* ----------------------------------------------------------- side panels */
+
+function nextUpPanel(app) {
+  const g = app.game;
+  const me = g.save.manager.clubId;
+  const next = g.nextFixture();
+  if (!next) return panel('Next up', h('div.empty.tiny', 'Season over.'));
+
+  const opp = g.data.clubById.get(next.home === me ? next.away : next.home);
+  const row = g.save.table[opp?.id];
+  const away = next.away === me;
+
+  return panel('Next up',
+    h('div.panel-body',
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: '12px' } },
+        crest(opp, 44),
+        h('div', { style: { flex: 1, minWidth: 0 } },
+          h('div', { style: { fontFamily: 'var(--fd)', fontSize: '18px',
+                              textTransform: 'uppercase' } }, opp?.name || '—'),
+          h('div.tiny.muted', `${away ? 'Away' : 'Home'} · `
+            + fmtDate(g.startYear, next.day, 'day')))),
+      row
+        ? h('div.tiny.dim', { style: { marginTop: '10px' } },
+            `${row.p} played · ${row.pts} pts · ${row.gf}:${row.ga}`)
+        : null,
+      h('div.tiny.muted', { style: { marginTop: '8px' } },
+        `${Math.max(0, next.day - g.day)} day${next.day - g.day === 1 ? '' : 's'} away`)));
+}
+
+function monthSummary(app, view) {
+  const g = app.game;
+  const me = g.save.manager.clubId;
+  const y = Math.floor(view.month / 12), m = view.month % 12;
+  const first = Math.round((Date.UTC(y, m, 1) - Date.UTC(g.startYear, 6, 1)) / 86400000);
+  const len = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+
+  let games = 0, cups = 0;
+  for (let d = first; d < first + len; d++) {
+    const mt = matchOn(g, d, me);
+    if (!mt) continue;
+    games++;
+    if (mt.comp !== g.league.name) cups++;
+  }
+  const played = g.save.results.filter((r) => r.mine && r.day >= first && r.day < first + len);
+  const w = played.filter((r) => (r.homeId === me ? r.hg > r.ag : r.ag > r.hg)).length;
+  const d = played.filter((r) => r.hg === r.ag).length;
+
+  return panel(`${MONTHS[m]} at a glance`,
+    h('div.panel-body',
+      line('Matches scheduled', String(games + played.length)),
+      line('Cup ties', String(cups)),
+      line('Played', `${played.length}`),
+      played.length ? line('Record', `${w}W ${d}D ${played.length - w - d}L`) : null,
+      games >= 7
+        ? h('p.tiny', { style: { color: 'var(--amber)', marginTop: '8px', lineHeight: 1.6 } },
+            'A heavy month. Recovery sessions and a rotated side will matter.')
+        : null));
+}
+
+function keyPanel() {
+  const swatch = (cls, label) => h('div',
+    { style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '3px 0' } },
+    h(`div.cal-key.${cls}`), h('span.tiny.dim', label));
+
+  return panel('Key', h('div.panel-body',
+    swatch('k-today', 'Today'),
+    swatch('k-window', 'Transfer window open'),
+    swatch('k-win', 'Won'), swatch('k-draw', 'Drawn'), swatch('k-loss', 'Lost')));
+}
+
+const line = (label, value) => h('div', {
+  style: { display: 'flex', justifyContent: 'space-between', padding: '4px 0',
+           borderBottom: '1px solid var(--line-soft)' },
+}, h('span.dim.tiny', label), h('span.num', value));

@@ -9,25 +9,33 @@ import { positionOf } from '../game/season.js';
 
 import { renderHub } from './screens/hub.js';
 import { renderSquad } from './screens/squad.js';
-import { renderTactics } from './screens/tactics.js';
-import { renderTable, renderFixtures } from './screens/competition.js';
+import { renderTable } from './screens/competition.js';
+import { renderCalendar } from './screens/calendar.js';
 import { renderMarket } from './screens/market.js';
 import { renderInbox } from './screens/inbox.js';
 import { renderBoard } from './screens/board.js';
 import { renderSettings } from './screens/settings.js';
 import { renderMatchday } from './screens/matchday.js';
+import { renderPreMatch } from './screens/prematch.js';
+import { renderNegotiate } from './screens/negotiate.js';
 
 const NAV = [
   { id: 'hub', label: 'Hub', icon: 'home', render: renderHub },
   { id: 'squad', label: 'Squad', icon: 'squad', render: renderSquad },
-  { id: 'tactics', label: 'Tactics', icon: 'tactics', render: renderTactics },
   { id: 'table', label: 'Table', icon: 'table', render: renderTable },
-  { id: 'fixtures', label: 'Fixtures', icon: 'calendar', render: renderFixtures },
+  { id: 'calendar', label: 'Calendar', icon: 'calendar', render: renderCalendar },
   { id: 'market', label: 'Transfers', icon: 'transfer', render: renderMarket },
   { id: 'inbox', label: 'Inbox', icon: 'mail', render: renderInbox, badge: (g) => g.unread() },
   { id: 'board', label: 'Board', icon: 'board', render: renderBoard },
   { id: 'settings', label: 'Options', icon: 'cog', render: renderSettings },
 ];
+
+/* Reachable screens that are not on the rail: you get to them from the flow of
+   the game, not by clicking a nav button. */
+const OFF_RAIL = {
+  prematch: { id: 'prematch', label: 'Matchday', render: renderPreMatch },
+  negotiate: { id: 'negotiate', label: 'Negotiation', render: renderNegotiate },
+};
 
 export class App {
   constructor(root, game, data) {
@@ -48,62 +56,60 @@ export class App {
       return;
     }
 
-    this.railEl = h('nav.rail',
-      h('div.rail-logo', 'GF'),
-      NAV.slice(0, 6).map((n) => this.railBtn(n)),
-      h('div.rail-sep'),
-      NAV.slice(6).map((n) => this.railBtn(n)),
-    );
-
     this.contentEl = h('div.content');
-    const shell = h('div.shell',
-      this.railEl,
-      h('div.main', this.topbar(), this.contentEl));
-
-    mount(this.root, shell);
+    mount(this.root, h('div.shell', this.clubBar(), this.tabBar(), this.contentEl));
     this.renderScreen();
   }
 
-  railBtn(n) {
-    const count = n.badge ? n.badge(this.game) : 0;
-    return h(`button.rail-btn${this.screen === n.id ? '.on' : ''}`,
-      { onclick: () => this.go(n.id), title: n.label },
-      icon(n.icon), h('span', n.label),
-      count ? h('span.pip', count > 9 ? '9+' : String(count)) : null);
-  }
-
-  topbar() {
+  /* The band across the top: who you are, what you have, and the one button
+     that moves the game forward. */
+  clubBar() {
     const g = this.game;
     const cs = g.myClubState();
     const pos = positionOf(g.save.table, g.save.manager.clubId);
     const next = g.nextFixture();
     const hasMatch = !!g.save.pendingMatch;
 
-    const label = hasMatch ? 'Play Match'
+    const label = hasMatch
+      ? (this.screen === 'prematch' ? 'Kick Off' : 'Matchday')
       : next && next.day === g.day + 1 ? 'To Matchday'
       : 'Advance';
 
-    return h('header.topbar',
-      h('div.tb-club', crest(g.club, 34),
-        h('div.tb-names', h('b', g.club.name),
+    const stat = (cap, value, accent) => h('div.cb-stat',
+      h('label', cap), h('b', { style: accent ? { color: accent } : {} }, value));
+
+    return h('header.clubbar',
+      h('div.cb-mark', 'GAFFER'),
+      h('div.cb-club', crest(g.club, 40),
+        h('div.cb-names',
+          h('b', g.club.name),
           h('i', `${g.save.manager.name} · ${g.league.name}`))),
-      h('div.tb-stat', h('label', 'Position'),
-        h('b', g.save.table[g.save.manager.clubId]?.p ? ordinal(pos) : '—')),
-      h('div.tb-stat', h('label', 'Transfer budget'), h('b', money(cs.budget))),
-      h('div.tb-stat', h('label', 'Date'),
-        h('b', fmtDate(g.startYear, g.day, 'short'))),
-      h('div.tb-stat', h('label', 'Season'), h('b', g.seasonLabel)),
-      h('div.tb-spacer'),
+      h('div.cb-stats',
+        stat('Position', g.save.table[g.save.manager.clubId]?.p ? ordinal(pos) : '—'),
+        stat('Budget', money(cs.budget), cs.budget <= 0 ? 'var(--red)' : null),
+        stat('Date', fmtDate(g.startYear, g.day, 'short')),
+        stat('Season', g.seasonLabel)),
+      h('div.grow'),
       g.transferWindow()
-        ? h('span.chip.good', `${g.transferWindow().name} window open`) : null,
+        ? h('span.chip.good', `${g.transferWindow().name} window`) : null,
       h(`button.btn-advance${hasMatch ? '.match' : ''}`,
         { onclick: () => this.advance(), disabled: !!g.save.sacked },
-        label, icon(hasMatch ? 'play' : 'next')),
-    );
+        label, icon(hasMatch ? 'play' : 'next')));
+  }
+
+  /* FC's shape: one horizontal row of tabs under the club band, not a rail. */
+  tabBar() {
+    return h('nav.tabbar', NAV.map((n) => {
+      const count = n.badge ? n.badge(this.game) : 0;
+      return h(`button.tab${this.screen === n.id ? '.on' : ''}`,
+        { onclick: () => this.go(n.id) },
+        icon(n.icon, 16), h('span', n.label),
+        count ? h('span.pip', count > 9 ? '9+' : String(count)) : null);
+    }));
   }
 
   renderScreen() {
-    const nav = NAV.find((n) => n.id === this.screen) || NAV[0];
+    const nav = OFF_RAIL[this.screen] || NAV.find((n) => n.id === this.screen) || NAV[0];
     clear(this.contentEl);
     try {
       this.contentEl.appendChild(nav.render(this));
@@ -122,19 +128,13 @@ export class App {
     this.render();
   }
 
-  /** Re-draw the current screen without rebuilding the shell. */
+  /** Re-draw the current screen, and the chrome that reflects its state. */
   refresh() {
     if (this.screen === 'matchday') return;
-    const bar = this.root.querySelector('.topbar');
-    if (bar) bar.replaceWith(this.topbar());
-    const rail = this.root.querySelector('.rail');
-    if (rail) {
-      clear(rail);
-      rail.append(h('div.rail-logo', 'GF'),
-        ...NAV.slice(0, 6).map((n) => this.railBtn(n)),
-        h('div.rail-sep'),
-        ...NAV.slice(6).map((n) => this.railBtn(n)));
-    }
+    const bar = this.root.querySelector('.clubbar');
+    if (bar) bar.replaceWith(this.clubBar());
+    const tabs = this.root.querySelector('.tabbar');
+    if (tabs) tabs.replaceWith(this.tabBar());
     this.renderScreen();
   }
 
@@ -145,7 +145,9 @@ export class App {
     if (g.save.sacked) return;
 
     if (g.save.pendingMatch) {
-      this.screen = 'matchday';
+      // The build-up first: the XI is still editable there and the team talk is
+      // worth real morale, so dropping straight into kick-off would skip both.
+      this.screen = this.screen === 'prematch' ? 'matchday' : 'prematch';
       this.render();
       return;
     }
@@ -179,7 +181,7 @@ export class App {
       return;
     }
     if (out.match) {
-      this.screen = 'matchday';
+      this.screen = 'prematch';
       this.render();
       this.autosave();
       return;

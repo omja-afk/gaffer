@@ -4,9 +4,8 @@
 import { h, icon } from '../../core/dom.js';
 import { money, wage, ordinal } from '../../core/fmt.js';
 import { portrait, flag, crest, ovrPill, posPill, dataTable, panel, pageHead,
-         modal, closeModal, toast, meter } from '../components.js';
+         toast } from '../components.js';
 import { openPlayer } from './player.js';
-import { contractDemand, persuasion, projectedRole } from '../../game/transfers.js';
 
 const POSITIONS = ['GK', 'CB', 'LB', 'RB', 'LWB', 'RWB', 'CDM', 'CM', 'CAM',
                    'LM', 'RM', 'LW', 'RW', 'CF', 'ST'];
@@ -179,7 +178,7 @@ function targetColumns(app) {
           onclick: (e) => { e.stopPropagation(); toggleShortlist(app, p); },
         }, g.save.shortlist.includes(p.id) ? '★' : '☆'),
         h('button.btn.sm.pri', {
-          onclick: (e) => { e.stopPropagation(); openNegotiation(app, p.id); },
+          onclick: (e) => { e.stopPropagation(); app.negotiatingId = p.id; app.go('negotiate'); },
           disabled: !g.transferWindow(),
         }, 'Bid')) },
   ];
@@ -293,155 +292,20 @@ function talksTab(app) {
                   app.refresh();
                 },
               }, 'Dismiss')),
-        n.message ? h('p.tiny.dim', { style: { marginTop: '10px' } }, n.message) : null));
+        lastSaid(n) ? h('p.tiny.dim', { style: { marginTop: '10px' } }, lastSaid(n)) : null));
   }).filter(Boolean));
 }
 
 /* ----------------------------------------------------------- negotiation */
 
+/**
+ * Negotiating used to happen in two modals. It is a screen now — a negotiation
+ * has a transcript, a stance and rival bidders, none of which fit in a box.
+ */
 export function openNegotiation(app, playerId) {
-  const g = app.game;
-  const p = g.player(playerId);
-  if (!p) return;
-  if (!g.transferWindow()) { toast('The transfer window is closed.', 'warn'); return; }
-
-  const neg = g.save.negotiations.find((n) => n.playerId === playerId);
-  if (neg && neg.stage === 'player') return personalTerms(app, playerId, neg);
-  if (neg && neg.stage === 'dead') {
-    toast('That deal is dead for this window.', 'bad');
-    return;
-  }
-
-  const ask = g.priceFor(playerId, g.save.manager.clubId);
-  const budget = g.myClubState().budget;
-  let fee = Math.min(ask, budget);
-  let addOns = 0;
-
-  const feeOut = h('div.num', { style: { fontSize: '22px' } }, money(fee));
-  const warn = h('div.tiny', { style: { minHeight: '18px' } });
-
-  const update = () => {
-    feeOut.textContent = money(fee);
-    if (fee > budget) {
-      warn.textContent = 'That is more than the transfer budget allows.';
-      warn.style.color = 'var(--red)';
-    } else if (fee < ask * 0.72) {
-      warn.textContent = 'Well below their valuation — expect it to be dismissed.';
-      warn.style.color = 'var(--amber)';
-    } else {
-      warn.textContent = '';
-    }
-  };
-
-  const slider = h('input.input', {
-    type: 'range', min: Math.round(ask * 0.3), max: Math.round(Math.max(ask * 1.6, budget)),
-    value: fee, step: 100000,
-    oninput: (e) => { fee = +e.target.value; update(); },
-  });
-  const addOnSlider = h('input.input', {
-    type: 'range', min: 0, max: Math.round(ask * 0.4), value: 0, step: 100000,
-    oninput: (e) => { addOns = +e.target.value; addOut.textContent = money(addOns); },
-  });
-  const addOut = h('div.num', money(0));
-
-  const club = g.data.clubById.get(p.clubId);
-
-  modal({
-    title: `Bid for ${p.name}`,
-    size: 'narrow',
-    body: h('div',
-      h('div', { style: { display: 'flex', gap: '16px', alignItems: 'center',
-                          marginBottom: '16px' } },
-        portrait(p, 60, g.data), ovrPill(p.ovr),
-        h('div', h('div.num', { style: { fontSize: '17px' } }, p.name),
-          h('div.tiny.muted', `${p.pos} · ${p.live?.age}y · ${club?.name}`),
-          h('div.tiny.muted', `Valued at ${money(p.live?.value ?? p.value)}`))),
-      h('div', { style: { display: 'flex', justifyContent: 'space-between' } },
-        h('div', h('div.tiny.muted.up', 'Asking price'), h('div.num', money(ask))),
-        h('div', { style: { textAlign: 'right' } },
-          h('div.tiny.muted.up', 'Your budget'), h('div.num', money(budget)))),
-      h('div.field', { style: { marginTop: '16px' } },
-        h('label', 'Transfer fee'), feeOut, slider),
-      h('div.field', { style: { marginTop: '10px' } },
-        h('label', 'Add-ons (appearances & goals)'), addOut, addOnSlider),
-      warn,
-      neg?.message ? h('p.tiny.dim', { style: { marginTop: '10px' } }, neg.message) : null),
-    actions: [
-      h('button.btn', { onclick: () => closeModal() }, 'Cancel'),
-      h('button.btn.pri', {
-        onclick: () => {
-          if (fee > g.myClubState().budget) { toast('Not enough in the budget.', 'bad'); return; }
-          const res = g.bidFor(playerId, { fee, addOns });
-          closeModal();
-          if (res.verdict === 'accept') {
-            toast(res.message);
-            personalTerms(app, playerId, res.negotiation);
-          } else {
-            toast(res.message, res.verdict === 'reject' ? 'bad' : 'warn');
-            app.refresh();
-          }
-        },
-      }, 'Submit bid'),
-    ],
-  });
-  update();
+  if (!app.game.player(playerId)) return;
+  app.negotiatingId = playerId;
+  app.go('negotiate');
 }
 
-function personalTerms(app, playerId, neg) {
-  const g = app.game;
-  const p = g.player(playerId);
-  const demand = neg.demand || contractDemand(p.live, p, g.club, {});
-
-  let wageOffer = demand.wage;
-  let years = demand.years;
-  let release = 0;
-
-  const wageOut = h('div.num', { style: { fontSize: '20px' } }, wage(wageOffer));
-  const role = projectedRole(p, g.mySquad());
-
-  const slider = h('input.input', {
-    type: 'range', min: Math.round(demand.wage * 0.5), max: Math.round(demand.wage * 1.8),
-    value: wageOffer, step: 500,
-    oninput: (e) => { wageOffer = +e.target.value; wageOut.textContent = wage(wageOffer); },
-  });
-
-  modal({
-    title: `Personal terms — ${p.name}`,
-    size: 'narrow',
-    body: h('div',
-      h('p.dim', `The clubs have agreed a fee of ${money(neg.agreedFee)}. `
-        + `${p.name}'s representatives are asking for ${wage(demand.wage)} `
-        + `over ${demand.years} years.`),
-      h('div', { style: { marginTop: '14px' } },
-        h('div.tiny.muted.up', { style: { marginBottom: '4px' } },
-          'How he would see his role here'),
-        meter(role),
-        h('p.tiny.dim', { style: { marginTop: '6px' } },
-          role > 0.7 ? 'He would walk straight into the side.'
-            : role > 0.4 ? 'He would be competing for a place.'
-            : 'He would be behind others in his position — that will count against you.')),
-      h('div.field', { style: { marginTop: '14px' } }, h('label', 'Weekly wage'), wageOut, slider),
-      h('div.grid.g2', { style: { marginTop: '10px' } },
-        h('div.field', h('label', 'Contract length'),
-          h('select.input', { onchange: (e) => { years = +e.target.value; } },
-            [1, 2, 3, 4, 5].map((y) => h('option',
-              { value: y, selected: y === years }, `${y} years`)))),
-        h('div.field', h('label', 'Release clause'),
-          h('select.input', { onchange: (e) => { release = +e.target.value; } },
-            [[0, 'None'], [1, '1.5× value'], [2, '2.5× value']].map(([v, l]) =>
-              h('option', { value: v }, l)))))),
-    actions: [
-      h('button.btn', { onclick: () => closeModal() }, 'Walk away'),
-      h('button.btn.pri', {
-        onclick: () => {
-          const clause = release === 1 ? Math.round(p.live.value * 1.5)
-            : release === 2 ? Math.round(p.live.value * 2.5) : 0;
-          const res = g.offerTerms(playerId, { wage: wageOffer, years, release: clause });
-          closeModal();
-          toast(res.message, res.ok ? '' : 'bad');
-          app.refresh();
-        },
-      }, 'Offer contract'),
-    ],
-  });
-}
+const lastSaid = (n) => (n.log && n.log.length ? n.log[n.log.length - 1].text : n.message || '');

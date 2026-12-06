@@ -15,23 +15,75 @@ export function buildFixtures(clubIds, rng) {
 
   const n = ids.length;
   const half = n / 2;
-  const rounds = [];
+  const pairs = [];
   let arr = ids.slice();
 
+  // Circle method: who plays whom. Venues are decided afterwards.
   for (let r = 0; r < n - 1; r++) {
-    const fixtures = [];
+    const round = [];
     for (let i = 0; i < half; i++) {
       const a = arr[i], b = arr[n - 1 - i];
       if (a == null || b == null) continue;
-      // Alternate venues round on round so nobody gets a long home run.
-      fixtures.push((r + i) % 2 === 0 ? { home: a, away: b } : { home: b, away: a });
+      round.push([a, b]);
     }
-    rounds.push(fixtures);
+    pairs.push(round);
     arr = [arr[0], arr[n - 1], ...arr.slice(1, n - 1)];
   }
 
-  const second = rounds.map((rd) => rd.map((f) => ({ home: f.away, away: f.home })));
-  return rounds.concat(shuffle(rng, second));
+  const first = assignVenues(pairs);
+  // The second half is the first with every tie reversed, which keeps everyone
+  // level at home and away. Playing those rounds back to front matters: taken in
+  // order, the last round of the first half and the first of the second can land
+  // a club at the same venue twice and stretch a run across the seam. Reversed,
+  // round 20 is always the inverse of round 19, so the alternation holds.
+  const second = first.map((rd) => rd.map((f) => ({ home: f.away, away: f.home }))).reverse();
+  return first.concat(second);
+}
+
+/**
+ * Decide home and away for each tie.
+ *
+ * Deriving venues from the circle method's slot index looks right and is not: a
+ * club advances one slot per round, so any parity rule based on that index comes
+ * out the same round after round, and a club can end up with its first eighteen
+ * matches at home. Instead this walks the rounds and picks greedily — whoever is
+ * more overdue a home match gets it, and a club is never given a third straight
+ * match at the same venue if the other way round is available.
+ */
+function assignVenues(pairs) {
+  const played = new Map();   // clubId -> {home, away, run: +n at home / -n away}
+  const of = (id) => {
+    let st = played.get(id);
+    if (!st) played.set(id, (st = { home: 0, away: 0, run: 0 }));
+    return st;
+  };
+
+  return pairs.map((round) => round.map(([a, b]) => {
+    const sa = of(a), sb = of(b);
+    const stuck = (st) => Math.abs(st.run) >= 2;
+
+    let aAtHome;
+    if (stuck(sa) || stuck(sb)) {
+      // Somebody has to break a run; if both are stuck they want opposite things
+      // and whoever is deeper into theirs gets first call.
+      const wantA = stuck(sa) ? sa.run < 0 : sb.run > 0;
+      const wantB = stuck(sb) ? sb.run < 0 : sa.run > 0;
+      aAtHome = wantA === wantB ? Math.abs(sa.run) >= Math.abs(sb.run) ? wantA : !wantB
+                                : wantA;
+    } else {
+      // Nobody is stuck: give it to whoever is furthest behind on home matches,
+      // and failing that to whoever played away last.
+      const debtA = sa.away - sa.home, debtB = sb.away - sb.home;
+      aAtHome = debtA !== debtB ? debtA > debtB : sa.run <= sb.run;
+    }
+
+    const home = aAtHome ? a : b;
+    const away = aAtHome ? b : a;
+    const hs = of(home), as = of(away);
+    hs.home++; hs.run = hs.run >= 0 ? hs.run + 1 : 1;
+    as.away++; as.run = as.run <= 0 ? as.run - 1 : -1;
+    return { home, away };
+  }));
 }
 
 /* --------------------------------------------------------------- tables */

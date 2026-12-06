@@ -26,6 +26,8 @@ import {
   askingPrice, evaluateBid, contractDemand, persuasion, projectedRole, squadNeeds,
   aiTransferPass, generateIncomingOffers, roundFee, generateYouth, isUntouchable,
 } from './transfers.js';
+import { rivalInterestTick, makeOffer, readTerms, openTalks, findNegotiation }
+  from './negotiation.js';
 
 export const SAVE_VERSION = 3;
 
@@ -251,7 +253,11 @@ export class Game {
     }
 
     this.expireOffers();
-    if (this.transferWindow()) this.marketTick();
+    if (this.transferWindow()) {
+      // Talks you leave open are talks somebody else can gatecrash.
+      rivalInterestTick(this);
+      this.marketTick();
+    }
     else if (day % 11 === 0) this.ambientNews();
 
     s.rngState = this.rng.state();
@@ -640,6 +646,21 @@ export class Game {
   }
 
   /** Open a negotiation for a target. */
+  /** Open or resume talks and put a structured offer to the selling club. */
+  negotiate(playerId, offer) {
+    openTalks(this, playerId);
+    return makeOffer(this, playerId, offer);
+  }
+
+  /** What his representatives would make of a contract, without committing. */
+  previewTerms(playerId, terms) {
+    return readTerms(this, playerId, terms);
+  }
+
+  negotiationFor(playerId) {
+    return findNegotiation(this, playerId);
+  }
+
   bidFor(playerId, { fee, addOns = 0, instalments = 1 }) {
     const b = this.base(playerId);
     const ps = this.state(playerId) || this.adoptPlayer(playerId);
@@ -686,16 +707,28 @@ export class Game {
     neg.attempts = (neg.attempts || 0) + 1;
     // The roll is fixed per attempt so the answer can't be re-rolled by retrying.
     const roll = this.rng();
+    neg.log = neg.log || [];
+    neg.log.push({ day: this.save.day, who: 'you',
+      text: `You offered ${Math.round(terms.wage / 1000)}k a week over ${terms.years} years.` });
+
     if (roll < res.probability) {
-      this.completeTransfer(playerId, neg.agreedFee, terms);
+      // The agreed structure travels with the contract: instalments and any
+      // sell-on were part of what the selling club said yes to.
+      this.completeTransfer(playerId, neg.agreedFee, { ...neg.agreed, ...terms });
       neg.stage = 'done';
-      return { ok: true, message: `${b.name} has agreed terms and will join ${this.club.name}.` };
+      const msg = `${b.name} has agreed terms and will join ${this.club.name}.`;
+      neg.log.push({ day: this.save.day, who: 'them', text: msg });
+      return { ok: true, message: msg };
     }
     if (neg.attempts >= 3) neg.stage = 'dead';
+    const why = res.reasons[0] || 'he is not convinced by the move';
+    neg.log.push({ day: this.save.day, who: 'them',
+      text: neg.stage === 'dead'
+        ? `${b.name} has ended the discussions.`
+        : `Turned down — ${why}.` });
     return {
       ok: false,
-      message: `${b.name} has turned the offer down — `
-             + `${res.reasons[0] || 'he is not convinced by the move'}.`,
+      message: `${b.name} has turned the offer down — ${why}.`,
       reasons: res.reasons,
       demand: neg.demand,
     };
@@ -717,8 +750,25 @@ export class Game {
     ps.morale = clamp(ps.morale + 0.12, 0, 1);
     ps.season = blankSeason();
 
-    s.clubs[toId].budget -= fee;
-    s.finance.spend.push({ day: s.day, kind: 'transfer', amount: fee, playerId });
+    // Paying over several years only charges this season's instalment now; the
+    // rest is booked against future budgets, which is the whole point of
+    // agreeing to it and the reason it is not free money.
+    const parts = Math.max(1, Math.round(terms.instalments || 1));
+    const now = Math.round(fee / parts);
+    s.clubs[toId].budget -= now;
+    s.finance.spend.push({ day: s.day, kind: 'transfer', amount: now, playerId });
+    if (parts > 1) {
+      s.finance.obligations = s.finance.obligations || [];
+      for (let i = 1; i < parts; i++) {
+        s.finance.obligations.push({
+          season: s.seasonNo + i, amount: now, playerId,
+          note: `${this.base(playerId)?.name || 'Transfer'} instalment ${i + 1} of ${parts}`,
+        });
+      }
+    }
+    if (terms.sellOn) {
+      ps.sellOn = { pct: terms.sellOn, clubId: fromId };
+    }
 
     const b = this.base(playerId);
     this.post('transfer', `Signed: ${b?.name}`,
@@ -985,6 +1035,21 @@ export class Game {
         }
         delete s.states[id];
       }
+    }
+
+    // Instalments agreed in earlier windows come out of this season's budget
+    // before anything is spent on new players.
+    const due = (s.finance.obligations || []).filter((o) => o.season === s.seasonNo);
+    if (due.length) {
+      const total = due.reduce((a, o) => a + o.amount, 0);
+      const cs = s.clubs[s.manager.clubId];
+      if (cs) cs.budget = Math.max(0, cs.budget - total);
+      s.finance.obligations = s.finance.obligations.filter((o) => o.season !== s.seasonNo);
+      s.finance.spend.push({ day: 0, kind: 'instalment', amount: total });
+      this.post('board', 'Transfer instalments due',
+        `${due.length} instalment${due.length === 1 ? '' : 's'} from earlier deals `
+        + `(${due.map((o) => o.note).join('; ')}) have been taken from this season's budget: `
+        + `€${(total / 1e6).toFixed(1)}m.`);
     }
 
     this.replenishSquads(rng);

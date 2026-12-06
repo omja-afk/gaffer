@@ -1,7 +1,7 @@
 /* Shared UI pieces: crests, portraits, rating pills, player rows, modals, toasts. */
 
 import { h, icon, clear } from '../core/dom.js';
-import { ovrClass, posGroup, money, initials, stars } from '../core/fmt.js';
+import { ovrClass, posGroup, money, initials, stars, shortName } from '../core/fmt.js';
 import { getSettings } from '../game/save.js';
 
 /* ----------------------------------------------------------------- crest */
@@ -46,18 +46,21 @@ export function crest(club, size = 32) {
  */
 export function portrait(player, size = 44, data = null) {
   const s = getSettings();
+  // 'fill' lets a card size the photo in CSS; an inline pixel width would beat
+  // the stylesheet and the card could never scale with its container.
+  const fill = size === 'fill';
+  const box = fill ? { width: '100%', height: '100%', flex: 'none', position: 'relative' }
+                   : { width: size + 'px', height: size + 'px', flex: 'none', position: 'relative' };
   const fallback = () => generatedPortrait(player, size);
   if (!s.portraits || !data?.portraitBase || player?.youth) return fallback();
 
-  const wrap = h('div', {
-    style: { width: size + 'px', height: size + 'px', flex: 'none', position: 'relative' },
-  });
+  const wrap = h('div', { style: box });
   wrap.appendChild(fallback());
   const img = h('img.portrait', {
     src: data.portraitBase.replace('{id}', player.id),
     alt: '', loading: 'lazy', referrerPolicy: 'no-referrer',
     style: {
-      width: size + 'px', height: size + 'px',
+      width: fill ? '100%' : size + 'px', height: fill ? '100%' : size + 'px',
       position: 'absolute', inset: 0, opacity: 0, transition: 'opacity .2s',
     },
   });
@@ -69,6 +72,7 @@ export function portrait(player, size = 44, data = null) {
 
 /** A deterministic silhouette in the player's own colours — never a broken image. */
 function generatedPortrait(player, size) {
+  const fill = size === 'fill';
   const id = player?.id ?? 0;
   const hue = (id * 47) % 360;
   const g = posGroup(player?.pos || 'CM');
@@ -89,7 +93,7 @@ function generatedPortrait(player, size) {
 
   return h('div.portrait', {
     style: {
-      width: size + 'px', height: size + 'px',
+      width: fill ? '100%' : size + 'px', height: fill ? '100%' : size + 'px',
       background: `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}") center/cover`,
     },
   });
@@ -290,3 +294,56 @@ export const pageHead = (title, sub, ...right) =>
 
 export const panel = (title, ...body) =>
   h('div.panel', title ? h('h3', title) : null, ...body);
+
+/* ------------------------------------------------------------- FC card */
+
+/** Card metal, read off the rating the way the games do it. */
+export const cardTier = (ovr) => (ovr >= 84 ? 'elite' : ovr >= 75 ? 'gold'
+                                 : ovr >= 65 ? 'silver' : 'bronze');
+
+/**
+ * The big player card: rating and position up the left, portrait filling the
+ * right, name across a band, nation and club beneath it. `opts.slot` shows the
+ * rating he would actually play at in that position rather than his own, and
+ * marks the card when he is out of position.
+ */
+export function fcCard(player, data, opts = {}) {
+  const { slot = null, fit = null, offPosition = false, width = null,
+          onClick = null, condition = null } = opts;
+
+  const shown = Math.round(opts.rating ?? player.ovr);
+  const card = h(`div.fc.${cardTier(shown)}${offPosition ? '.off' : ''}`, {
+    style: width ? { '--fcw': width } : {},
+    title: slot ? `${player.name} — ${fit || 'natural'} at ${slot}` : player.name,
+  });
+  if (width) card.style.setProperty('--fcw', width);
+
+  const club = data?.clubById?.get(player.live?.clubId ?? player.clubId);
+
+  // Element.append() turns a null into the literal text "null"; h()'s own child
+  // handling drops them, so filter before handing them over.
+  const parts = [
+    h('div.fc-top',
+      h('div.fc-ovr', String(shown)),
+      h('div.fc-pos', slot || player.pos)),
+    h('div.fc-pic', portrait(player, 'fill', data)),
+    h('div.fc-name', shortName(player.name)),
+    h('div.fc-foot', flag(player.nat, data, 14), club ? crest(club, 14) : null),
+    offPosition ? h('div.fc-fit', { title: `Out of position at ${slot}` }) : null,
+    condition != null && condition < 0.82 ? h('div.fc-cond', meter(condition)) : null,
+  ].filter(Boolean);
+  card.append(...parts);
+
+  if (onClick) card.addEventListener('click', onClick);
+  return card;
+}
+
+/** An empty position on the pitch or the bench. */
+export function fcEmpty(slot, width = null) {
+  const card = h('div.fc.bronze', { style: { display: 'grid', placeItems: 'center' } });
+  if (width) card.style.setProperty('--fcw', width);
+  card.style.background = 'rgba(8,14,24,.55)';
+  card.style.border = '1px dashed var(--ink-3)';
+  card.append(h('div.fc-pos', { style: { fontSize: '13px', opacity: .8 } }, slot || '+'));
+  return card;
+}
