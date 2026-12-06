@@ -1,0 +1,137 @@
+# GAFFER — Manager Mode
+
+A football manager mode that runs in the browser. Pick an edition, take a job, and
+play a season: squad, tactics, training, transfers, matchday, the board.
+
+Two editions ship with it:
+
+| | **EA SPORTS FC 27** | **FIFA 18** |
+|---|---|---|
+| Season | 2026/27 | 2017/18 |
+| Players | 17,849 | 17,741 |
+| Clubs | 670 | 647 |
+| Playable divisions | 34 | 33 |
+| Ratings & attributes | EA's public ratings database | sofifa, Sept 2017 |
+| Potential / value / wage | modelled (see below) | the game's own numbers |
+
+Desktop only, deliberately — the squad grids, the tactics pitch and the matchday
+screen all need the width. Below 1100px it says so instead of rendering badly.
+
+## Playing it
+
+Open the site, choose an edition, a division and a club, and name yourself. From
+there the top-right button moves time forward; everything else hangs off the nav
+rail on the left.
+
+- **Hub** — next fixture, form, where you sit, who is injured, what the board think.
+- **Squad** — every player, sortable, with ratings, fitness, form, contracts, training.
+- **Tactics** — drag players around the pitch, nine formations, mentality, defensive
+  line, tempo, width, set-piece takers. Warns you about an illegal or daft XI.
+- **Table / Fixtures** — the division, the cup bracket, results.
+- **Transfers** — search all ~18,000 players, shortlist, bid, haggle, agree personal
+  terms. Rival clubs bid for yours.
+- **Matchday** — minute-by-minute commentary, live stats, substitutions and
+  touchline changes while it plays. Or skip straight to the result.
+- **Board** — objectives, confidence, finances, trophies, career history.
+
+Careers save to your browser. Nothing is uploaded anywhere, so **Options → Export to
+file** is the only way to move a career between machines.
+
+## Running it locally
+
+No build step. It is plain ES modules, so any static server will do:
+
+```bash
+python3 -I tools/devserve.py 8777
+```
+
+Then open <http://127.0.0.1:8777>. `tools/devserve.py` is threaded and sends
+`no-store`, which plain `http.server` does not — without that an edited module keeps
+serving from cache while you are testing.
+
+## How the data is built
+
+`tools/build_data.py` turns two raw dumps into the compact JSON the game loads:
+
+```
+tools/raw/fc27_players.csv     EA public ratings API snapshot, edition fc27, 2026-09-12
+tools/raw/fifa18_players.csv   sofifa scrape of FIFA 18
+tools/raw/badges.json          club crest / nation flag URLs (tools/harvest_badges.py)
+         ↓
+data/<edition>/{meta,clubs,players}.json
+```
+
+Both editions are normalised to exactly the same schema — 34 attributes, positions,
+contracts, club and league structure — so the game never branches on which one is
+loaded.
+
+**FIFA 18 ships real potential, values and wages. EA does not publish any of those
+three for FC 27**, so they are modelled: the build fits the relationship between
+rating, age and price on the FIFA 18 rows and transfers that surface onto FC 27,
+then applies league standing, the gap to a player's ceiling, and nine seasons of
+transfer-market inflation. `check_calibration()` prints the resulting percentile
+ladder next to FIFA 18's real one on every build. Club budgets, reputations and
+stadium capacities are derived the same way. They are a model, not data — treat the
+FC 27 numbers as plausible rather than authoritative.
+
+The raw dumps are third-party datasets and are not committed. Fetch them, then
+rebuild:
+
+```bash
+tools/fetch_raw.sh
+```
+
+```bash
+python3 -I tools/build_data.py
+```
+
+Bump `DATA_VERSION` in `src/core/data.js` when the output changes, or browsers will
+keep using the data files they already have.
+
+## Checking it
+
+Three harnesses, no framework:
+
+```bash
+npm run check:syntax                     # every module parses
+node tools/sim_check.mjs fc27 2000       # match engine against football's real rates
+node tools/season_check.mjs fc27 liverpool 2
+```
+
+`sim_check` plays thousands of fixtures between real squads and compares goals,
+shots, cards, home advantage and scoreline distribution against targets drawn from
+real football; it prints `ok` or `OFF` per metric. `season_check` plays whole
+seasons and asserts the invariants that matter — every club plays the right number
+of games, goals scored equals goals conceded, points equal 3W+D, nobody develops
+implausibly, a signing actually completes, and a save survives a round trip.
+
+## Layout
+
+```
+index.html
+assets/css/game.css        the whole visual language
+src/core/                  rng, formatting, DOM helper, data loading
+src/game/                  tactics, match engine, season, transfers, progression,
+                           world (the save), persistence
+src/ui/                    shell, shared components, one module per screen
+tools/                     data build, badge harvest, dev server, test harnesses
+data/                      generated — the two editions
+```
+
+Design notes worth knowing before changing things:
+
+- **The division you manage is simulated player by player; the rest of the world is
+  a transfer market.** That is what keeps a save around half a megabyte and a season
+  quick to play through.
+- **Static data never changes during a save.** Everything mutable lives in the save
+  and refers back by id.
+- **Every roll goes through a seeded RNG.** A save stores its seed and draw counter,
+  so you cannot reroll a bad result by refreshing.
+
+## Credits and licence
+
+Unofficial fan project. Not affiliated with, endorsed by, or connected to EA Sports,
+EA SPORTS FC, FIFA, or any club or competition shown. Player data comes from public
+community datasets; club crests, nation flags and player portraits are loaded from
+EA's public ratings images at display time and are the property of their owners.
+Code is MIT; the data is not mine to license.

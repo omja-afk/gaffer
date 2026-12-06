@@ -1,0 +1,292 @@
+/* Shared UI pieces: crests, portraits, rating pills, player rows, modals, toasts. */
+
+import { h, icon, clear } from '../core/dom.js';
+import { ovrClass, posGroup, money, initials, stars } from '../core/fmt.js';
+import { getSettings } from '../game/save.js';
+
+/* ----------------------------------------------------------------- crest */
+
+/**
+ * Club crest. Uses the official artwork where the edition data has a URL for it
+ * and falls back to a generated badge in the club's colours — so a club without
+ * licensed artwork still looks like itself rather than a broken image.
+ */
+export function crest(club, size = 32) {
+  const s = getSettings();
+  const [c1, c2] = club?.colours || ['#24354f', '#8aa0bd'];
+
+  const badge = () => h('div.crest.ph', {
+    style: {
+      width: size + 'px', height: size + 'px',
+      fontSize: Math.round(size * 0.40) + 'px',
+      background: `linear-gradient(150deg, ${c1}, ${c2})`,
+      textShadow: '0 1px 2px rgba(0,0,0,.5)',
+    },
+  }, initials(club?.name || '?'));
+
+  if (!s.crests || !club?.crest) return badge();
+
+  const wrap = h('div', { style: { width: size + 'px', height: size + 'px', flex: 'none' } });
+  const img = h('img.crest', {
+    src: club.crest, width: size, height: size, alt: '', loading: 'lazy',
+    referrerPolicy: 'no-referrer',
+    style: { width: size + 'px', height: size + 'px' },
+  });
+  img.addEventListener('error', () => { clear(wrap); wrap.appendChild(badge()); }, { once: true });
+  wrap.appendChild(img);
+  return wrap;
+}
+
+/* -------------------------------------------------------------- portrait */
+
+/**
+ * Player photo. Official portraits come from EA's public ratings CDN by player id;
+ * not every player has one (a FIFA 18 veteran who has since retired, an academy
+ * youngster who never existed), so every portrait falls back to a generated one.
+ */
+export function portrait(player, size = 44, data = null) {
+  const s = getSettings();
+  const fallback = () => generatedPortrait(player, size);
+  if (!s.portraits || !data?.portraitBase || player?.youth) return fallback();
+
+  const wrap = h('div', {
+    style: { width: size + 'px', height: size + 'px', flex: 'none', position: 'relative' },
+  });
+  wrap.appendChild(fallback());
+  const img = h('img.portrait', {
+    src: data.portraitBase.replace('{id}', player.id),
+    alt: '', loading: 'lazy', referrerPolicy: 'no-referrer',
+    style: {
+      width: size + 'px', height: size + 'px',
+      position: 'absolute', inset: 0, opacity: 0, transition: 'opacity .2s',
+    },
+  });
+  img.addEventListener('load', () => { img.style.opacity = '1'; });
+  img.addEventListener('error', () => img.remove(), { once: true });
+  wrap.appendChild(img);
+  return wrap;
+}
+
+/** A deterministic silhouette in the player's own colours — never a broken image. */
+function generatedPortrait(player, size) {
+  const id = player?.id ?? 0;
+  const hue = (id * 47) % 360;
+  const g = posGroup(player?.pos || 'CM');
+  const tint = g === 'gk' ? 45 : g === 'df' ? 198 : g === 'mf' ? 140 : 352;
+
+  const svg = `
+    <svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="g${id}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="hsl(${tint} 42% 26%)"/>
+          <stop offset="1" stop-color="hsl(${(tint + 24) % 360} 38% 14%)"/>
+        </linearGradient>
+      </defs>
+      <rect width="48" height="48" fill="url(#g${id})"/>
+      <circle cx="24" cy="18" r="8.4" fill="hsl(${hue} 18% 62%)" opacity=".85"/>
+      <path d="M8 48c0-9.2 7.2-14.4 16-14.4S40 38.8 40 48z" fill="hsl(${hue} 18% 62%)" opacity=".85"/>
+    </svg>`;
+
+  return h('div.portrait', {
+    style: {
+      width: size + 'px', height: size + 'px',
+      background: `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}") center/cover`,
+    },
+  });
+}
+
+export function flag(nation, data, size = 18) {
+  const url = data?.nations?.[nation];
+  if (!url) {
+    return h('span.chip.tiny', { title: nation, style: { height: '15px', padding: '0 5px' } },
+      (nation || '—').slice(0, 3).toUpperCase());
+  }
+  return h('img.flag', {
+    src: url, alt: nation, title: nation, loading: 'lazy', referrerPolicy: 'no-referrer',
+    style: { width: size + 'px', height: Math.round(size * 0.72) + 'px' },
+  });
+}
+
+/* ------------------------------------------------------------- data bits */
+
+export const ovrPill = (v, extra = '') =>
+  h(`div.ovr.${ovrClass(v)}${extra}`, String(Math.round(v)));
+
+export const posPill = (pos) => h(`div.poschip.${posGroup(pos)}`, pos);
+
+export function potPill(ovr, pot) {
+  const gap = pot - ovr;
+  if (gap <= 0) return h('span.muted.tiny', '—');
+  return h('span.tiny', { style: { color: gap >= 8 ? 'var(--acc)' : 'var(--ink-2)' } },
+    `+${gap}`);
+}
+
+/** A bar where a full bar is good — fitness, morale, confidence. */
+export function meter(value, max = 1, warnBelow = 0.6, badBelow = 0.4) {
+  const r = Math.max(0, Math.min(1, value / max));
+  const cls = r < badBelow ? 'bad' : r < warnBelow ? 'warn' : '';
+  return h('div.meter', h(`i.${cls}`, { style: { width: `${r * 100}%` } }));
+}
+
+/** A bar where a full bar is bad — budget consumed, wage bill against the cap. */
+export function usageMeter(value, max = 1, warnAbove = 0.85, badAbove = 1) {
+  const raw = max > 0 ? value / max : 0;
+  const r = Math.max(0, Math.min(1, raw));
+  const cls = raw >= badAbove ? 'bad' : raw >= warnAbove ? 'warn' : '';
+  return h('div.meter', h(`i.${cls}`, { style: { width: `${r * 100}%` } }));
+}
+
+export const starRow = (v) => {
+  const str = stars(v);
+  return h('span.stars', { title: `${Math.round(v)}/100` }, str);
+};
+
+export function formRun(form, len = 5) {
+  const cells = [];
+  const recent = (form || []).slice(-len);
+  for (let i = 0; i < len - recent.length; i++) cells.push(h('i.x', '–'));
+  for (const r of recent) cells.push(h(`i.${r}`, r));
+  return h('div.form-run', cells);
+}
+
+/** Red/green delta — used for budgets, value changes and confidence swings. */
+export const delta = (v, fmt = money) =>
+  h('span', { class: v >= 0 ? 'pos' : 'neg' }, (v >= 0 ? '+' : '') + fmt(v));
+
+export function statusChip(player) {
+  const ps = player.live;
+  if (!ps) return null;
+  if (ps.injury) {
+    return h('span.chip.bad', { title: ps.injury.name },
+      icon('injury'), `${ps.injury.days}d`);
+  }
+  if (ps.bannedMatches > 0) return h('span.chip.warn', icon('card'), `Ban ${ps.bannedMatches}`);
+  if (ps.listed) return h('span.chip.warn', 'Listed');
+  // Match fitness is the honest number here — the composite "condition" also folds
+  // in sharpness and morale, which is not what "tired" means to a manager.
+  if (ps.fitness < 0.75) return h('span.chip.warn', 'Recovering');
+  if (ps.sharpness < 0.4) return h('span.chip', 'Short of match sharpness');
+  return null;
+}
+
+/* ---------------------------------------------------------------- modal */
+
+let openModal = null;
+
+export function modal({ title, body, actions, size = '', onClose }) {
+  closeModal();
+  const scrim = h('div.scrim', {
+    onclick: (e) => { if (e.target === scrim) closeModal(); },
+  });
+  const el = h(`div.modal${size ? '.' + size : ''}`,
+    h('div.modal-head',
+      h('h2', title),
+      h('button.x', { onclick: () => closeModal(), title: 'Close' }, icon('close'))),
+    h('div.modal-body', body),
+    actions && actions.length ? h('div.modal-foot', actions) : null,
+  );
+  scrim.appendChild(el);
+  document.body.appendChild(scrim);
+  openModal = { scrim, onClose };
+
+  const esc = (e) => { if (e.key === 'Escape') closeModal(); };
+  document.addEventListener('keydown', esc);
+  openModal.esc = esc;
+  return { el, close: closeModal };
+}
+
+export function closeModal() {
+  if (!openModal) return;
+  document.removeEventListener('keydown', openModal.esc);
+  openModal.scrim.remove();
+  openModal.onClose?.();
+  openModal = null;
+}
+
+/* --------------------------------------------------------------- toast */
+
+export function toast(text, kind = '') {
+  let host = document.getElementById('toasts');
+  if (!host) {
+    host = h('div#toasts');
+    document.body.appendChild(host);
+  }
+  const t = h(`div.toast${kind ? '.' + kind : ''}`, text);
+  host.appendChild(t);
+  setTimeout(() => {
+    t.style.transition = 'opacity .3s, transform .3s';
+    t.style.opacity = '0';
+    t.style.transform = 'translateX(16px)';
+    setTimeout(() => t.remove(), 320);
+  }, 3200);
+}
+
+/* --------------------------------------------------------------- tables */
+
+/**
+ * A sortable table. `columns` is [{key, label, width, align, value, render, sort}].
+ * `value` supplies the sort key; `render` the cell contents.
+ */
+export function dataTable(rows, columns, opts = {}) {
+  let sortKey = opts.sortKey ?? columns[0].key;
+  let dir = opts.sortDir ?? -1;
+
+  const wrap = h('div.tbl-wrap');
+  const table = h('table.tbl');
+  const thead = h('thead');
+  const tbody = h('tbody');
+  table.append(thead, tbody);
+  wrap.appendChild(table);
+
+  const header = () => {
+    clear(thead);
+    thead.appendChild(h('tr', columns.map((c) => h(
+      `th${c.sortable === false ? '' : '.s'}${c.key === sortKey ? '.sorted' : ''}`,
+      {
+        style: { width: c.width || 'auto', textAlign: c.align || 'left' },
+        onclick: c.sortable === false ? null : () => {
+          if (sortKey === c.key) dir = -dir;
+          else { sortKey = c.key; dir = c.defaultDir ?? -1; }
+          render();
+        },
+      },
+      c.label,
+      c.key === sortKey ? (dir < 0 ? ' ▾' : ' ▴') : '',
+    ))));
+  };
+
+  const render = () => {
+    header();
+    const col = columns.find((c) => c.key === sortKey) || columns[0];
+    const sorted = rows.slice().sort((a, b) => {
+      const va = col.value ? col.value(a) : a[col.key];
+      const vb = col.value ? col.value(b) : b[col.key];
+      if (typeof va === 'string' || typeof vb === 'string') {
+        return String(va ?? '').localeCompare(String(vb ?? '')) * -dir;
+      }
+      return ((vb ?? 0) - (va ?? 0)) * (dir < 0 ? 1 : -1);
+    });
+    clear(tbody);
+    if (!sorted.length) {
+      tbody.appendChild(h('tr', h('td', { colSpan: columns.length }, h('div.empty', opts.empty || 'Nothing here.'))));
+      return;
+    }
+    for (const r of sorted) {
+      const tr = h(`tr${opts.onRow ? '.click' : ''}${opts.rowClass?.(r) ? '.' + opts.rowClass(r) : ''}`,
+        columns.map((c) => h('td', { style: { textAlign: c.align || 'left' } },
+          c.render ? c.render(r) : String(c.value ? c.value(r) : r[c.key] ?? ''))));
+      if (opts.onRow) tr.addEventListener('click', () => opts.onRow(r));
+      tbody.appendChild(tr);
+    }
+  };
+
+  render();
+  return wrap;
+}
+
+export const pageHead = (title, sub, ...right) =>
+  h('div.page-head', h('h1', title), sub ? h('div.sub', sub) : null,
+    h('div.grow'), ...right);
+
+export const panel = (title, ...body) =>
+  h('div.panel', title ? h('h3', title) : null, ...body);

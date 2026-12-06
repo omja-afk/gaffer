@@ -1,0 +1,221 @@
+/* League table, cup brackets, fixtures and results. */
+
+import { h, icon } from '../../core/dom.js';
+import { fmtDate, ordinal } from '../../core/fmt.js';
+import { crest, formRun, panel, pageHead, starRow } from '../components.js';
+import { standings, entriesOn, cupRoundName } from '../../game/season.js';
+
+/* ----------------------------------------------------------------- table */
+
+export function renderTable(app) {
+  const g = app.game;
+  const me = g.save.manager.clubId;
+  const rows = standings(g.save.table);
+  const size = rows.length;
+
+  const zone = (i) => {
+    if (i === 0) return 'champion';
+    if (i < 4 && size >= 18) return 'continental';
+    if (i >= size - 3) return 'relegation';
+    return '';
+  };
+  const zoneColour = { champion: 'var(--gold)', continental: 'var(--acc)',
+                       relegation: 'var(--red)', '': 'transparent' };
+
+  const table = h('table.tbl',
+    h('thead', h('tr',
+      h('th', { style: { width: '42px' } }, '#'),
+      h('th', 'Club'),
+      h('th.right', { style: { width: '42px' } }, 'P'),
+      h('th.right', { style: { width: '42px' } }, 'W'),
+      h('th.right', { style: { width: '42px' } }, 'D'),
+      h('th.right', { style: { width: '42px' } }, 'L'),
+      h('th.right', { style: { width: '48px' } }, 'GF'),
+      h('th.right', { style: { width: '48px' } }, 'GA'),
+      h('th.right', { style: { width: '50px' } }, 'GD'),
+      h('th.right', { style: { width: '52px' } }, 'Pts'),
+      h('th', { style: { width: '126px' } }, 'Form'),
+      h('th.right', { style: { width: '92px' } }, 'Squad'))),
+    h('tbody', rows.map((r, i) => {
+      const c = g.data.clubById.get(r.clubId);
+      return h(`tr${r.clubId === me ? '.me' : ''}`,
+        h('td', h('div', { style: { display: 'flex', alignItems: 'center', gap: '7px' } },
+          h('span', { style: { width: '3px', height: '18px', borderRadius: '2px',
+                               background: zoneColour[zone(i)] } }),
+          h('span.num', String(i + 1)))),
+        h('td', h('div', { style: { display: 'flex', alignItems: 'center', gap: '9px' } },
+          crest(c, 22),
+          h('span', { style: { fontWeight: r.clubId === me ? 700 : 400 } }, c?.name))),
+        h('td.right.num', String(r.p)), h('td.right.num', String(r.w)),
+        h('td.right.num', String(r.d)), h('td.right.num', String(r.l)),
+        h('td.right.num', String(r.gf)), h('td.right.num', String(r.ga)),
+        h('td.right.num', (r.gf - r.ga > 0 ? '+' : '') + (r.gf - r.ga)),
+        h('td.right.num', { style: { fontSize: '16px' } }, String(r.pts)),
+        h('td', formRun(r.form, 6)),
+        h('td.right', starRow(c?.rep ?? 50)));
+    })));
+
+  return h('div',
+    pageHead(g.league.name, `${g.seasonLabel} · ${size} clubs`),
+    h('div.grid.g-main',
+      h('div.panel', table),
+      h('div.grid', cupPanel(app), legend())));
+}
+
+function legend() {
+  const line = (colour, text) => h('div', {
+    style: { display: 'flex', alignItems: 'center', gap: '9px', padding: '4px 0' },
+  }, h('span', { style: { width: '3px', height: '14px', background: colour, borderRadius: '2px' } }),
+     h('span.tiny.dim', text));
+  return panel('Key', h('div.panel-body',
+    line('var(--gold)', 'Champions'),
+    line('var(--acc)', 'Continental qualification'),
+    line('var(--red)', 'Relegation')));
+}
+
+function cupPanel(app) {
+  const g = app.game;
+  const cup = g.save.cups.domestic;
+  if (!cup) return null;
+  const me = g.save.manager.clubId;
+
+  if (cup.winner) {
+    const w = g.data.clubById.get(cup.winner);
+    return panel(cup.name, h('div.panel-body',
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: '12px' } },
+        crest(w, 44), h('div', h('div.num', { style: { fontSize: '18px' } }, w?.name),
+          h('div.tiny.muted', 'Winners')))));
+  }
+
+  const out = cup.eliminated[me] !== undefined;
+  // Between rounds the next draw has not been made, so show the round just played
+  // — and say so, rather than listing old results under the new round's name.
+  const showing = cup.ties.length
+    ? { ties: cup.ties, label: `${cupRoundName(cup)} — ties` }
+    : cup.lastRound
+      ? { ties: cup.lastRound.ties, label: `${cup.lastRound.name} — results` }
+      : null;
+
+  return panel(cup.name,
+    h('div.panel-body',
+      h('div', { style: { marginBottom: '10px' } },
+        h('div.tiny.muted.up', 'Current round'),
+        h('div.num', { style: { fontSize: '17px' } }, cupRoundName(cup)),
+        out ? h('span.chip.bad', { style: { marginTop: '6px' } }, 'Eliminated')
+            : h('span.chip.good', { style: { marginTop: '6px' } }, 'Still in')),
+      showing
+        ? h('div', { style: { display: 'grid', gap: '5px' } },
+            h('div.tiny.muted.up', { style: { marginBottom: '2px' } }, showing.label),
+            showing.ties.slice(0, 8).map((t) => {
+              const home = g.data.clubById.get(t.home);
+              const away = g.data.clubById.get(t.away);
+              const mine = t.home === me || t.away === me;
+              return h('div', {
+                style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px',
+                         padding: '5px 7px', borderRadius: '2px',
+                         background: mine ? 'rgba(0,240,160,.08)' : 'transparent' },
+              },
+                crest(home, 18),
+                h('span', { style: { flex: 1 } }, home?.name),
+                h('span.num', t.played ? `${t.homeGoals}–${t.awayGoals}` : 'v'),
+                h('span', { style: { flex: 1, textAlign: 'right' } }, away?.name),
+                crest(away, 18));
+            }))
+        : h('div.muted.tiny', 'The draw has not been made yet.')));
+}
+
+/* -------------------------------------------------------------- fixtures */
+
+export function renderFixtures(app) {
+  const g = app.game;
+  const me = g.save.manager.clubId;
+  const view = app.fixView || (app.fixView = 'mine');
+
+  const upcoming = [];
+  for (let d = g.day + 1; d <= g.calendar.seasonEnd && upcoming.length < 40; d++) {
+    for (const e of entriesOn(g.calendar, d)) {
+      if (e.type === 'league') {
+        const list = g.save.fixtures[e.round] || [];
+        const mine = list.find((f) => f.home === me || f.away === me);
+        if (view === 'mine') { if (mine) upcoming.push({ day: d, ...mine, comp: g.league.name, round: e.round }); }
+        else for (const f of list) upcoming.push({ day: d, ...f, comp: g.league.name, round: e.round });
+      } else if (e.type === 'cup') {
+        const cup = g.save.cups[e.cup];
+        if (!cup || cup.winner || cup.round !== e.round) continue;
+        for (const t of cup.ties) {
+          if (t.played) continue;
+          if (view === 'mine' && t.home !== me && t.away !== me) continue;
+          upcoming.push({ day: d, home: t.home, away: t.away, comp: cup.name });
+        }
+      }
+    }
+  }
+
+  const results = g.save.results.slice()
+    .filter((r) => view === 'mine' ? r.mine : true)
+    .reverse().slice(0, 40);
+
+  const toggle = (id, label) => h(`button.btn.sm${view === id ? '.on' : ''}`,
+    { onclick: () => { app.fixView = id; app.refresh(); } }, label);
+
+  return h('div',
+    pageHead('Fixtures & results', g.seasonLabel,
+      h('div', { style: { display: 'flex', gap: '6px' } },
+        toggle('mine', 'My club'), toggle('all', 'Whole division'))),
+    h('div.grid.g2',
+      panel('Coming up', upcoming.length
+        ? h('div', upcoming.slice(0, 22).map((f) => fixtureRow(app, f, me)))
+        : h('div.empty', 'No fixtures remaining.')),
+      panel('Results', results.length
+        ? h('div', results.map((r) => resultRow(app, r, me)))
+        : h('div.empty', 'No matches played yet.'))));
+}
+
+function fixtureRow(app, f, me) {
+  const g = app.game;
+  const home = g.data.clubById.get(f.home);
+  const away = g.data.clubById.get(f.away);
+  const mine = f.home === me || f.away === me;
+  return h('div', {
+    style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 14px',
+             borderBottom: '1px solid var(--line-soft)',
+             background: mine ? 'rgba(0,240,160,.055)' : 'transparent' },
+  },
+    h('div.tiny.muted', { style: { width: '74px' } }, fmtDate(g.startYear, f.day, 'day')),
+    crest(home, 20),
+    h('span', { style: { flex: 1, fontSize: '13px',
+                         fontWeight: f.home === me ? 700 : 400 } }, home?.name),
+    h('span.tiny.muted', 'v'),
+    h('span', { style: { flex: 1, textAlign: 'right', fontSize: '13px',
+                         fontWeight: f.away === me ? 700 : 400 } }, away?.name),
+    crest(away, 20),
+    h('span.tiny.muted', { style: { width: '86px', textAlign: 'right' } },
+      f.comp === g.league.name ? `MD ${(f.round ?? 0) + 1}` : f.comp));
+}
+
+function resultRow(app, r, me) {
+  const g = app.game;
+  const home = g.data.clubById.get(r.homeId);
+  const away = g.data.clubById.get(r.awayId);
+  const mineHome = r.homeId === me;
+  const mine = r.mine;
+  let outcome = '';
+  if (mine) {
+    const my = mineHome ? r.hg : r.ag, th = mineHome ? r.ag : r.hg;
+    outcome = my > th ? 'W' : my === th ? 'D' : 'L';
+  }
+
+  return h('div', {
+    style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 14px',
+             borderBottom: '1px solid var(--line-soft)',
+             background: mine ? 'rgba(0,240,160,.055)' : 'transparent' },
+  },
+    h('div.tiny.muted', { style: { width: '58px' } }, fmtDate(g.startYear, r.day, 'short')),
+    crest(home, 20),
+    h('span', { style: { flex: 1, fontSize: '13px' } }, home?.name),
+    h('span.num', { style: { minWidth: '44px', textAlign: 'center', fontSize: '15px' } },
+      `${r.hg}–${r.ag}`),
+    h('span', { style: { flex: 1, textAlign: 'right', fontSize: '13px' } }, away?.name),
+    crest(away, 20),
+    outcome ? h('div.form-run', h(`i.${outcome}`, outcome)) : h('span', { style: { width: '19px' } }));
+}

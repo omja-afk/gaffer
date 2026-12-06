@@ -1,0 +1,229 @@
+/* The hub: where the save opens. Next fixture, form, table snapshot, squad
+ * concerns and the latest news, all in one glance. */
+
+import { h, icon } from '../../core/dom.js';
+import { money, fmtDate, ordinal, ovrClass } from '../../core/fmt.js';
+import { crest, portrait, panel, pageHead, formRun, ovrPill, meter, starRow } from '../components.js';
+import { standings, positionOf } from '../../game/season.js';
+import { avgRating } from '../../game/progress.js';
+import { openPlayer } from './player.js';
+
+export function renderHub(app) {
+  const g = app.game;
+  const me = g.save.manager.clubId;
+  const row = g.save.table[me];
+  const cs = g.myClubState();
+  const next = g.nextFixture();
+  const [c1] = g.club.colours || ['#16243a'];
+
+  const hero = h('div.hero', { style: { '--hero-a': c1 } },
+    h('div.hero-in',
+      crest(g.club, 74),
+      h('div',
+        h('h2', g.club.name),
+        h('div.sub', `${g.league.name} · ${g.seasonLabel} · `
+          + `${fmtDate(g.startYear, g.day)}`),
+        h('div', { style: { marginTop: '9px' } }, starRow(g.club.rep))),
+      h('div.hero-stats',
+        h('div.hero-stat', h('label', 'Played'), h('b', String(row?.p ?? 0))),
+        h('div.hero-stat', h('label', 'Points'), h('b', String(row?.pts ?? 0))),
+        h('div.hero-stat', h('label', 'Position'),
+          h('b', row?.p ? ordinal(positionOf(g.save.table, me)) : '—')),
+        h('div.hero-stat', h('label', 'Form'), formRun(row?.form || [])))));
+
+  return h('div',
+    hero,
+    h('div.grid.g-main',
+      h('div.grid',
+        nextFixtureCard(app, next),
+        miniTable(app),
+        squadWatch(app)),
+      h('div.grid',
+        objectiveCard(app),
+        newsCard(app),
+        topPerformers(app))));
+}
+
+/* --------------------------------------------------------------- cards */
+
+function nextFixtureCard(app, next) {
+  const g = app.game;
+  if (!next) {
+    return panel('Next fixture', h('div.empty', 'No fixtures left this season.'));
+  }
+  const me = g.save.manager.clubId;
+  const home = g.data.clubById.get(next.home);
+  const away = g.data.clubById.get(next.away);
+  const isHome = next.home === me;
+  const opp = isHome ? away : home;
+  const oppRow = g.save.table[opp?.id];
+
+  const h2h = g.save.results.filter((r) =>
+    (r.homeId === me && r.awayId === opp?.id) || (r.awayId === me && r.homeId === opp?.id))
+    .slice(-3);
+
+  return panel('Next fixture',
+    h('div.nextfix',
+      crest(home, 38), h('div.who', home?.name),
+      h('div.vs', 'V'),
+      h('div.who', away?.name), crest(away, 38),
+      h('div.grow', { style: { flex: 1 } }),
+      h('div', { style: { textAlign: 'right' } },
+        h('div.num', { style: { fontSize: '17px' } }, fmtDate(g.startYear, next.day, 'day')),
+        h('div.tiny.muted', next.competition))),
+    h('div.panel-body', { style: { borderTop: '1px solid var(--line-soft)' } },
+      h('div', { style: { display: 'flex', gap: '26px', alignItems: 'center' } },
+        h('div', h('div.tiny.muted.up', 'Venue'),
+          h('div.num', isHome ? 'Home' : 'Away')),
+        h('div', h('div.tiny.muted.up', 'Their form'), formRun(oppRow?.form || [])),
+        h('div', h('div.tiny.muted.up', 'Their position'),
+          h('div.num', oppRow?.p ? ordinal(positionOf(g.save.table, opp.id)) : '—')),
+        h('div', h('div.tiny.muted.up', 'Squad rating'),
+          h('div.num', String(Math.round(opp?.ovr ?? 0)))),
+        h('div.grow', { style: { flex: 1 } }),
+        h('button.btn', { onclick: () => app.go('tactics') }, icon('tactics'), 'Set up the side')),
+      h2h.length ? h('div.tiny.muted', { style: { marginTop: '10px' } },
+        'Recent meetings: ' + h2h.map((r) =>
+          `${r.hg}–${r.ag}`).join(', ')) : null));
+}
+
+function miniTable(app) {
+  const g = app.game;
+  const me = g.save.manager.clubId;
+  const all = standings(g.save.table);
+  const myIdx = all.findIndex((r) => r.clubId === me);
+  // A window around our own position — what a manager actually looks at.
+  const from = Math.max(0, Math.min(myIdx - 2, all.length - 6));
+  const slice = all.slice(from, from + 6);
+
+  return panel('Where we stand',
+    h('table.tbl',
+      h('thead', h('tr',
+        h('th', { style: { width: '34px' } }, '#'),
+        h('th', 'Club'),
+        h('th.right', { style: { width: '40px' } }, 'P'),
+        h('th.right', { style: { width: '46px' } }, 'GD'),
+        h('th.right', { style: { width: '44px' } }, 'Pts'),
+        h('th', { style: { width: '118px' } }, 'Form'))),
+      h('tbody', slice.map((r, i) => {
+        const c = g.data.clubById.get(r.clubId);
+        return h(`tr.click${r.clubId === me ? '.me' : ''}`,
+          { onclick: () => app.go('table') },
+          h('td.num', String(from + i + 1)),
+          h('td', h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+            crest(c, 20), c?.name)),
+          h('td.right.num', String(r.p)),
+          h('td.right.num', (r.gf - r.ga > 0 ? '+' : '') + (r.gf - r.ga)),
+          h('td.right.num', String(r.pts)),
+          h('td', formRun(r.form, 5)));
+      }))));
+}
+
+function squadWatch(app) {
+  const g = app.game;
+  const squad = g.mySquad();
+  const injured = squad.filter((p) => p.live?.injury);
+  const banned = squad.filter((p) => p.live?.bannedMatches > 0);
+  const tired = squad.filter((p) => !p.live?.injury && p.condition < 0.7);
+  const expiring = squad.filter((p) => p.live?.contract.years <= 1);
+
+  const group = (title, list, render) => list.length ? h('div', { style: { marginBottom: '12px' } },
+    h('div.tiny.muted.up', { style: { marginBottom: '6px' } }, `${title} (${list.length})`),
+    h('div', { style: { display: 'grid', gap: '4px' } },
+      list.slice(0, 4).map(render))) : null;
+
+  const line = (p, right) => h('div', {
+    style: { display: 'flex', alignItems: 'center', gap: '9px', cursor: 'pointer' },
+    onclick: () => openPlayer(app, p.id),
+  }, portrait(p, 26, g.data), ovrPill(p.ovr),
+     h('span', { style: { flex: 1, fontSize: '13px' } }, p.name), right);
+
+  const body = [
+    group('Injured', injured, (p) =>
+      line(p, h('span.chip.bad', `${p.live.injury.days}d · ${p.live.injury.name}`))),
+    group('Suspended', banned, (p) =>
+      line(p, h('span.chip.warn', `${p.live.bannedMatches} match${p.live.bannedMatches > 1 ? 'es' : ''}`))),
+    group('Short of fitness', tired, (p) =>
+      line(p, meter(p.condition))),
+    group('Contract running down', expiring, (p) =>
+      line(p, h('span.chip.warn', `${p.live.contract.years}y left`))),
+  ].filter(Boolean);
+
+  return panel('Squad watch',
+    h('div.panel-body', body.length ? body
+      : h('div.muted', { style: { padding: '8px 0' } },
+          'No injuries, no suspensions, everyone fit. Enjoy it while it lasts.')));
+}
+
+function objectiveCard(app) {
+  const g = app.game;
+  const cs = g.myClubState();
+  const obj = cs.objective;
+  const pos = positionOf(g.save.table, g.save.manager.clubId);
+  const onTrack = g.save.table[g.save.manager.clubId]?.p ? pos <= obj.position : true;
+
+  const bar = (label, v, colour) => h('div', { style: { marginBottom: '10px' } },
+    h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: '12px',
+                        marginBottom: '4px' } },
+      h('span.dim', label), h('span.num', `${Math.round(v * 100)}%`)),
+    h('div.meter', { style: { height: '6px' } },
+      h('i', { style: { width: `${v * 100}%`, background: colour } })));
+
+  return panel('The board',
+    h('div.panel-body',
+      h('div', { style: { marginBottom: '14px' } },
+        h('div.tiny.muted.up', 'Season objective'),
+        h('div', { style: { fontFamily: 'var(--fd)', fontSize: '18px', marginTop: '2px' } },
+          obj.text[0].toUpperCase() + obj.text.slice(1)),
+        h('div', { style: { marginTop: '6px' } },
+          g.save.table[g.save.manager.clubId]?.p
+            ? h(`span.chip.${onTrack ? 'good' : 'warn'}`,
+                onTrack ? 'On track' : 'Behind target')
+            : h('span.chip', 'Season not started'))),
+      bar('Board confidence', cs.boardConfidence,
+          cs.boardConfidence > 0.5 ? 'var(--acc)' : cs.boardConfidence > 0.25 ? 'var(--amber)' : 'var(--red)'),
+      bar('Fan confidence', cs.fanConfidence,
+          cs.fanConfidence > 0.5 ? 'var(--acc)' : 'var(--amber)'),
+      h('div', { style: { display: 'flex', gap: '18px', marginTop: '14px' } },
+        h('div', h('div.tiny.muted.up', 'Transfer budget'), h('div.num', money(cs.budget))),
+        h('div', h('div.tiny.muted.up', 'Balance'), h('div.num', money(cs.balance))))));
+}
+
+function newsCard(app) {
+  const g = app.game;
+  const items = g.save.inbox.slice(0, 5);
+  const ICONS = { board: 'board', transfer: 'transfer', injury: 'injury',
+                  result: 'ball', training: 'train', news: 'doc' };
+  return panel(h('span', 'Latest news'),
+    items.length ? h('div', items.map((m) => h(`div.mail${m.read ? '' : '.unread'}`,
+      { onclick: () => { m.read = true; app.go('inbox'); } },
+      h(`div.mail-ic.${m.kind}`, icon(ICONS[m.kind] || 'doc')),
+      h('div.mail-b', h('b', m.title),
+        h('p', m.body.length > 110 ? m.body.slice(0, 110) + '…' : m.body),
+        h('div.when', fmtDate(g.startYear, m.day, 'short'))))))
+      : h('div.empty', 'Nothing in the inbox.'));
+}
+
+function topPerformers(app) {
+  const g = app.game;
+  const squad = g.mySquad()
+    .filter((p) => p.live?.season.apps >= 2)
+    .sort((a, b) => avgRating(b.live.season) - avgRating(a.live.season))
+    .slice(0, 5);
+
+  return panel('Form players',
+    squad.length ? h('table.tbl',
+      h('thead', h('tr', h('th', 'Player'), h('th.right', 'Apps'),
+        h('th.right', 'G'), h('th.right', 'A'), h('th.right', 'Avg'))),
+      h('tbody', squad.map((p) => h('tr.click', { onclick: () => openPlayer(app, p.id) },
+        h('td', h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+          portrait(p, 24, g.data), p.name)),
+        h('td.right.num', String(p.live.season.apps)),
+        h('td.right.num', String(p.live.season.goals)),
+        h('td.right.num', String(p.live.season.assists)),
+        h('td.right', h('span.ovr.' + ratingClass(avgRating(p.live.season)),
+          avgRating(p.live.season).toFixed(1)))))))
+      : h('div.empty', 'No matches played yet.'));
+}
+
+const ratingClass = (r) => r >= 7.6 ? 'e' : r >= 7.1 ? 'a' : r >= 6.6 ? 'b' : r >= 6.1 ? 'c' : 'd';

@@ -1,0 +1,295 @@
+/* The player profile: the card, the six headline stats, every attribute,
+ * season numbers, contract, and the actions you can take on him. */
+
+import { h, icon } from '../../core/dom.js';
+import { money, wage, ovrClass, pct } from '../../core/fmt.js';
+import { ATTR_GROUPS, ATTR_LABELS } from '../../core/data.js';
+import { portrait, flag, crest, ovrPill, posPill, meter, modal, closeModal, toast }
+  from '../components.js';
+import { avgRating, happiness, renewalDemand, TRAINING, contractExpiring }
+  from '../../game/progress.js';
+import { fitRating, fitLabel, FORMATIONS } from '../../game/tactics.js';
+
+export function openPlayer(app, playerId) {
+  const g = app.game;
+  const p = g.player(playerId);
+  if (!p) return;
+  const ps = p.live;
+  const isMine = ps?.clubId === g.save.manager.clubId;
+  const club = g.data.clubById.get(ps?.clubId ?? p.clubId);
+
+  const body = h('div', { style: { display: 'grid', gap: '14px' } },
+    card(app, p, club),
+    sixStats(p),
+    h('div.grid.g2',
+      h('div.panel', h('h3', 'Attributes'),
+        h('div.panel-body', attributes(p))),
+      h('div.grid',
+        seasonPanel(app, p),
+        contractPanel(app, p, isMine),
+        isMine ? moodPanel(app, p) : interestPanel(app, p))),
+    positionsPanel(app, p),
+  );
+
+  const actions = [];
+  if (isMine) {
+    actions.push(h('button.btn', {
+      onclick: () => { toggleList(app, p); closeModal(); },
+    }, ps.listed ? 'Remove from list' : 'List for transfer'));
+    if (contractExpiring(ps)) {
+      actions.push(h('button.btn', { onclick: () => offerRenewal(app, p) }, 'Offer new contract'));
+    }
+  } else {
+    actions.push(h('button.btn', {
+      onclick: () => { toggleShortlist(app, p); closeModal(); },
+    }, g.save.shortlist.includes(p.id) ? 'Remove from shortlist' : 'Add to shortlist'));
+    actions.push(h('button.btn.pri', {
+      onclick: () => { closeModal(); app.go('market'); app.pendingTarget = p.id; app.refresh(); },
+    }, icon('transfer'), 'Make an approach'));
+  }
+  actions.push(h('button.btn', { onclick: () => closeModal() }, 'Close'));
+
+  modal({ title: p.fullName || p.name, body, actions, size: 'wide' });
+}
+
+/* ------------------------------------------------------------------ card */
+
+function card(app, p, club) {
+  const g = app.game;
+  const [c1, c2] = club?.colours || ['#1b2b44', '#0d1626'];
+  const ps = p.live;
+
+  return h('div.pcard', { style: { '--c1': c1, '--c2': c2 } },
+    h('div.pcard-in',
+      portrait(p, 104, g.data),
+      h('div', { style: { minWidth: 0 } },
+        h('h2', p.fullName || p.name),
+        h('div.meta',
+          posPill(p.pos),
+          ...(p.alt || []).map((a) => h('span.chip.tiny', a)),
+          h('span.chip', flag(p.nat, g.data, 16), p.nat),
+          h('span.chip', `${ps?.age ?? p.age} years`),
+          h('span.chip', p.foot + ' footed'),
+          h('span.chip', `${p.height}cm`),
+          club ? h('span.chip', crest(club, 14), club.name) : null),
+        h('div.meta',
+          h('span.chip', `Skill ${'★'.repeat(p.sm)}`),
+          h('span.chip', `Weak foot ${'★'.repeat(p.wf)}`),
+          h('span.chip', `${p.workAtt} / ${p.workDef} work rate`),
+          ...(p.traits || []).slice(0, 4).map((t) => h('span.chip.good', t))),
+        h('div.meta', { style: { marginTop: '10px' } },
+          h('span.chip', 'Value ', h('b', money(ps?.value ?? p.value))),
+          h('span.chip', 'Wage ', h('b', wage(ps?.contract.wage ?? p.wage))),
+          ps?.contract.release
+            ? h('span.chip.warn', 'Release clause ', h('b', money(ps.contract.release))) : null)),
+      h('div.pcard-ovr',
+        h('div.big', { style: { color: `var(--r-${ratingWord(p.ovr)})` } }, String(p.ovr)),
+        h('div.cap', 'Overall'),
+        h('div', { style: { marginTop: '10px' } },
+          h('div.big', { style: { fontSize: '30px', color: 'var(--ink-2)' } }, String(ps?.pot ?? p.pot)),
+          h('div.cap', 'Potential')))));
+}
+
+const ratingWord = (v) => v >= 85 ? 'elite' : v >= 79 ? 'great' : v >= 72 ? 'good' : v >= 64 ? 'ok' : 'poor';
+
+function sixStats(p) {
+  const gk = p.pos === 'GK';
+  const stats = gk
+    ? [['DIV', p.gkDiving], ['HAN', p.gkHandling], ['KIC', p.gkKicking],
+       ['REF', p.gkReflexes], ['SPD', Math.round((p.acceleration + p.sprintSpeed) / 2)],
+       ['POS', p.gkPositioning]]
+    : [['PAC', Math.round((p.acceleration * 0.45 + p.sprintSpeed * 0.55))],
+       ['SHO', Math.round((p.finishing * 0.45 + p.shotPower * 0.2 + p.longShots * 0.2 + p.positioning * 0.15))],
+       ['PAS', Math.round((p.shortPass * 0.45 + p.vision * 0.3 + p.crossing * 0.25))],
+       ['DRI', Math.round((p.dribbling * 0.5 + p.ballControl * 0.35 + p.agility * 0.15))],
+       ['DEF', Math.round((p.marking * 0.35 + p.standTackle * 0.35 + p.interceptions * 0.3))],
+       ['PHY', Math.round((p.strength * 0.5 + p.stamina * 0.3 + p.aggression * 0.2))]];
+
+  return h('div.six', stats.map(([label, v]) => h('div',
+    h('label', label),
+    h('b', { style: { color: `var(--r-${ratingWord(v)})` } }, String(v)))));
+}
+
+function attributes(p) {
+  return h('div.attrgrid', ATTR_GROUPS
+    .filter(([name]) => name !== 'Goalkeeping' || p.pos === 'GK')
+    .map(([name, keys]) => h('div',
+      h('div.tiny.muted.up', { style: { margin: '8px 0 4px' } }, name),
+      keys.map((k) => h('div.attrrow',
+        h('span', ATTR_LABELS[k]),
+        meter(p[k], 99, 0.7, 0.5),
+        h('b', { style: { color: `var(--r-${ratingWord(p[k])})` } }, String(p[k])))))));
+}
+
+/* ---------------------------------------------------------------- panels */
+
+function seasonPanel(app, p) {
+  const s = p.live?.season;
+  if (!s) return h('div.panel', h('h3', 'This season'), h('div.empty', 'No data.'));
+  const cell = (label, v) => h('div', { style: { textAlign: 'center' } },
+    h('div.tiny.muted.up', label), h('div.num', { style: { fontSize: '19px' } }, String(v)));
+
+  return h('div.panel', h('h3', 'This season'),
+    h('div.panel-body',
+      h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: '8px' } },
+        cell('Apps', s.apps), cell('Goals', s.goals), cell('Assists', s.assists),
+        cell('Cards', `${s.yellows}/${s.reds}`),
+        cell('Avg', s.apps ? avgRating(s).toFixed(2) : '—')),
+      h('div', { style: { marginTop: '12px' } },
+        h('div.tiny.muted.up', { style: { marginBottom: '4px' } }, 'Match fitness'),
+        meter(p.live.fitness),
+        h('div.tiny.muted.up', { style: { margin: '8px 0 4px' } }, 'Match sharpness'),
+        meter(p.live.sharpness),
+        h('div.tiny.muted.up', { style: { margin: '8px 0 4px' } }, 'Morale'),
+        meter(p.live.morale))));
+}
+
+function contractPanel(app, p, isMine) {
+  const ps = p.live;
+  if (!ps) return null;
+  const g = app.game;
+
+  return h('div.panel', h('h3', 'Contract'),
+    h('div.panel-body',
+      row('Wage', wage(ps.contract.wage)),
+      row('Years remaining', `${ps.contract.years}`),
+      row('Release clause', ps.contract.release ? money(ps.contract.release) : 'None'),
+      row('Market value', money(ps.value)),
+      row('Asking price', money(g.priceFor(p.id, g.save.manager.clubId))),
+      isMine && ps.listed ? h('div.chip.warn', { style: { marginTop: '8px' } },
+        'Listed for transfer') : null));
+}
+
+function moodPanel(app, p) {
+  const g = app.game;
+  const ps = p.live;
+  const squad = g.mySquad();
+  const maxMin = Math.max(1, ...squad.map((q) => q.live?.season.minutes || 0));
+  const mood = happiness(ps, {
+    minutesShare: (ps.season.minutes || 0) / maxMin,
+    squadAvg: squad.reduce((a, q) => a + q.ovr, 0) / squad.length,
+    leaguePosition: 0, leagueSize: g.save.leagueClubs.length,
+  });
+
+  const trainSel = h('select.input', {
+    onchange: (e) => { ps.training = e.target.value; app.refresh(); toast('Training updated'); },
+  }, TRAINING.map((t) => h('option',
+    { value: t.id, selected: ps.training === t.id }, t.name)));
+
+  return h('div.panel', h('h3', 'Mood & training'),
+    h('div.panel-body',
+      h('div.tiny.muted.up', { style: { marginBottom: '4px' } }, 'Happiness'),
+      meter(mood.score),
+      mood.reasons.length
+        ? h('p.tiny.dim', { style: { marginTop: '8px' } },
+            `He ${mood.reasons.join(', and ')}.`)
+        : h('p.tiny.dim', { style: { marginTop: '8px' } }, 'He is content at the club.'),
+      h('div.field', { style: { marginTop: '12px' } },
+        h('label', 'Individual training'), trainSel)));
+}
+
+function interestPanel(app, p) {
+  const g = app.game;
+  const price = g.priceFor(p.id, g.save.manager.clubId);
+  const budget = g.myClubState().budget;
+  const locked = g.notForSale(p.id);
+
+  return h('div.panel', h('h3', 'Scouting report'),
+    h('div.panel-body',
+      row('Asking price', money(price)),
+      row('Your budget', money(budget)),
+      row('Affordable', price <= budget ? 'Yes' : 'Not at that price'),
+      locked ? h('div.chip.warn', { style: { marginTop: '10px' } },
+        'Not for sale') : null,
+      h('p.tiny.dim', { style: { marginTop: '10px' } },
+        locked
+          ? 'His club have no intention of selling. The price quoted is the one that '
+            + 'would make them think about it — nothing less will be entertained.'
+          : price <= budget * 0.5
+            ? 'Comfortably within reach. A bid should get a hearing.'
+            : price <= budget
+              ? 'It would take most of the budget, but it can be done.'
+              : 'Out of range unless you sell first or the price comes down.')));
+}
+
+function positionsPanel(app, p) {
+  const g = app.game;
+  const slots = ['GK', 'CB', 'LB', 'RB', 'LWB', 'RWB', 'CDM', 'CM', 'CAM', 'LM', 'RM', 'LW', 'RW', 'CF', 'ST'];
+  return h('div.panel', h('h3', 'Where he can play'),
+    h('div.panel-body',
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } },
+        slots.map((s) => {
+          const r = Math.round(fitRating(p, s));
+          const label = fitLabel(p, s);
+          if (label === 'out of position') return null;
+          return h(`span.chip${label === 'natural' ? '.good' : label === 'accomplished' ? '' : '.warn'}`,
+            { title: label }, `${s} ${r}`);
+        }).filter(Boolean))));
+}
+
+const row = (label, value) => h('div', {
+  style: { display: 'flex', justifyContent: 'space-between', padding: '4px 0',
+           borderBottom: '1px solid var(--line-soft)' },
+}, h('span.dim.tiny', label), h('span.num', value));
+
+/* --------------------------------------------------------------- actions */
+
+function toggleList(app, p) {
+  p.live.listed = !p.live.listed;
+  toast(p.live.listed ? `${p.name} listed for transfer` : `${p.name} taken off the list`);
+  app.refresh();
+}
+
+function toggleShortlist(app, p) {
+  const sl = app.game.save.shortlist;
+  const i = sl.indexOf(p.id);
+  if (i >= 0) { sl.splice(i, 1); toast(`${p.name} removed from shortlist`); }
+  else { sl.push(p.id); toast(`${p.name} added to shortlist`); }
+  app.refresh();
+}
+
+function offerRenewal(app, p) {
+  const g = app.game;
+  const ps = p.live;
+  const demand = renewalDemand(ps, p, g.club.rep);
+
+  let wageOffer = demand.wage;
+  let years = demand.years;
+
+  const wageInput = h('input.input', {
+    type: 'number', value: wageOffer, step: 500, min: 500,
+    oninput: (e) => { wageOffer = +e.target.value; },
+  });
+  const yearsInput = h('select.input', {
+    onchange: (e) => { years = +e.target.value; },
+  }, [1, 2, 3, 4, 5].map((y) => h('option', { value: y, selected: y === years }, `${y} years`)));
+
+  modal({
+    title: `New contract — ${p.name}`,
+    size: 'narrow',
+    body: h('div',
+      h('p.dim', `${p.name} has ${ps.contract.years} year(s) left on `
+        + `${wage(ps.contract.wage)}. His representatives are asking for `
+        + `${wage(demand.wage)} over ${demand.years} years.`),
+      h('div.grid.g2', { style: { marginTop: '14px' } },
+        h('div.field', h('label', 'Weekly wage'), wageInput),
+        h('div.field', h('label', 'Length'), yearsInput))),
+    actions: [
+      h('button.btn', { onclick: () => closeModal() }, 'Cancel'),
+      h('button.btn.pri', {
+        onclick: () => {
+          const ok = wageOffer >= demand.wage * 0.95 && years >= demand.years - 1;
+          if (ok) {
+            ps.contract = { wage: wageOffer, years, release: ps.contract.release };
+            ps.morale = Math.min(1, ps.morale + 0.15);
+            toast(`${p.name} has signed a new deal`);
+            closeModal();
+            app.refresh();
+          } else {
+            toast(`${p.name} has rejected the terms`, 'bad');
+          }
+        },
+      }, 'Offer contract'),
+    ],
+  });
+}

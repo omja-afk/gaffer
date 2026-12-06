@@ -1,0 +1,595 @@
+/* The match engine.
+ *
+ * A possession-chain model stepped one minute at a time, so the matchday screen can
+ * play it live and a background fixture can run the identical simulation instantly.
+ *
+ * Calibration targets (checked by tools/sim_check.js over 2,000 league matches):
+ *   goals/match ≈ 2.7   shots/team ≈ 12.5   on target ≈ 4.6
+ *   home win ≈ 45%  draw ≈ 25%  away win ≈ 30%   yellows/match ≈ 3.6
+ */
+
+import { clamp, weighted } from '../core/rng.js';
+import { teamStrength, fitRating, tempoOf, pressingOf } from './tactics.js';
+
+const HOME_ADVANTAGE = 3.6;        // rating points added to every home phase
+const BASE_SEQUENCES = 0.285;      // attacking moves per team per minute
+const BASE_SHOT_RATE = 0.455;      // share of moves that end in a shot
+const BASE_CONVERSION = 0.112;     // expected goals per shot at reference quality
+
+/* How likely each slot is to be the one taking the shot.
+ *
+ * Tuned so a lone striker ends up with roughly a fifth to a quarter of his team's
+ * shots, which is where real centre-forwards sit. An earlier, steeper table gave
+ * him 44% and produced 40-goal seasons. */
+const SHOT_SHARE = {
+  GK: 0.000, CB: 0.025, LB: 0.035, RB: 0.035, LWB: 0.040, RWB: 0.040,
+  CDM: 0.055, CM: 0.085, CAM: 0.130, LM: 0.100, RM: 0.100,
+  LW: 0.125, RW: 0.125, CF: 0.175, ST: 0.190,
+};
+/* How much of the game each position is involved in — scales the rating drift. */
+const INVOLVEMENT = {
+  GK: 0.40, CB: 0.70, LB: 0.80, RB: 0.80, LWB: 0.85, RWB: 0.85,
+  CDM: 0.95, CM: 1.00, CAM: 1.00, LM: 0.90, RM: 0.90,
+  LW: 0.90, RW: 0.90, CF: 0.85, ST: 0.85,
+};
+
+const ASSIST_SHARE = {
+  GK: 0.004, CB: 0.020, LB: 0.070, RB: 0.070, LWB: 0.085, RWB: 0.085,
+  CDM: 0.055, CM: 0.125, CAM: 0.185, LM: 0.130, RM: 0.130,
+  LW: 0.155, RW: 0.155, CF: 0.110, ST: 0.090,
+};
+
+/**
+ * Build one side for the engine.
+ * `squad` is [{player, slot, condition}] for the XI, plus bench entries.
+ */
+export function makeSide(club, xi, bench, tactics, opts = {}) {
+  const strength = teamStrength(xi, tactics);
+  return {
+    club,
+    tactics,
+    strength,
+    onPitch: xi.map((e) => ({
+      ...e,
+      rating: 6.0,
+      goals: 0, assists: 0, shots: 0, saves: 0, tackles: 0, passes: 0,
+      yellow: 0, red: 0, minutes: 0, stamina: clamp(e.condition, 0.25, 1.05),
+      off: false, injured: false,
+    })),
+    bench: bench.map((e) => ({ ...e, used: false })),
+    subsLeft: opts.subsLeft ?? 5,
+    subsMade: [],
+    morale: opts.morale ?? 0.5,
+    isUser: !!opts.isUser,
+    autoSub: opts.autoSub !== false,
+    stats: { shots: 0, onTarget: 0, possession: 0, corners: 0, fouls: 0,
+             yellow: 0, red: 0, offside: 0, saves: 0, xg: 0 },
+    goals: 0,
+  };
+}
+
+/** A new live match. Call step() until state.finished. */
+export function createMatch({ home, away, rng, competition = 'League', neutral = false }) {
+  home.homeAdv = neutral ? 0 : HOME_ADVANTAGE;
+  away.homeAdv = 0;
+
+  const state = {
+    minute: 0,
+    added: 0,
+    half: 1,
+    finished: false,
+    events: [],
+    home, away,
+    competition,
+    neutral,
+    possessionTicks: { home: 0, away: 0 },
+  };
+
+  const m = {
+    state,
+    step: () => stepMinute(state, rng),
+    runToEnd() {
+      let guard = 0;
+      while (!state.finished && guard++ < 400) stepMinute(state, rng);
+      return result(state);
+    },
+    result: () => result(state),
+    substitute: (side, offId, onId, slot) => doSub(state, side, offId, onId, slot, rng),
+  };
+
+  push(state, 0, 'kickoff', 'big',
+       `Kick-off at ${home.club.name}. ${home.club.name} get us under way against ${away.club.name}.`);
+  return m;
+}
+
+/* ------------------------------------------------------------------ engine */
+
+function phase(side, key) {
+  return side.strength[key] + (key === 'def' ? side.homeAdv : side.homeAdv * 0.8);
+}
+
+function stepMinute(state, rng) {
+  if (state.finished) return [];
+  const before = state.events.length;
+  state.minute++;
+  const mi = state.minute;
+
+  if (mi === 46) {
+    state.half = 2;
+    push(state, 45, 'halftime', 'big',
+         `Half-time: ${state.home.club.name} ${state.home.goals}–${state.away.goals} ${state.away.club.name}.`);
+  }
+
+  for (const side of [state.home, state.away]) {
+    for (const p of side.onPitch) {
+      if (p.off) continue;
+      p.minutes++;
+      p.stamina -= staminaDrain(p, side) / 90;
+      p.stamina = clamp(p.stamina, 0.12, 1.1);
+    }
+  }
+
+  // Continuous, small performance swings. Without these, anyone who neither scores
+  // nor concedes finishes on exactly the same rating as every team-mate, which is
+  // the one thing that makes a match report look computed rather than watched.
+  if (mi % 6 === 0) {
+    for (const side of [state.home, state.away]) {
+      for (const p of side.onPitch) {
+        if (p.off) continue;
+        const involvement = INVOLVEMENT[p.slot] ?? 0.55;
+        // Better players drift upward more often than they drift down.
+        const bias = 0.47 - (p.player.ovr - 72) * 0.004;
+        p.rating += (rng() - bias) * 0.3 * involvement;
+      }
+    }
+  }
+
+  const hMid = phase(state.home, 'mid');
+  const aMid = phase(state.away, 'mid');
+  const hShare = clamp(0.5 + (hMid - aMid) / 110, 0.26, 0.74);
+  if (rng() < hShare) state.possessionTicks.home++;
+  else state.possessionTicks.away++;
+
+  // Each side gets an independent shot at building a move this minute.
+  tryAttack(state, state.home, state.away, hShare, rng);
+  tryAttack(state, state.away, state.home, 1 - hShare, rng);
+
+  if (rng() < 0.245) foul(state, rng);
+  if (rng() < 0.0075) injuryEvent(state, rng);
+
+  if (state.autoSubEnabled !== false) considerSubs(state, rng);
+
+  if (mi === 45 && state.half === 1) {
+    // Nothing: the 46th tick prints half-time so stoppage sits inside the half.
+  }
+  if (mi >= 90) {
+    if (state.added === 0) {
+      state.added = 2 + Math.floor(rng() * 4);
+      push(state, 90, 'added', 'info', `${state.added} minutes added on.`);
+    }
+    if (mi >= 90 + state.added) finish(state);
+  }
+  return state.events.slice(before);
+}
+
+function staminaDrain(p, side) {
+  // A 78-stamina player is the reference; below that the legs go sooner.
+  const base = 0.30 + (78 - (p.player.stamina ?? 70)) * 0.0022;
+  return clamp(base, 0.16, 0.5) * side.strength.staminaDrain;
+}
+
+function tryAttack(state, side, opp, possessionShare, rng) {
+  const t = tempoOf(side.tactics);
+  const att = phase(side, 'att');
+  const def = phase(opp, 'def');
+  const edge = (att - def) / 100;
+
+  const rate = BASE_SEQUENCES * (0.55 + possessionShare * 0.9)
+             * (1 + edge * 0.85) * (1 + t.chance * 0.5)
+             * (0.92 + side.morale * 0.16);
+  if (rng() > clamp(rate, 0.03, 0.72)) return;
+
+  const shotProb = clamp(BASE_SHOT_RATE + edge * 0.30 + t.chance * 0.1, 0.18, 0.80);
+  if (rng() > shotProb) {
+    if (rng() < 0.30) { side.stats.corners++; }
+    else if (rng() < 0.12) {
+      side.stats.offside++;
+      const p = pickPlayer(side, SHOT_SHARE, rng);
+      if (p) push(state, state.minute, 'offside', 'info',
+                  `${name(p)} gets in behind but the flag is up. Offside.`, null, side);
+    }
+    return;
+  }
+
+  shoot(state, side, opp, edge, rng);
+}
+
+function shoot(state, side, opp, edge, rng) {
+  // The quality term nudges who shoots; it must not swamp the positional share,
+  // or the best finisher takes almost every shot his side has.
+  const shooter = pickPlayer(side, SHOT_SHARE, rng, (p) => clamp(
+    0.72 + ((p.player.finishing * 0.5 + p.player.positioning * 0.3
+             + p.player.longShots * 0.2) - 62) / 110, 0.6, 1.3));
+  if (!shooter) return;
+
+  side.stats.shots++;
+  shooter.shots++;
+  shooter.rating += 0.045;
+
+  const keeper = opp.onPitch.find((p) => p.slot === 'GK');
+  const gkQuality = keeper
+    ? (keeper.player.gkReflexes * 0.4 + keeper.player.gkDiving * 0.3
+       + keeper.player.gkPositioning * 0.2 + keeper.player.gkHandling * 0.1)
+      * clamp(keeper.stamina, .6, 1.05)
+    : 48;
+
+  const t = tempoOf(side.tactics);
+  // ~0.80 for a good top-flight forward, well under 0.5 for a centre-half.
+  const quality = clamp(
+    (shooter.player.finishing * 0.45 + shooter.player.composure * 0.2
+     + shooter.player.shotPower * 0.15 + shooter.player.positioning * 0.2) / 100
+    + edge * 0.16 + t.quality * 0.05, 0.22, 1.15);
+
+  // A good keeper suppresses the chance before it is split into on-target/goal, so
+  // that the shot's xG and its actual scoring probability stay the same number.
+  const gkFactor = 1 - clamp((gkQuality - 70) / 260, -0.14, 0.14);
+  const xg = clamp(BASE_CONVERSION * (0.45 + quality * 0.70) * (1 + edge * 0.22) * gkFactor,
+                   0.010, 0.46);
+  side.stats.xg += xg;
+
+  const onTargetP = clamp(0.21 + quality * 0.20, 0.17, 0.52);
+  if (rng() >= onTargetP) {
+    push(state, state.minute, 'shot-off', 'shot', offTargetLine(shooter, rng), null, side);
+    return;
+  }
+  side.stats.onTarget++;
+
+  // P(goal) = P(on target) × P(goal | on target) = xg, by construction.
+  const goalChance = clamp(xg / onTargetP, 0.02, 0.88);
+
+  if (rng() < goalChance) {
+    scoreGoal(state, side, opp, shooter, rng);
+  } else {
+    if (keeper) { keeper.saves++; keeper.rating += 0.16; opp.stats.saves++; }
+    push(state, state.minute, 'save', 'save', saveLine(shooter, keeper, rng), null, side);
+    if (rng() < 0.33) side.stats.corners++;
+  }
+}
+
+function scoreGoal(state, side, opp, shooter, rng, kind = 'open') {
+  side.goals++;
+  shooter.goals++;
+  shooter.rating += 1.05;
+
+  // Assist: someone else on the pitch, weighted by creativity.
+  let assist = null;
+  if (kind !== 'penalty' && rng() < 0.74) {
+    assist = pickPlayer(side, ASSIST_SHARE, rng,
+      (p) => clamp(0.72 + ((p.player.vision * 0.4 + p.player.crossing * 0.25
+                            + p.player.shortPass * 0.35) - 62) / 110, 0.6, 1.3),
+      shooter);
+    if (assist) { assist.assists++; assist.rating += 0.62; }
+  }
+
+  for (const p of side.onPitch) p.rating += 0.07;
+  for (const p of opp.onPitch) p.rating -= 0.09;
+  const keeper = opp.onPitch.find((p) => p.slot === 'GK');
+  if (keeper) keeper.rating -= 0.14;
+
+  push(state, state.minute, 'goal', 'goal',
+       goalLine(shooter, assist, side, state, kind, rng),
+       { side: side === state.home ? 'home' : 'away', scorer: shooter.player.id,
+         assist: assist?.player.id ?? null, kind }, side);
+}
+
+function foul(state, rng) {
+  const side = rng() < 0.5 ? state.home : state.away;
+  const opp = side === state.home ? state.away : state.home;
+  const culprit = pickPlayer(side, null, rng,
+    (p) => (p.player.aggression * 0.5 + (100 - p.player.standTackle) * 0.2 + 30) / 100);
+  if (!culprit) return;
+
+  side.stats.fouls++;
+  const press = pressingOf(side.tactics);
+  let yellowProb = 0.148 * (1 + press.turnover * 0.5)
+                 * (1 + (culprit.player.aggression - 60) / 260);
+  // A booked player treads carefully for the rest of the match, which is why second
+  // yellows are far rarer than "two independent bookings" would suggest.
+  if (culprit.yellow >= 1) yellowProb *= 0.3;
+
+  if (rng() < yellowProb) {
+    if (culprit.yellow >= 1) {
+      culprit.red = 1; culprit.yellow = 2;
+      side.stats.red++; side.stats.yellow++;
+      culprit.rating -= 1.5;
+      sendOff(state, side, culprit);
+      push(state, state.minute, 'card-r', 'card-r',
+           `Second yellow — and ${name(culprit)} is off. ${side.club.name} down to ten.`,
+           null, side);
+    } else {
+      culprit.yellow = 1;
+      side.stats.yellow++;
+      culprit.rating -= 0.28;
+      push(state, state.minute, 'card-y', 'card-y',
+           `${name(culprit)} goes into the book for a cynical one.`, null, side);
+    }
+  } else if (rng() < 0.0022) {
+    culprit.red = 1;
+    side.stats.red++;
+    culprit.rating -= 2.0;
+    sendOff(state, side, culprit);
+    push(state, state.minute, 'card-r', 'card-r',
+         `Straight red! ${name(culprit)} is dismissed and ${side.club.name} are down to ten men.`,
+         null, side);
+  } else if (rng() < 0.0125) {
+    // A foul in the box. Roughly one penalty every four matches.
+    const taker = penaltyTaker(side);
+    if (!taker) return;
+    push(state, state.minute, 'penalty', 'info',
+         `Penalty to ${side.club.name}! ${name(taker)} steps up…`, null, side);
+    const keeper = opp.onPitch.find((p) => p.slot === 'GK');
+    const p = clamp(0.76 + (taker.player.penalties - 70) / 420
+                    - (keeper ? (keeper.player.gkReflexes - 70) / 700 : 0), 0.52, 0.93);
+    side.stats.shots++; side.stats.onTarget++; side.stats.xg += p;
+    taker.shots++;
+    if (rng() < p) {
+      scoreGoal(state, side, opp, taker, rng, 'penalty');
+    } else {
+      if (keeper) { keeper.saves++; keeper.rating += 0.5; }
+      taker.rating -= 0.75;
+      push(state, state.minute, 'save', 'save',
+           `Saved! ${keeper ? name(keeper) : 'The keeper'} guesses right and keeps it out.`,
+           null, side);
+    }
+  }
+}
+
+function injuryEvent(state, rng) {
+  const side = rng() < 0.5 ? state.home : state.away;
+  const victim = pickPlayer(side, null, rng, (p) => (1.3 - p.stamina) + 0.2);
+  if (!victim || victim.off) return;
+  victim.injured = true;
+  const days = 3 + Math.floor(Math.pow(rng(), 2.4) * 110);
+  victim.injuryDays = days;
+  push(state, state.minute, 'injury', 'injury',
+       `${name(victim)} goes down and signals to the bench. That looks like a problem.`,
+       null, side);
+  forceSub(state, side, victim, rng);
+}
+
+/* --------------------------------------------------------- substitutions */
+
+function considerSubs(state, rng) {
+  for (const side of [state.home, state.away]) {
+    if (side.isUser && !side.autoSub) continue;
+    if (side.subsLeft <= 0) continue;
+    if (state.minute < 55) continue;
+    if (rng() > 0.09) continue;
+
+    const tired = side.onPitch
+      .filter((p) => !p.off && p.slot !== 'GK' && p.stamina < 0.62)
+      .sort((a, b) => a.stamina - b.stamina)[0];
+    if (!tired) continue;
+    const repl = bestReplacement(side, tired.slot);
+    if (!repl) continue;
+    doSub(state, side, tired.player.id, repl.player.id, tired.slot, rng);
+  }
+}
+
+function forceSub(state, side, victim, rng) {
+  const repl = bestReplacement(side, victim.slot);
+  if (side.subsLeft > 0 && repl) {
+    doSub(state, side, victim.player.id, repl.player.id, victim.slot, rng, true);
+  } else {
+    sendOff(state, side, victim);
+    push(state, state.minute, 'injury', 'injury',
+         `No substitutes left — ${side.club.name} must carry on a man short.`, null, side);
+  }
+}
+
+function bestReplacement(side, slot) {
+  const avail = side.bench.filter((b) => !b.used);
+  if (!avail.length) return null;
+  if (slot === 'GK') return avail.find((b) => b.player.pos === 'GK') || null;
+  let best = null, score = -Infinity;
+  for (const b of avail) {
+    if (b.player.pos === 'GK') continue;
+    const s = fitRating(b.player, slot);
+    if (s > score) { best = b; score = s; }
+  }
+  return best;
+}
+
+function doSub(state, side, offId, onId, slot, rng, forced = false) {
+  const off = side.onPitch.find((p) => p.player.id === offId && !p.off);
+  const on = side.bench.find((b) => b.player.id === onId && !b.used);
+  if (!off || !on || side.subsLeft <= 0) return false;
+
+  off.off = true;
+  on.used = true;
+  side.subsLeft--;
+  side.subsMade.push({ off: offId, on: onId, minute: state.minute });
+
+  const entry = {
+    player: on.player, slot: slot || off.slot,
+    rating: 6.0, goals: 0, assists: 0, shots: 0, saves: 0, tackles: 0, passes: 0,
+    yellow: 0, red: 0, minutes: 0, stamina: clamp(on.condition ?? 1, 0.4, 1.05),
+    off: false, injured: false, cameOn: state.minute,
+  };
+  side.onPitch.push(entry);
+  recomputeStrength(side);
+
+  push(state, state.minute, 'sub', 'sub',
+       forced ? `Forced change — ${name(on)} replaces the stricken ${name(off)}.`
+              : `${side.club.name} make a change: ${name(on)} on for ${name(off)}.`,
+       null, side);
+  return true;
+}
+
+function sendOff(state, side, p) {
+  p.off = true;
+  p.sentOff = true;
+  recomputeStrength(side);
+}
+
+function recomputeStrength(side) {
+  const live = side.onPitch.filter((p) => !p.off);
+  const s = teamStrength(
+    live.map((p) => ({ player: p.player, slot: p.slot, condition: p.stamina })),
+    side.tactics);
+  // Playing short is a real handicap beyond simply losing one player's rating.
+  const shortfall = Math.max(0, 11 - live.length);
+  const penalty = 1 - shortfall * 0.085;
+  side.strength = {
+    att: s.att * penalty, mid: s.mid * penalty, def: s.def * (1 - shortfall * 0.055),
+    gk: s.gk, overall: s.overall * penalty, staminaDrain: s.staminaDrain,
+  };
+}
+
+/* ------------------------------------------------------------- selection */
+
+function pickPlayer(side, shareTable, rng, bonus, exclude) {
+  const live = side.onPitch.filter((p) => !p.off && p !== exclude);
+  if (!live.length) return null;
+  return weighted(rng, live, (p) => {
+    const base = shareTable ? (shareTable[p.slot] ?? 0.05) : 0.09;
+    const b = bonus ? bonus(p) : 1;
+    return base * Math.max(0.12, b) * clamp(p.stamina + 0.25, 0.3, 1.3);
+  });
+}
+
+function penaltyTaker(side) {
+  const live = side.onPitch.filter((p) => !p.off && p.slot !== 'GK');
+  if (!live.length) return null;
+  if (side.tactics.penalties) {
+    const chosen = live.find((p) => p.player.id === side.tactics.penalties);
+    if (chosen) return chosen;
+  }
+  return live.reduce((a, b) =>
+    (b.player.penalties + b.player.composure) > (a.player.penalties + a.player.composure) ? b : a);
+}
+
+/* -------------------------------------------------------------- finishing */
+
+function finish(state) {
+  state.finished = true;
+  const h = state.home, a = state.away;
+  const total = state.possessionTicks.home + state.possessionTicks.away || 1;
+  h.stats.possession = Math.round((state.possessionTicks.home / total) * 100);
+  a.stats.possession = 100 - h.stats.possession;
+
+  // Settle ratings: the result itself colours how everyone played.
+  const margin = h.goals - a.goals;
+  for (const [side, swing] of [[h, margin], [a, -margin]]) {
+    const bump = clamp(swing * 0.14, -0.55, 0.55);
+    const conceded = side === h ? a.goals : h.goals;
+    for (const p of side.onPitch) {
+      p.rating += bump;
+      // A back line that keeps a clean sheet has done its job, whatever else happened.
+      if (['GK', 'CB', 'LB', 'RB', 'LWB', 'RWB'].includes(p.slot)) {
+        if (conceded === 0 && p.minutes >= 60) p.rating += 0.45;
+        else if (conceded >= 3) p.rating -= 0.3;
+      }
+      if (p.slot === 'GK' && swing >= 0) p.rating += 0.18;
+      // A cameo shouldn't swing a rating as far as a full 90 does.
+      if (p.minutes < 25) p.rating = 6.0 + (p.rating - 6.0) * 0.55;
+      p.rating = Math.round(clamp(p.rating, 3.2, 10) * 10) / 10;
+    }
+  }
+
+  push(state, 90 + state.added, 'fulltime', 'big',
+       `Full time: ${h.club.name} ${h.goals}–${a.goals} ${a.club.name}.`);
+}
+
+function result(state) {
+  const h = state.home, a = state.away;
+  const all = (side) => side.onPitch.map((p) => ({
+    id: p.player.id, slot: p.slot, rating: p.rating, goals: p.goals, assists: p.assists,
+    minutes: p.minutes, yellow: p.yellow, red: p.red, saves: p.saves, shots: p.shots,
+    injured: p.injured, injuryDays: p.injuryDays || 0,
+    stamina: p.stamina, cameOn: p.cameOn ?? 0,
+  }));
+
+  const everyone = [...h.onPitch, ...a.onPitch];
+  const motm = everyone.reduce((best, p) =>
+    (!best || p.rating > best.rating) ? p : best, null);
+
+  return {
+    homeId: h.club.id, awayId: a.club.id,
+    homeGoals: h.goals, awayGoals: a.goals,
+    competition: state.competition,
+    stats: { home: h.stats, away: a.stats },
+    events: state.events,
+    players: { home: all(h), away: all(a) },
+    motm: motm ? { id: motm.player.id, rating: motm.rating,
+                   side: h.onPitch.includes(motm) ? 'home' : 'away' } : null,
+    scorers: state.events.filter((e) => e.type === 'goal')
+      .map((e) => ({ minute: e.minute, ...e.data })),
+  };
+}
+
+function push(state, minute, type, kind, text, data, side) {
+  // `team` lets the matchday feed colour each line by the side it concerns.
+  const team = side ? (side === state.home ? 'home' : 'away') : null;
+  state.events.push({ minute, type, kind, text, team, data: data || null });
+}
+
+/* ----------------------------------------------------------- commentary */
+
+const name = (p) => p.player.name;
+
+function goalLine(shooter, assist, side, state, kind, rng) {
+  const score = `${state.home.goals}–${state.away.goals}`;
+  if (kind === 'penalty') {
+    return pickLine(rng, [
+      `GOAL! ${name(shooter)} sends the keeper the wrong way from the spot. ${score}.`,
+      `GOAL! Ice cold from twelve yards — ${name(shooter)} makes it ${score}.`,
+      `GOAL! ${name(shooter)} buries the penalty straight down the middle. ${score}.`,
+    ]);
+  }
+  const with_ = assist ? ` ${name(assist)} with the pass.` : '';
+  return pickLine(rng, [
+    `GOAL! ${name(shooter)} finds the bottom corner for ${side.club.name}.${with_} ${score}.`,
+    `GOAL! A lovely finish from ${name(shooter)} — he made that look easy.${with_} ${score}.`,
+    `GOAL! ${name(shooter)} gets there first and stabs it home.${with_} ${score}.`,
+    `GOAL! ${name(shooter)} rifles it past the keeper from the edge of the box.${with_} ${score}.`,
+    `GOAL! ${side.club.name} are in front through ${name(shooter)}.${with_} ${score}.`,
+    `GOAL! ${name(shooter)} rises highest and heads it in.${with_} ${score}.`,
+  ]);
+}
+
+function saveLine(shooter, keeper, rng) {
+  const gk = keeper ? name(keeper) : 'The goalkeeper';
+  return pickLine(rng, [
+    `${gk} gets down well to push away ${name(shooter)}'s effort.`,
+    `Good save! ${name(shooter)} struck it cleanly but ${gk} was equal to it.`,
+    `${name(shooter)} forces a smart stop out of ${gk}.`,
+    `Strong hands from ${gk} to deny ${name(shooter)}.`,
+  ]);
+}
+
+function offTargetLine(shooter, rng) {
+  return pickLine(rng, [
+    `${name(shooter)} drags it wide of the far post.`,
+    `Over the bar from ${name(shooter)} — he'll be disappointed with that.`,
+    `${name(shooter)} snatches at the chance and skews it high.`,
+    `Blocked! ${name(shooter)} couldn't get the shot away cleanly.`,
+    `${name(shooter)} tries his luck from distance but it's never troubling the keeper.`,
+  ]);
+}
+
+const pickLine = (rng, lines) => lines[Math.floor(rng() * lines.length)];
+
+/* ----------------------------------------------- fast path for AI fixtures */
+
+/**
+ * Simulate a fixture without building live commentary. Used for the rest of the
+ * division on every matchday — identical maths, just no event text retained.
+ */
+export function quickResult(home, away, rng, competition = 'League') {
+  const m = createMatch({ home, away, rng, competition });
+  m.state.autoSubEnabled = true;
+  const res = m.runToEnd();
+  res.events = res.events.filter((e) => e.type === 'goal');
+  return res;
+}

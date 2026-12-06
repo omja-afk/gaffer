@@ -1,0 +1,13 @@
+{
+  "name": "gaffer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A football manager mode in the browser, played with real FC 27 and FIFA 18 squads.",
+  "scripts": {
+    "serve": "python3 -m http.server 8777",
+    "build:data": "python3 -I tools/build_data.py",
+    "check:sim": "node tools/sim_check.mjs fc27 2000",
+    "check:syntax": "for f in $(find src tools -name '*.js' -o -name '*.mjs'); do node --check \"$f\" || exit 1; done"
+  }
+}

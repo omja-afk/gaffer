@@ -1,0 +1,1067 @@
+/* The save: creating a career, advancing time, and everything that happens on the
+ * way. The UI reads this object and nothing else.
+ *
+ * Scope note: the division you manage is simulated player by player — every match,
+ * every injury, every rating change. The rest of the world exists as a transfer
+ * market and a set of static squads. That is what keeps a save small enough for
+ * local storage and a season quick enough to play through in an evening.
+ */
+
+import { makeRng, clamp, randInt, shuffle, stableUnit } from '../core/rng.js';
+import {
+  FORMATIONS, defaultTactics, autoPickXI, autoPickBench, bestFormationFor, fitRating,
+} from './tactics.js';
+import { makeSide, createMatch, quickResult } from './match.js';
+import {
+  buildFixtures, buildCalendar, buildCup, drawCupRound, recordCupResult, closeCupRound,
+  cupRoundName, emptyRow, applyResult, standings, positionOf, entriesOn, windowOpen,
+  prizeMoney, leagueOutcome,
+} from './season.js';
+import {
+  initPlayerState, dailyTick, applyMatchToPlayer, weeklyDevelopment, revalue,
+  conditionOf, isAvailable, blankSeason, avgRating, trainingById, happiness,
+  contractExpiring, renewalDemand,
+} from './progress.js';
+import {
+  askingPrice, evaluateBid, contractDemand, persuasion, projectedRole, squadNeeds,
+  aiTransferPass, generateIncomingOffers, roundFee, generateYouth, isUntouchable,
+} from './transfers.js';
+
+export const SAVE_VERSION = 3;
+
+export const DIFFICULTIES = [
+  { id: 'relaxed', name: 'Relaxed', budget: 1.4, board: 0.75, market: 0.9 },
+  { id: 'normal', name: 'Professional', budget: 1.0, board: 1.0, market: 1.0 },
+  { id: 'hard', name: 'World Class', budget: 0.72, board: 1.3, market: 1.12 },
+  { id: 'brutal', name: 'Legendary', budget: 0.5, board: 1.65, market: 1.28 },
+];
+
+export class Game {
+  constructor(data, save) {
+    this.data = data;
+    this.save = save;
+    this.rng = makeRng(save.rngState ?? save.seed);
+    this.rebuildIndexes();
+  }
+
+  /* ------------------------------------------------------------ creation */
+
+  static create(data, { clubId, managerName, nationality, difficulty = 'normal' }) {
+    const seed = (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0;
+    const rng = makeRng(seed);
+
+    const club = data.clubById.get(clubId);
+    const league = data.leagues.find((l) => l.name === club.league);
+    const leagueClubs = league.clubs.slice();
+    const diff = DIFFICULTIES.find((d) => d.id === difficulty) || DIFFICULTIES[1];
+
+    const save = {
+      v: SAVE_VERSION,
+      id: `sv_${seed.toString(36)}`,
+      edition: data.id,
+      seed,
+      rngState: seed,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      difficulty,
+      day: 0,
+      seasonNo: 0,
+      manager: {
+        name: managerName || 'The Gaffer',
+        nation: nationality || '—',
+        clubId,
+        rep: Math.round(club.rep * 0.55),
+        joinedDay: 0,
+        record: { p: 0, w: 0, d: 0, l: 0 },
+      },
+      leagueId: league.id,
+      leagueClubs,
+      nextYouthId: 900000,
+      states: {},
+      rosters: {},
+      clubs: {},
+      table: {},
+      fixtures: [],
+      cups: {},
+      results: [],
+      inbox: [],
+      offersIn: [],
+      offersOut: [],
+      negotiations: [],
+      shortlist: [],
+      scouting: [],
+      tactics: defaultTactics('4-2-3-1'),
+      trophies: [],
+      history: [],
+      finance: { income: [], spend: [] },
+      seen: { welcome: false },
+    };
+
+    // Player state and squad lists for every club in the division.
+    for (const cid of leagueClubs) {
+      const squad = (data.byClub.get(cid) || []).slice(0, 30);
+      save.rosters[cid] = squad.map((p) => p.id);
+      for (const p of squad) save.states[p.id] = initPlayerState(p, rng);
+
+      const c = data.clubById.get(cid);
+      const isUser = cid === clubId;
+      save.clubs[cid] = {
+        budget: Math.round(c.budget * (isUser ? diff.budget : 1)),
+        wageBudget: Math.round(c.wageBill * 1.18),
+        balance: Math.round(c.budget * 0.4),
+        boardConfidence: 0.65,
+        fanConfidence: 0.6,
+        formation: bestFormationFor(squad.map((p) => ({ ...p, condition: 1 }))),
+        objective: null,
+      };
+    }
+
+    // The board's demand for the season, set against the squad's standing.
+    const ranked = leagueClubs
+      .map((cid) => ({ cid, rep: data.clubById.get(cid).rep }))
+      .sort((a, b) => b.rep - a.rep);
+    const myRank = ranked.findIndex((r) => r.cid === clubId) + 1;
+    save.clubs[clubId].objective = boardObjective(myRank, leagueClubs.length, diff);
+
+    // Fixtures and competitions.
+    save.fixtures = buildFixtures(leagueClubs, rng);
+    for (const cid of leagueClubs) {
+      save.table[cid] = emptyRow(cid, data.clubById.get(cid)?.rep ?? 0);
+    }
+    const cup = buildCup(leagueClubs, rng, { id: 'domestic', name: domesticCupName(club.league) });
+    save.cups.domestic = cup;
+
+    const g = new Game(data, save);
+    g.save.rngState = rng.state();
+
+    // Pick a starting side for the user.
+    g.autoSelect();
+    g.post('board', 'Welcome to the club',
+      `The board have handed you the ${club.name} job. Your brief for the season: `
+      + `${save.clubs[clubId].objective.text}. Pre-season starts now — get a look at the `
+      + `squad and set your side up before the opening fixture.`);
+    return g;
+  }
+
+  /* ------------------------------------------------------------- indexes */
+
+  rebuildIndexes() {
+    const s = this.save;
+    this.club = this.data.clubById.get(s.manager.clubId);
+    this.league = this.data.leagueById.get(s.leagueId)
+      || this.data.leagues.find((l) => l.id === s.leagueId);
+    this.calendar = buildCalendar(s.fixtures, Object.values(s.cups), makeRng(s.seed));
+    this.youthById = new Map((s.youthPlayers || []).map((p) => [p.id, p]));
+  }
+
+  /** Static record for a player id — from the edition data or a generated youngster. */
+  base(id) {
+    return this.data.byId.get(id) || this.youthById.get(id) || null;
+  }
+
+  state(id) { return this.save.states[id] || null; }
+
+  /** Player as the UI wants him: static fields merged with live state. */
+  player(id) {
+    const b = this.base(id);
+    if (!b) return null;
+    const ps = this.save.states[id];
+    if (!ps) return { ...b, live: null };
+    return {
+      ...b,
+      ovr: ps.ovr, pot: ps.pot, age: ps.age, value: ps.value,
+      wage: ps.contract.wage, clubId: ps.clubId,
+      live: ps,
+      condition: conditionOf(ps),
+      available: isAvailable(ps),
+    };
+  }
+
+  roster(clubId) {
+    const ids = this.save.rosters[clubId];
+    if (ids) return ids.map((id) => this.player(id)).filter(Boolean);
+    return (this.data.byClub.get(clubId) || []).map((p) => ({ ...p, live: null, condition: 1 }));
+  }
+
+  mySquad() { return this.roster(this.save.manager.clubId); }
+  myClubState() { return this.save.clubs[this.save.manager.clubId]; }
+
+  isTracked(clubId) { return !!this.save.rosters[clubId]; }
+
+  /* -------------------------------------------------------------- dates */
+
+  get day() { return this.save.day; }
+  get startYear() { return this.data.startYear + this.save.seasonNo; }
+  get seasonLabel() {
+    const y = this.data.startYear + this.save.seasonNo;
+    return `${y}/${String((y + 1) % 100).padStart(2, '0')}`;
+  }
+  transferWindow() { return windowOpen(this.calendar, this.save.day); }
+
+  /** The user's next fixture, if any. */
+  nextFixture(from = this.save.day) {
+    for (let d = from; d <= this.calendar.seasonEnd; d++) {
+      const f = this.fixtureOn(d);
+      if (f) return { ...f, day: d };
+    }
+    return null;
+  }
+
+  fixtureOn(day) {
+    const me = this.save.manager.clubId;
+    for (const e of entriesOn(this.calendar, day)) {
+      if (e.type === 'league') {
+        const f = this.save.fixtures[e.round]?.find((x) => x.home === me || x.away === me);
+        if (f) return { ...f, type: 'league', round: e.round, competition: this.league.name };
+      } else if (e.type === 'cup') {
+        const cup = this.save.cups[e.cup];
+        if (!cup || cup.winner) continue;
+        if (cup.round !== e.round) continue;
+        const tie = cup.ties.find((t) => !t.played && (t.home === me || t.away === me));
+        if (tie) return { home: tie.home, away: tie.away, type: 'cup', cup: e.cup,
+                          competition: `${cup.name} · ${cupRoundName(cup)}` };
+      }
+    }
+    return null;
+  }
+
+  /* ------------------------------------------------------------ advance */
+
+  /**
+   * Move the clock on by a day.
+   * Returns {match} when the user's side has a game to play (the caller must
+   * resolve it before advancing again), or {seasonEnd} when the season is over.
+   */
+  advance() {
+    const s = this.save;
+    if (s.pendingMatch) return { match: s.pendingMatch };
+    if (s.day > this.calendar.seasonEnd) return this.endSeason();
+
+    s.day++;
+    const day = s.day;
+    const out = { day, news: [] };
+
+    this.tickPlayers();
+    if (day % 7 === 0) this.weeklyTick();
+
+    // Competitions scheduled today.
+    for (const entry of entriesOn(this.calendar, day)) {
+      if (entry.type === 'league') this.runLeagueRound(entry.round);
+      else if (entry.type === 'cup') this.runCupRound(entry.cup, entry.round);
+    }
+
+    this.expireOffers();
+    if (this.transferWindow()) this.marketTick();
+    else if (day % 11 === 0) this.ambientNews();
+
+    s.rngState = this.rng.state();
+    s.updatedAt = Date.now();
+
+    if (s.pendingMatch) return { match: s.pendingMatch, day };
+    if (day > this.calendar.seasonEnd) return this.endSeason();
+    return out;
+  }
+
+  tickPlayers() {
+    const trainedToday = this.save.day % 7 !== 0;
+    for (const id in this.save.states) {
+      const ps = this.save.states[id];
+      const ev = dailyTick(ps, this.rng, { trainedToday });
+      if (ev?.injured && ps.clubId === this.save.manager.clubId) {
+        const b = this.base(+id);
+        this.post('injury', `${b?.name || 'A player'} injured in training`,
+          `${b?.name} has picked up a ${ev.injured.name.toLowerCase()} and is expected to be `
+          + `out for around ${ev.injured.days} days.`);
+      }
+      if (ev?.recovered && ps.clubId === this.save.manager.clubId) {
+        const b = this.base(+id);
+        this.post('injury', `${b?.name || 'A player'} is fit again`,
+          `${b?.name} has come through his rehabilitation and is available for selection.`);
+      }
+    }
+  }
+
+  weeklyTick() {
+    const s = this.save;
+    // Minutes share drives development, so work it out per club.
+    for (const cid in s.rosters) {
+      const ids = s.rosters[cid];
+      const played = ids.map((id) => s.states[id]?.season.minutes || 0);
+      const maxMin = Math.max(1, ...played);
+      ids.forEach((id, i) => {
+        const ps = s.states[id];
+        if (!ps) return;
+        const share = clamp(played[i] / maxMin, 0, 1);
+        const change = weeklyDevelopment(ps, this.rng, {
+          minutesShare: share,
+          facility: 0.9 + (s.clubs[cid]?.boardConfidence ?? 0.6) * 0.2,
+        });
+        const b = this.base(+id);
+        if (b) revalue(ps, b);
+        if (change !== 0 && cid === s.manager.clubId && Math.abs(change) >= 1 && b) {
+          this.post('training', `${b.name} ${change > 0 ? 'has improved' : 'has dipped'}`,
+            `${b.name} is now rated ${ps.ovr}${change > 0 ? '' : ''} `
+            + `(${change > 0 ? '+' : ''}${change}). Ceiling ${ps.pot}.`);
+        }
+      });
+    }
+    this.payWages();
+  }
+
+  payWages() {
+    const s = this.save;
+    for (const cid in s.clubs) {
+      const ids = s.rosters[cid] || [];
+      const bill = ids.reduce((a, id) => a + (s.states[id]?.contract.wage || 0), 0);
+      s.clubs[cid].balance -= bill;
+      // Gate receipts and commercial income, roughly in line with reputation.
+      const c = this.data.clubById.get(cid);
+      s.clubs[cid].balance += Math.round(c.capacity * 34 + c.rep * 9000);
+    }
+  }
+
+  /* ------------------------------------------------------------- matches */
+
+  runLeagueRound(round) {
+    const fixtures = this.save.fixtures[round];
+    if (!fixtures) return;
+    const me = this.save.manager.clubId;
+
+    for (const f of fixtures) {
+      if (f.home === me || f.away === me) {
+        this.save.pendingMatch = {
+          home: f.home, away: f.away, type: 'league', round,
+          competition: this.league.name, day: this.save.day,
+        };
+        continue;
+      }
+      const res = this.simulate(f.home, f.away, this.league.name);
+      this.commitResult(res, { type: 'league' });
+    }
+  }
+
+  runCupRound(cupId, round) {
+    const cup = this.save.cups[cupId];
+    if (!cup || cup.winner) return;
+    if (cup.round !== round) return;
+    if (!cup.ties.length) drawCupRound(cup, this.rng);
+
+    const me = this.save.manager.clubId;
+    for (const tie of cup.ties) {
+      if (tie.played) continue;
+      if (tie.home === me || tie.away === me) {
+        this.save.pendingMatch = {
+          home: tie.home, away: tie.away, type: 'cup', cup: cupId,
+          competition: `${cup.name} · ${cupRoundName(cup)}`, day: this.save.day,
+        };
+        continue;
+      }
+      const res = this.simulate(tie.home, tie.away, cup.name);
+      this.commitResult(res, { type: 'cup', cup: cupId });
+    }
+    if (!this.save.pendingMatch) this.finishCupRound(cupId);
+  }
+
+  finishCupRound(cupId) {
+    const cup = this.save.cups[cupId];
+    if (!cup || cup.ties.some((t) => !t.played)) return;
+    const wasAlive = cup.alive.includes(this.save.manager.clubId);
+    closeCupRound(cup);
+    const stillAlive = cup.alive.includes(this.save.manager.clubId);
+
+    if (cup.winner) {
+      const w = this.data.clubById.get(cup.winner);
+      if (cup.winner === this.save.manager.clubId) {
+        this.save.trophies.push({ name: cup.name, season: this.seasonLabel });
+        this.post('board', `${cup.name} winners!`,
+          `You have won the ${cup.name}. The board are delighted and the city is celebrating.`);
+        this.save.clubs[cup.winner].boardConfidence = clamp(
+          this.save.clubs[cup.winner].boardConfidence + 0.2, 0, 1);
+      } else {
+        this.post('result', `${w?.name} win the ${cup.name}`,
+          `${w?.name} have lifted the ${cup.name} this season.`);
+      }
+    } else if (wasAlive && !stillAlive) {
+      this.post('result', `Knocked out of the ${cup.name}`,
+        `Your ${cup.name} run is over. The league is where the season is won now.`);
+      this.save.clubs[this.save.manager.clubId].boardConfidence = clamp(
+        this.save.clubs[this.save.manager.clubId].boardConfidence - 0.05, 0, 1);
+    }
+  }
+
+  /** Build both sides and run the engine. Used for every AI fixture. */
+  simulate(homeId, awayId, competition) {
+    const home = this.buildSide(homeId, true);
+    const away = this.buildSide(awayId, false);
+    return quickResult(home, away, this.rng, competition);
+  }
+
+  /** The side the engine plays with, for the user or an AI club. */
+  buildSide(clubId, isHome, opts = {}) {
+    const club = this.data.clubById.get(clubId);
+    const isUser = clubId === this.save.manager.clubId;
+    const squad = this.roster(clubId).filter((p) => p.available !== false);
+    const cs = this.save.clubs[clubId] || { formation: '4-2-3-1', boardConfidence: 0.6 };
+
+    let tactics;
+    if (isUser) {
+      tactics = { ...this.save.tactics };
+    } else {
+      tactics = defaultTactics(cs.formation || '4-2-3-1');
+      tactics.lineup = autoPickXI(squad, tactics.formation);
+      tactics.bench = autoPickBench(squad, tactics.lineup);
+    }
+
+    const slots = FORMATIONS[tactics.formation]?.slots || FORMATIONS['4-2-3-1'].slots;
+    const find = (id) => squad.find((p) => p.id === id);
+
+    let xi = tactics.lineup.map((id, i) => {
+      const p = find(id);
+      return p ? { player: p, slot: slots[i][0], condition: p.condition ?? 1 } : null;
+    });
+
+    // Anyone missing (injured, suspended, sold) gets replaced automatically.
+    if (xi.some((e) => !e)) {
+      const used = new Set(xi.filter(Boolean).map((e) => e.player.id));
+      const spare = squad.filter((p) => !used.has(p.id));
+      xi = xi.map((e, i) => {
+        if (e) return e;
+        const slot = slots[i][0];
+        let best = null, score = -Infinity;
+        for (const p of spare) {
+          const v = fitRating(p, slot) * (p.condition ?? 1);
+          if (v > score) { best = p; score = v; }
+        }
+        if (!best) return null;
+        spare.splice(spare.indexOf(best), 1);
+        return { player: best, slot, condition: best.condition ?? 1 };
+      }).filter(Boolean);
+    }
+
+    const chosen = new Set(xi.map((e) => e.player.id));
+    const benchIds = (tactics.bench || []).filter((id) => find(id) && !chosen.has(id));
+    const bench = (benchIds.length ? benchIds
+      : autoPickBench(squad, [...chosen])).slice(0, 7)
+      .map((id) => find(id)).filter(Boolean)
+      .map((p) => ({ player: p, slot: p.pos, condition: p.condition ?? 1 }));
+
+    const morale = clamp(
+      (this.save.rosters[clubId] || []).reduce((a, id) =>
+        a + (this.save.states[id]?.morale ?? 0.6), 0)
+      / Math.max(1, (this.save.rosters[clubId] || []).length), 0.1, 1);
+
+    return makeSide(club, xi, bench, tactics, {
+      morale, isUser, autoSub: isUser ? (opts.autoSub ?? false) : true,
+    });
+  }
+
+  /** A live match for the matchday screen. */
+  createUserMatch() {
+    const pm = this.save.pendingMatch;
+    if (!pm) return null;
+    const home = this.buildSide(pm.home, true);
+    const away = this.buildSide(pm.away, false);
+    return createMatch({
+      home, away, rng: this.rng, competition: pm.competition,
+    });
+  }
+
+  /** Record a finished match: table, player stats, finances, news. */
+  commitResult(res, meta = {}) {
+    const s = this.save;
+    const me = s.manager.clubId;
+    const isMine = res.homeId === me || res.awayId === me;
+
+    if (meta.type === 'league' || res.competition === this.league.name) {
+      applyResult(s.table, res);
+    }
+    if (meta.type === 'cup' && meta.cup) {
+      recordCupResult(s.cups[meta.cup], res);
+    }
+
+    // Player state, but only for squads we actually track.
+    for (const side of ['home', 'away']) {
+      const clubId = side === 'home' ? res.homeId : res.awayId;
+      if (!this.isTracked(clubId)) continue;
+      for (const line of res.players[side]) {
+        const ps = s.states[line.id];
+        if (!ps) continue;
+        applyMatchToPlayer(ps, line, this.rng);
+        if (line.injured && line.injuryDays > 0 && clubId === me) {
+          const b = this.base(line.id);
+          this.post('injury', `${b?.name} forced off`,
+            `${b?.name} limped out of the game and faces around ${line.injuryDays} days out.`);
+        }
+      }
+      // Anyone not involved loses a touch of sharpness.
+      for (const id of s.rosters[clubId] || []) {
+        if (!res.players[side].some((l) => l.id === id)) {
+          const ps = s.states[id];
+          if (ps && !ps.injury) ps.sharpness = clamp(ps.sharpness - 0.012, 0.1, 1);
+        }
+      }
+      // Suspensions are served by not being picked, so tick them on matchdays.
+      for (const id of s.rosters[clubId] || []) {
+        const ps = s.states[id];
+        if (ps && ps.bannedMatches > 0 && !res.players[side].some((l) => l.id === id)) {
+          ps.bannedMatches--;
+        }
+      }
+    }
+
+    s.results.push({
+      day: s.day, homeId: res.homeId, awayId: res.awayId,
+      hg: res.homeGoals, ag: res.awayGoals,
+      competition: res.competition,
+      scorers: res.scorers,
+      mine: isMine,
+      motm: res.motm,
+      stats: isMine ? res.stats : undefined,
+    });
+    if (s.results.length > 400) s.results.splice(0, s.results.length - 400);
+
+    if (isMine) {
+      const mineHome = res.homeId === me;
+      const my = mineHome ? res.homeGoals : res.awayGoals;
+      const theirs = mineHome ? res.awayGoals : res.homeGoals;
+      const opp = this.data.clubById.get(mineHome ? res.awayId : res.homeId);
+      const rec = s.manager.record;
+      rec.p++;
+      if (my > theirs) rec.w++; else if (my === theirs) rec.d++; else rec.l++;
+
+      const cs = s.clubs[me];
+      const swing = my > theirs ? 0.035 : my === theirs ? -0.004 : -0.03;
+      cs.boardConfidence = clamp(cs.boardConfidence + swing, 0, 1);
+      cs.fanConfidence = clamp(cs.fanConfidence + swing * 1.5, 0, 1);
+      cs.balance += Math.round(this.club.capacity * (mineHome ? 42 : 0));
+
+      const verb = my > theirs ? 'beat' : my === theirs ? 'drew with' : 'lost to';
+      this.post('result', `${my}–${theirs} ${my > theirs ? 'win' : my === theirs ? 'draw' : 'defeat'}`
+        + ` ${mineHome ? 'at home to' : 'away at'} ${opp?.name}`,
+        `${this.club.name} ${verb} ${opp?.name} ${my}–${theirs} in the ${res.competition}.`
+        + (res.motm ? ` ${this.base(res.motm.id)?.name} was the standout with a `
+            + `${res.motm.rating.toFixed(1)} rating.` : ''));
+    }
+  }
+
+  /** Called by the matchday screen once the user's game has finished. */
+  finishUserMatch(res) {
+    const pm = this.save.pendingMatch;
+    this.save.pendingMatch = null;
+    this.commitResult(res, pm?.type === 'cup'
+      ? { type: 'cup', cup: pm.cup } : { type: 'league' });
+    if (pm?.type === 'cup') this.finishCupRound(pm.cup);
+    this.checkBoard();
+    this.save.rngState = this.rng.state();
+  }
+
+  /* ---------------------------------------------------------- the board */
+
+  checkBoard() {
+    const s = this.save;
+    const cs = s.clubs[s.manager.clubId];
+    const played = s.table[s.manager.clubId]?.p ?? 0;
+    if (played < 6) return;
+
+    if (cs.boardConfidence < 0.12 && !s.sacked) {
+      s.sacked = true;
+      this.post('board', 'The board have lost patience',
+        'After a run of results the board have decided to terminate your contract. '
+        + 'Your time at the club is over — you can start a new career from the main menu.');
+    } else if (cs.boardConfidence < 0.28 && !s.warned) {
+      s.warned = true;
+      this.post('board', 'The board want improvement',
+        'Results are not where the board expected. They have asked for a significant '
+        + 'upturn over the coming weeks.');
+    } else if (cs.boardConfidence > 0.5) {
+      s.warned = false;
+    }
+  }
+
+  /* ----------------------------------------------------------- transfers */
+
+  /**
+   * Live state for a player, inventing it if he is outside the tracked division.
+   *
+   * initPlayerState is deterministic (everything comes from the player's id), so
+   * the provisional state is identical to the one adoptPlayer would store. That is
+   * what keeps the price the scouting screen quotes and the price a bid is judged
+   * against the same number.
+   */
+  effectiveState(playerId) {
+    const existing = this.state(playerId);
+    if (existing) return existing;
+    const b = this.base(playerId);
+    return b ? initPlayerState(b, this.rng) : null;
+  }
+
+  /** The context a selling club prices a player in. */
+  sellContext(playerId, buyerClubId) {
+    const ps = this.effectiveState(playerId);
+    if (!ps || !ps.clubId) return null;
+    const sellerSquad = this.roster(ps.clubId);
+    const idx = sellerSquad.findIndex((p) => p.id === playerId);
+    const rank = sellerSquad.length && idx >= 0
+      ? 1 - idx / sellerSquad.length : 0.5;
+    const seller = this.data.clubById.get(ps.clubId);
+    const buyer = this.data.clubById.get(buyerClubId);
+    return {
+      squadRank: clamp(rank, 0, 1),
+      sameLeague: seller?.league === buyer?.league,
+      sellerRep: seller?.rep ?? 50,
+      sellerName: seller?.name,
+    };
+  }
+
+  /** Price the AI club would want for one of its players, in context. */
+  priceFor(playerId, buyerClubId) {
+    const b = this.base(playerId);
+    const ps = this.effectiveState(playerId);
+    if (!b || !ps) return 0;
+    return askingPrice(ps, b, this.sellContext(playerId, buyerClubId) || {});
+  }
+
+  /** True when the selling club would rather keep him at almost any price. */
+  notForSale(playerId) {
+    const ps = this.effectiveState(playerId);
+    if (!ps) return false;
+    return isUntouchable(ps, this.sellContext(playerId, this.save.manager.clubId) || {});
+  }
+
+  /** Open a negotiation for a target. */
+  bidFor(playerId, { fee, addOns = 0, instalments = 1 }) {
+    const b = this.base(playerId);
+    const ps = this.state(playerId) || this.adoptPlayer(playerId);
+    const seller = this.data.clubById.get(ps.clubId);
+
+    const ctx = this.sellContext(playerId, this.save.manager.clubId) || {};
+    const ask = this.priceFor(playerId, this.save.manager.clubId);
+    const verdict = evaluateBid({ fee, addOns }, ps, b, { ...ctx, ask });
+
+    let neg = this.save.negotiations.find((n) => n.playerId === playerId);
+    if (!neg) {
+      neg = { playerId, stage: 'club', rounds: 0, fee, addOns, instalments };
+      this.save.negotiations.push(neg);
+    }
+    neg.rounds++;
+    neg.fee = fee;
+    neg.addOns = addOns;
+    neg.lastAsk = verdict.fee;
+    neg.message = verdict.message;
+
+    if (verdict.verdict === 'accept') {
+      neg.stage = 'player';
+      neg.agreedFee = fee;
+      neg.demand = contractDemand(ps, b, this.club, { sellerRep: seller?.rep ?? 50 });
+    } else if (verdict.verdict === 'reject' && neg.rounds >= 3) {
+      neg.stage = 'dead';
+    }
+    return { ...verdict, negotiation: neg };
+  }
+
+  /** Offer personal terms once the clubs have agreed. */
+  offerTerms(playerId, terms) {
+    const neg = this.save.negotiations.find((n) => n.playerId === playerId);
+    if (!neg || neg.stage !== 'player') return { ok: false, message: 'No agreement is in place.' };
+
+    const b = this.base(playerId);
+    const ps = this.state(playerId);
+    const seller = this.data.clubById.get(ps.clubId);
+    const role = projectedRole(this.player(playerId), this.mySquad());
+    const res = persuasion(ps, b, this.club, terms, {
+      sellerRep: seller?.rep ?? 50, projectedRole: role, demand: neg.demand,
+    });
+
+    neg.attempts = (neg.attempts || 0) + 1;
+    // The roll is fixed per attempt so the answer can't be re-rolled by retrying.
+    const roll = this.rng();
+    if (roll < res.probability) {
+      this.completeTransfer(playerId, neg.agreedFee, terms);
+      neg.stage = 'done';
+      return { ok: true, message: `${b.name} has agreed terms and will join ${this.club.name}.` };
+    }
+    if (neg.attempts >= 3) neg.stage = 'dead';
+    return {
+      ok: false,
+      message: `${b.name} has turned the offer down — `
+             + `${res.reasons[0] || 'he is not convinced by the move'}.`,
+      reasons: res.reasons,
+      demand: neg.demand,
+    };
+  }
+
+  /** Move a player in, settle the money, update both squads. */
+  completeTransfer(playerId, fee, terms) {
+    const s = this.save;
+    const ps = this.state(playerId) || this.adoptPlayer(playerId);
+    const fromId = ps.clubId;
+    const toId = s.manager.clubId;
+
+    if (s.rosters[fromId]) s.rosters[fromId] = s.rosters[fromId].filter((id) => id !== playerId);
+    if (s.clubs[fromId]) s.clubs[fromId].budget += fee;
+
+    ps.clubId = toId;
+    ps.contract = { wage: terms.wage, years: terms.years, release: terms.release || 0 };
+    ps.listed = false;
+    ps.unhappy = null;
+    ps.morale = clamp(ps.morale + 0.12, 0, 1);
+    ps.season = blankSeason();
+
+    s.rosters[toId] = [...(s.rosters[toId] || []), playerId];
+    s.clubs[toId].budget -= fee;
+    s.finance.spend.push({ day: s.day, kind: 'transfer', amount: fee, playerId });
+
+    const b = this.base(playerId);
+    this.post('transfer', `Signed: ${b?.name}`,
+      `${b?.name} (${ps.ovr} rated, ${ps.age}) joins from `
+      + `${this.data.clubById.get(fromId)?.name || 'his club'} for `
+      + `${fee === 0 ? 'nothing' : '€' + (fee / 1e6).toFixed(1) + 'm'}, on `
+      + `€${Math.round(terms.wage / 1000)}k a week for ${terms.years} years.`);
+  }
+
+  /** Sell one of yours in response to an offer. */
+  acceptOffer(offerId) {
+    const s = this.save;
+    const off = s.offersIn.find((o) => o.id === offerId);
+    if (!off) return false;
+    const ps = this.state(off.playerId);
+    const b = this.base(off.playerId);
+    if (!ps) return false;
+
+    s.rosters[s.manager.clubId] = s.rosters[s.manager.clubId].filter((id) => id !== off.playerId);
+    s.clubs[s.manager.clubId].budget += off.fee;
+    s.finance.income.push({ day: s.day, kind: 'transfer', amount: off.fee, playerId: off.playerId });
+
+    ps.clubId = off.fromClubId;
+    if (s.rosters[off.fromClubId]) s.rosters[off.fromClubId].push(off.playerId);
+    s.offersIn = s.offersIn.filter((o) => o.id !== offerId);
+
+    this.post('transfer', `Sold: ${b?.name}`,
+      `${b?.name} has joined ${this.data.clubById.get(off.fromClubId)?.name} for `
+      + `€${(off.fee / 1e6).toFixed(1)}m.`);
+    return true;
+  }
+
+  rejectOffer(offerId) {
+    this.save.offersIn = this.save.offersIn.filter((o) => o.id !== offerId);
+  }
+
+  /** Create live state for a player from outside the tracked division. */
+  adoptPlayer(playerId) {
+    const b = this.base(playerId);
+    const ps = initPlayerState(b, this.rng);
+    this.save.states[playerId] = ps;
+    return ps;
+  }
+
+  expireOffers() {
+    const d = this.save.day;
+    this.save.offersIn = this.save.offersIn.filter((o) => o.expiresDay >= d);
+  }
+
+  marketTick() {
+    const s = this.save;
+    if (s.day % 3 !== 0) return;
+
+    // Offers for the user's players.
+    const rivals = s.leagueClubs
+      .filter((c) => c !== s.manager.clubId)
+      .map((c) => this.data.clubById.get(c))
+      .filter(Boolean);
+    const offers = generateIncomingOffers({
+      mySquad: this.mySquad(), states: s.states, rivals,
+      clubById: this.data.clubById, day: s.day,
+    }, this.rng);
+
+    for (const o of offers) {
+      if (s.offersIn.some((x) => x.playerId === o.playerId)) continue;
+      s.offersIn.push(o);
+      const b = this.base(o.playerId);
+      this.post('transfer', `Offer received for ${b?.name}`,
+        `${this.data.clubById.get(o.fromClubId)?.name} have bid `
+        + `€${(o.fee / 1e6).toFixed(1)}m for ${b?.name}. Their valuation is some way `
+        + `${o.fee >= o.ask ? 'above' : 'below'} ours.`);
+    }
+
+    // AI clubs trade among themselves.
+    if (s.day % 9 === 0) this.aiMarketRound();
+  }
+
+  aiMarketRound() {
+    const s = this.save;
+    const pool = [];
+    for (const cid of s.leagueClubs) {
+      if (cid === s.manager.clubId) continue;
+      pool.push(...this.roster(cid));
+    }
+
+    for (const cid of shuffle(this.rng, s.leagueClubs)) {
+      if (cid === s.manager.clubId) continue;
+      const cs = s.clubs[cid];
+      const club = this.data.clubById.get(cid);
+      const squad = this.roster(cid);
+      if (squad.length >= 30) continue;
+
+      const slots = (FORMATIONS[cs.formation] || FORMATIONS['4-2-3-1']).slots.map((x) => x[0]);
+      const moves = aiTransferPass({
+        club, squad, states: s.states, candidates: pool, budget: cs.budget,
+        needs: squadNeeds(squad, slots),
+      }, this.rng);
+
+      for (const mv of moves) {
+        const ps = s.states[mv.playerId];
+        if (!ps || ps.clubId === s.manager.clubId) continue;   // never take ours silently
+        const fromRoster = s.rosters[mv.from];
+        if (!fromRoster || fromRoster.length <= 18) continue;
+        s.rosters[mv.from] = fromRoster.filter((id) => id !== mv.playerId);
+        s.rosters[mv.to] = [...(s.rosters[mv.to] || []), mv.playerId];
+        ps.clubId = mv.to;
+        ps.contract.wage = mv.wage;
+        cs.budget -= mv.fee;
+        s.clubs[mv.from].budget += mv.fee;
+
+        const b = this.base(mv.playerId);
+        if (b && ps.ovr >= 76) {
+          this.post('transfer', `${b.name} on the move`,
+            `${this.data.clubById.get(mv.to)?.name} have signed ${b.name} from `
+            + `${this.data.clubById.get(mv.from)?.name} for €${(mv.fee / 1e6).toFixed(1)}m.`);
+        }
+      }
+    }
+  }
+
+  /* ---------------------------------------------------------- selection */
+
+  autoSelect() {
+    const squad = this.mySquad().filter((p) => p.available !== false);
+    const t = this.save.tactics;
+    if (!t.formation) t.formation = bestFormationFor(squad);
+    t.lineup = autoPickXI(squad, t.formation);
+    t.bench = autoPickBench(squad, t.lineup);
+    if (!t.captain) {
+      const cap = squad.slice().sort((a, b) =>
+        (b.ovr + (b.live?.age ?? b.age)) - (a.ovr + (a.live?.age ?? a.age)))[0];
+      t.captain = cap?.id ?? null;
+    }
+    if (!t.penalties) {
+      const pk = squad.filter((p) => p.pos !== 'GK')
+        .sort((a, b) => (b.penalties + b.composure) - (a.penalties + a.composure))[0];
+      t.penalties = pk?.id ?? null;
+    }
+  }
+
+  /** Is the selected XI legal and sensible? Drives the warnings on the tactics screen. */
+  lineupIssues() {
+    const t = this.save.tactics;
+    const slots = (FORMATIONS[t.formation] || FORMATIONS['4-2-3-1']).slots;
+    const issues = [];
+    const picked = t.lineup.filter(Boolean);
+    if (picked.length < 11) issues.push({ kind: 'bad', text: `Only ${picked.length} players selected.` });
+
+    const seen = new Set();
+    for (const id of picked) {
+      if (seen.has(id)) issues.push({ kind: 'bad', text: 'A player is selected twice.' });
+      seen.add(id);
+    }
+    t.lineup.forEach((id, i) => {
+      if (!id) return;
+      const p = this.player(id);
+      if (!p) return;
+      if (!p.available) issues.push({ kind: 'bad', text: `${p.name} is unavailable.` });
+      const slot = slots[i][0];
+      const d = fitRating(p, slot) - p.ovr;
+      if (d <= -8) issues.push({ kind: 'warn', text: `${p.name} is out of position at ${slot}.` });
+      if (p.condition < 0.72) issues.push({ kind: 'warn', text: `${p.name} is short of fitness.` });
+    });
+    return issues;
+  }
+
+  /* --------------------------------------------------------- season end */
+
+  endSeason() {
+    const s = this.save;
+    const me = s.manager.clubId;
+    const pos = positionOf(s.table, me);
+    const size = s.leagueClubs.length;
+    const outcome = leagueOutcome(pos, size);
+    const prize = prizeMoney(pos, size, this.league.tier ?? 0.5);
+    const obj = s.clubs[me].objective;
+    const met = pos <= obj.position;
+
+    s.clubs[me].balance += prize;
+    s.clubs[me].boardConfidence = clamp(
+      s.clubs[me].boardConfidence + (met ? 0.25 : -0.2), 0, 1);
+
+    if (pos === 1) s.trophies.push({ name: this.league.name, season: this.seasonLabel });
+
+    s.history.push({
+      season: this.seasonLabel, position: pos, size,
+      pts: s.table[me].pts, w: s.table[me].w, d: s.table[me].d, l: s.table[me].l,
+      gf: s.table[me].gf, ga: s.table[me].ga,
+      cups: Object.values(s.cups).map((c) => ({
+        name: c.name, won: c.winner === me,
+      })),
+    });
+
+    this.post('board', `Season review — ${pos}${ordinalSuffix(pos)} place`,
+      `${this.club.name} finished ${pos}${ordinalSuffix(pos)} in the ${this.league.name} `
+      + `on ${s.table[me].pts} points. ${outcome.label}. `
+      + `${met ? 'The board are satisfied — you met the brief.'
+              : 'The board expected better and have said so.'} `
+      + `Prize money of €${(prize / 1e6).toFixed(1)}m has been added to the budget.`);
+
+    return { seasonEnd: { position: pos, size, outcome, prize, met, history: s.history.at(-1) } };
+  }
+
+  /** Roll into the next season: age everyone, reset stats, new fixtures. */
+  startNextSeason() {
+    const s = this.save;
+    const rng = this.rng;
+    s.seasonNo++;
+    s.day = 0;
+    s.warned = false;
+
+    for (const id in s.states) {
+      const ps = s.states[id];
+      ps.age++;
+      ps.season = blankSeason();
+      ps.contract.years = Math.max(0, ps.contract.years - 1);
+      ps.yellowsRunning = 0;
+      ps.bannedMatches = 0;
+      ps.fitness = 0.95;
+      ps.sharpness = 0.5;
+      ps.recent = [];
+      ps.form = 6.4;
+      // Contracts that ran out: the player leaves on a free.
+      if (ps.contract.years <= 0 && ps.clubId !== s.manager.clubId) {
+        const roster = s.rosters[ps.clubId];
+        if (roster) s.rosters[ps.clubId] = roster.filter((x) => +x !== +id);
+        ps.clubId = null;
+      }
+      // Retirement.
+      if (ps.age >= 35 && rng() < (ps.age - 33) * 0.22) {
+        const roster = s.rosters[ps.clubId];
+        if (roster) s.rosters[ps.clubId] = roster.filter((x) => +x !== +id);
+        if (ps.clubId === s.manager.clubId) {
+          this.post('board', `${this.base(+id)?.name} retires`,
+            `${this.base(+id)?.name} has announced his retirement at ${ps.age}.`);
+        }
+        delete s.states[id];
+      }
+    }
+
+    // Academy intake.
+    const youth = generateYouth(this.club, rng, s.nextYouthId, randInt(rng, 3, 5));
+    s.nextYouthId += youth.length + 1;
+    s.youthPlayers = [...(s.youthPlayers || []), ...youth];
+    for (const y of youth) {
+      s.states[y.id] = initPlayerState(y, rng);
+      s.rosters[s.manager.clubId].push(y.id);
+    }
+    this.rebuildIndexes();
+    this.post('training', 'Academy intake',
+      `${youth.length} young players have come through from the academy. `
+      + `The pick of them looks like ${youth.slice().sort((a, b) => b.pot - a.pot)[0].name}.`);
+
+    // Fresh competitions.
+    s.fixtures = buildFixtures(s.leagueClubs, rng);
+    s.table = {};
+    for (const cid of s.leagueClubs) {
+      s.table[cid] = emptyRow(cid, this.data.clubById.get(cid)?.rep ?? 0);
+    }
+    s.cups = { domestic: buildCup(s.leagueClubs, rng, {
+      id: 'domestic', name: domesticCupName(this.club.league) }) };
+    s.results = [];
+    s.offersIn = [];
+    s.negotiations = [];
+
+    // The board sets a fresh transfer kitty: the club's baseline, moved by how the
+    // last campaign went and by what is actually in the bank.
+    for (const cid of s.leagueClubs) {
+      const cs = s.clubs[cid];
+      const c = this.data.clubById.get(cid);
+      if (!cs || !c) continue;
+      const finishBonus = cid === s.manager.clubId
+        ? 0.55 + cs.boardConfidence * 0.6 : 1;
+      const fromBank = Math.max(0, cs.balance) * 0.2;
+      cs.budget = Math.max(0, Math.round((c.budget * finishBonus + fromBank) / 100_000) * 100_000);
+      cs.balance = Math.round(cs.balance * 0.65);
+      cs.wageBudget = Math.round(c.wageBill * 1.18 * (0.95 + cs.boardConfidence * 0.2));
+    }
+
+    const ranked = s.leagueClubs
+      .map((cid) => ({ cid, rep: this.data.clubById.get(cid).rep }))
+      .sort((a, b) => b.rep - a.rep);
+    const diff = DIFFICULTIES.find((d) => d.id === s.difficulty) || DIFFICULTIES[1];
+    s.clubs[s.manager.clubId].objective = boardObjective(
+      ranked.findIndex((r) => r.cid === s.manager.clubId) + 1, s.leagueClubs.length, diff,
+      s.history.at(-1)?.position);
+
+    this.rebuildIndexes();
+    this.autoSelect();
+    this.post('board', `${this.seasonLabel} — the brief`,
+      `A new season. The board's expectation: `
+      + `${s.clubs[s.manager.clubId].objective.text}.`);
+  }
+
+  /* -------------------------------------------------------------- inbox */
+
+  post(kind, title, body) {
+    this.save.inbox.unshift({
+      id: `m${this.save.day}-${this.save.inbox.length}-${kind}`,
+      kind, title, body, day: this.save.day, read: false,
+    });
+    if (this.save.inbox.length > 120) this.save.inbox.length = 120;
+  }
+
+  unread() { return this.save.inbox.filter((m) => !m.read).length; }
+
+  ambientNews() {
+    const s = this.save;
+    const table = standings(s.table);
+    if (!table.length || table[0].p === 0) return;
+    const leader = this.data.clubById.get(table[0].clubId);
+    const me = positionOf(s.table, s.manager.clubId);
+    if (this.rng() < 0.5) {
+      this.post('news', `${leader?.name} set the pace`,
+        `${leader?.name} lead the ${this.league.name} on ${table[0].pts} points. `
+        + `${this.club.name} sit ${me}${ordinalSuffix(me)}.`);
+    }
+  }
+}
+
+/* ------------------------------------------------------------- helpers */
+
+function boardObjective(rank, size, diff, lastPosition) {
+  // What the board wants is anchored on where the squad sits in the division.
+  let target = Math.max(1, Math.round(rank * (1 / diff.board)));
+  if (lastPosition) target = Math.max(1, Math.round((target + lastPosition - 1) / 2));
+  target = clamp(target, 1, size);
+
+  let text;
+  if (target === 1) text = 'win the league';
+  else if (target <= 4) text = `finish in the top ${target}`;
+  else if (target <= size / 2) text = `finish in the top half, ${target}th or better`;
+  else if (target >= size - 2) text = 'avoid relegation';
+  else text = `finish ${target}th or better`;
+
+  return { position: target, text };
+}
+
+function domesticCupName(leagueName) {
+  const n = (leagueName || '').toLowerCase();
+  if (n.includes('premier league') || n.includes('efl')) return 'The National Cup';
+  if (n.includes('laliga')) return 'Copa del Campeonato';
+  if (n.includes('serie')) return 'Coppa Nazionale';
+  if (n.includes('bundesliga')) return 'Nationalpokal';
+  if (n.includes('ligue')) return 'Coupe Nationale';
+  return 'Domestic Cup';
+}
+
+const ordinalSuffix = (n) => {
+  const s = ['th', 'st', 'nd', 'rd'], v = n % 100;
+  return s[(v - 20) % 10] || s[v] || s[0];
+};
+
+export { standings, positionOf, avgRating, happiness, contractExpiring, renewalDemand,
+         trainingById, cupRoundName, leagueOutcome };

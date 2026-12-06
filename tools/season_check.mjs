@@ -1,0 +1,236 @@
+/* Plays whole seasons headlessly to catch crashes and check the season actually
+ * behaves: the table adds up, players develop, transfers happen, the board reacts.
+ *
+ *   node tools/season_check.mjs [edition] [club-substring] [seasons]
+ *
+ * The browser modules expect fetch and localStorage, so both are shimmed to the
+ * filesystem and to memory before anything is imported.
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+
+// --- shims -----------------------------------------------------------------
+const store = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+  removeItem: (k) => store.delete(k),
+  clear: () => store.clear(),
+};
+globalThis.fetch = async (url) => {
+  const clean = String(url).split('?')[0];
+  const file = path.join(ROOT, clean);
+  if (!fs.existsSync(file)) return { ok: false, status: 404 };
+  const text = fs.readFileSync(file, 'utf8');
+  return { ok: true, status: 200, json: async () => JSON.parse(text) };
+};
+
+const imp = (p) => import(pathToFileURL(path.join(ROOT, p)).href);
+const { loadEdition } = await imp('src/core/data.js');
+const { Game } = await imp('src/game/world.js');
+const { standings, positionOf } = await imp('src/game/season.js');
+const { avgRating } = await imp('src/game/progress.js');
+
+// --- run -------------------------------------------------------------------
+const edition = process.argv[2] || 'fc27';
+const clubQuery = (process.argv[3] || 'liverpool').toLowerCase();
+const SEASONS = Number(process.argv[4] || 2);
+
+const data = await loadEdition(edition);
+const club = data.clubs.find((c) => c.id.toLowerCase().includes(clubQuery))
+          || data.clubs.find((c) => c.name.toLowerCase().includes(clubQuery));
+if (!club) throw new Error(`no club matching "${clubQuery}"`);
+
+console.log(`${data.edition.label} — ${club.name} (${club.league})\n`);
+
+const game = Game.create(data, {
+  clubId: club.id, managerName: 'Test', nationality: '—', difficulty: 'normal',
+});
+
+// Snapshot every tracked player's starting rating so development can be measured.
+const startOvr = new Map();
+for (const id in game.save.states) startOvr.set(+id, game.save.states[id].ovr);
+
+const problems = [];
+const check = (cond, msg) => { if (!cond) problems.push(msg); };
+
+for (let season = 0; season < SEASONS; season++) {
+  let guard = 0;
+  let matchesPlayed = 0;
+  let ended = null;
+
+  while (guard++ < 2000) {
+    const out = game.advance();
+    if (out.seasonEnd) { ended = out.seasonEnd; break; }
+    if (out.match) {
+      // Play the user's fixture exactly as the matchday screen would.
+      const m = game.createUserMatch();
+      const res = m.runToEnd();
+      game.finishUserMatch(res);
+      matchesPlayed++;
+      check(res.homeGoals >= 0 && res.awayGoals >= 0, 'negative scoreline');
+      check(res.players.home.length >= 11, 'home side had fewer than 11 players');
+      check(res.players.away.length >= 11, 'away side had fewer than 11 players');
+      for (const side of ['home', 'away']) {
+        for (const l of res.players[side]) {
+          check(l.rating >= 3 && l.rating <= 10, `rating out of range: ${l.rating}`);
+        }
+      }
+    }
+    if (game.save.sacked) { console.log('  (sacked mid-season)'); break; }
+  }
+
+  const me = game.save.manager.clubId;
+  const table = standings(game.save.table);
+  const row = game.save.table[me];
+  const pos = positionOf(game.save.table, me);
+
+  // The table has to add up: every club plays 2×(n−1), and goals balance.
+  const n = game.save.leagueClubs.length;
+  const expected = (n - 1) * 2;
+  const wrongPlayed = table.filter((r) => r.p !== expected);
+  const gf = table.reduce((a, r) => a + r.gf, 0);
+  const ga = table.reduce((a, r) => a + r.ga, 0);
+  check(!wrongPlayed.length,
+    `${wrongPlayed.length} clubs did not play ${expected} games `
+    + `(e.g. ${wrongPlayed[0]?.clubId} played ${wrongPlayed[0]?.p})`);
+  check(gf === ga, `goals scored (${gf}) ≠ goals conceded (${ga})`);
+  for (const r of table) {
+    check(r.pts === r.w * 3 + r.d, `points wrong for ${r.clubId}`);
+    check(r.w + r.d + r.l === r.p, `W/D/L ≠ played for ${r.clubId}`);
+  }
+
+  const squad = game.mySquad();
+  const scorers = squad.slice().sort((a, b) =>
+    (b.live?.season.goals ?? 0) - (a.live?.season.goals ?? 0));
+  const cup = game.save.cups.domestic;
+
+  console.log(`Season ${game.seasonLabel}  —  ${matchesPlayed} matches played`);
+  console.log(`  Final: ${pos}. ${club.name}  ${row.w}W ${row.d}D ${row.l}L  `
+            + `${row.gf}:${row.ga}  ${row.pts}pts`);
+  console.log(`  Champions: ${data.clubById.get(table[0].clubId)?.name} `
+            + `(${table[0].pts}pts)   Bottom: `
+            + `${data.clubById.get(table[n - 1].clubId)?.name} (${table[n - 1].pts}pts)`);
+  console.log(`  Cup: ${cup.winner ? data.clubById.get(cup.winner)?.name + ' won it'
+                                   : 'unfinished'}`);
+  console.log(`  Top scorer: ${scorers[0]?.name} ${scorers[0]?.live.season.goals} goals `
+            + `in ${scorers[0]?.live.season.apps}`);
+  const rated = squad.filter((p) => p.live?.season.apps >= 5);
+  if (rated.length) {
+    const best = rated.sort((a, b) => avgRating(b.live.season) - avgRating(a.live.season))[0];
+    console.log(`  Best average: ${best.name} ${avgRating(best.live.season).toFixed(2)}`);
+  }
+  console.log(`  Board confidence: ${(game.myClubState().boardConfidence * 100).toFixed(0)}%`
+            + `   Budget: €${(game.myClubState().budget / 1e6).toFixed(1)}m`
+            + `   Inbox: ${game.save.inbox.length}`);
+  const injured = squad.filter((p) => p.live?.injury).length;
+  console.log(`  Squad: ${squad.length} players, ${injured} injured, `
+            + `avg age ${(squad.reduce((a, p) => a + p.live.age, 0) / squad.length).toFixed(1)}`);
+
+  if (ended && season < SEASONS - 1) {
+    game.startNextSeason();
+    const after = game.mySquad();
+    check(after.length >= 16, `squad collapsed to ${after.length} after the rollover`);
+    console.log(`  → rolled over: ${after.length} players, `
+              + `${after.filter((p) => p.live.age <= 19).length} teenagers\n`);
+  }
+  if (game.save.sacked) break;
+}
+
+// --- development report -----------------------------------------------------
+{
+  const moved = [];
+  for (const id in game.save.states) {
+    const ps = game.save.states[id];
+    const from = startOvr.get(+id);
+    if (from == null) continue;
+    const b = game.base(+id);
+    if (!b) continue;
+    moved.push({ name: b.name, from, to: ps.ovr, d: ps.ovr - from, age: ps.age, pot: ps.pot });
+  }
+  moved.sort((a, b) => b.d - a.d);
+  const risers = moved.filter((m) => m.d > 0);
+  const fallers = moved.filter((m) => m.d < 0);
+
+  console.log(`\nDevelopment over ${SEASONS} season(s): `
+    + `${risers.length} improved, ${fallers.length} declined, `
+    + `${moved.length - risers.length - fallers.length} unchanged`);
+  console.log('  Biggest risers:');
+  for (const m of moved.slice(0, 5)) {
+    console.log(`    +${m.d}  ${m.name.padEnd(22)} ${m.from}→${m.to} `
+      + `(age ${m.age}, ceiling ${m.pot})`);
+  }
+  console.log('  Biggest fallers:');
+  for (const m of moved.slice(-4)) {
+    console.log(`    ${m.d}  ${m.name.padEnd(22)} ${m.from}→${m.to} (age ${m.age})`);
+  }
+  const bigJump = moved.find((m) => m.d > 4 * SEASONS + 3);
+  check(!bigJump, `implausible growth: ${bigJump?.name} +${bigJump?.d} in ${SEASONS} season(s)`);
+  check(risers.length > 0, 'nobody improved all season');
+}
+
+// --- transfer smoke test ---------------------------------------------------
+// Drive a signing the way the market screen does: bid, counter, agree, terms.
+{
+  const me = game.save.manager.clubId;
+  const budget = game.myClubState().budget;
+  const target = game.data.players
+    .map((p) => game.player(p.id))
+    .filter((p) => p && p.clubId && p.clubId !== me && p.ovr >= 78 && p.ovr <= 84)
+    .map((p) => ({ p, price: game.priceFor(p.id, me) }))
+    .filter((x) => x.price > 0 && x.price < budget * 0.5)
+    .sort((a, b) => b.p.ovr - a.p.ovr)[0];
+
+  if (!target) {
+    console.log('\nTransfer test: no affordable target found — skipped.');
+  } else {
+    const before = game.mySquad().length;
+    let res = game.bidFor(target.p.id, { fee: Math.round(target.price * 0.5) });
+    check(res.verdict !== 'accept', 'a 50% lowball bid was accepted');
+
+    // Meet the asking price, then settle personal terms generously.
+    res = game.bidFor(target.p.id, { fee: Math.round(target.price * 1.05) });
+    check(res.verdict === 'accept',
+      `full-price bid was ${res.verdict}, not accepted (${res.message})`);
+
+    if (res.verdict === 'accept') {
+      const demand = res.negotiation.demand;
+      let signed = false;
+      for (let attempt = 0; attempt < 3 && !signed; attempt++) {
+        const out = game.offerTerms(target.p.id, {
+          wage: Math.round(demand.wage * 1.4), years: demand.years, release: 0,
+        });
+        signed = out.ok;
+      }
+      check(signed, `${target.p.name} refused terms at 140% of his demand three times`);
+      if (signed) {
+        const after = game.mySquad();
+        check(after.length === before + 1, 'squad size did not grow after a signing');
+        check(after.some((p) => p.id === target.p.id), 'the signing is not in the squad');
+        check(game.myClubState().budget < budget, 'the fee was not deducted');
+        console.log(`\nTransfer test: signed ${target.p.name} (${target.p.ovr}) for `
+          + `€${(res.negotiation.agreedFee / 1e6).toFixed(1)}m — squad ${before} → ${after.length}, `
+          + `budget €${(budget / 1e6).toFixed(0)}m → €${(game.myClubState().budget / 1e6).toFixed(0)}m`);
+      }
+    }
+  }
+}
+
+// Save round-trip: the thing that silently loses a career if it breaks.
+const json = JSON.stringify(game.save);
+const reloaded = new Game(data, JSON.parse(json));
+check(reloaded.mySquad().length === game.mySquad().length, 'squad differs after a save reload');
+check(reloaded.day === game.day, 'day differs after a save reload');
+console.log(`\nSave round-trip: ${(json.length / 1024).toFixed(0)} KB, `
+          + `${reloaded.mySquad().length} players restored`);
+
+if (problems.length) {
+  console.log(`\n${problems.length} PROBLEM(S):`);
+  for (const p of [...new Set(problems)].slice(0, 20)) console.log('  ✗ ' + p);
+  process.exit(1);
+}
+console.log('\nAll season invariants hold.');
