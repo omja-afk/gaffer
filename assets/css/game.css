@@ -1173,3 +1173,14 @@ table.tbl tbody tr.me:hover { background: rgba(243,175,156,.13); }
   position: absolute; inset: 0; display: grid; place-items: center;
   font-family: var(--fd); font-size: 19px; font-weight: 700;
 }
+
+/* Open grass is a drop target while a card is being dragged, because dropping
+   there moves the position rather than swapping two players. */
+.sq-pitch.shaping { box-shadow: inset 0 0 0 2px var(--hi); }
+
+/* The link across to the other edition's site, on the setup screen. */
+.ed-switch {
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  margin-top: 34px; padding-top: 18px; border-top: 1px solid var(--line-soft);
+}
+.ed-switch a { text-decoration: none; }

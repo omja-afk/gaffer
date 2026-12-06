@@ -7,7 +7,8 @@ import { h, icon } from '../../core/dom.js';
 import { fmtDate } from '../../core/fmt.js';
 import { crest, panel, portrait, ovrPill, posPill, toast, formRun, fcCard }
   from '../components.js';
-import { FORMATIONS, fitRating, teamStrength } from '../../game/tactics.js';
+import { FORMATIONS, fitRating, teamStrength, shapeOf, isCustomShape }
+  from '../../game/tactics.js';
 import { TALKS, talkContext, deliverTalk, applyTalk, REACTION_TEXT } from '../../game/teamtalk.js';
 import { openPlayer } from './player.js';
 
@@ -135,7 +136,7 @@ function yourSide(app) {
   const t = g.save.tactics;
   const squad = g.mySquad();
   const byId = new Map(squad.map((p) => [p.id, p]));
-  const slots = (FORMATIONS[t.formation] || FORMATIONS['4-2-3-1']).slots;
+  const slots = shapeOf(t);
 
   const entries = t.lineup.map((id, i) => {
     const p = byId.get(id);

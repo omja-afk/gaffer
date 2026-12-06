@@ -10,6 +10,45 @@ import { clamp } from '../core/rng.js';
 /* --------------------------------------------------------------- formations */
 
 /** Slot coordinates are percentages of the pitch: x across, y up from own goal. */
+/**
+ * The shape a side is actually lined up in: the formation's own slots, unless
+ * the manager has dragged somebody somewhere else.
+ *
+ * Everything that needs to know where players stand goes through this — the
+ * pitch, the build-up screen and, most importantly, the match engine. A custom
+ * shape the engine did not read would be a lie on the screen.
+ */
+export function shapeOf(tactics) {
+  const base = (FORMATIONS[tactics?.formation] || FORMATIONS['4-2-3-1']).slots;
+  const custom = tactics?.shape;
+  return Array.isArray(custom) && custom.length === base.length ? custom : base;
+}
+
+/** True when the side has been moved off its formation's default shape. */
+export const isCustomShape = (tactics) =>
+  Array.isArray(tactics?.shape)
+  && tactics.shape.length === ((FORMATIONS[tactics?.formation] || FORMATIONS['4-2-3-1']).slots.length);
+
+/**
+ * What position a spot on the pitch is.
+ *
+ * Dragging a player somewhere should change what he is being asked to do, not
+ * just where his card sits — drop the holding midfielder twenty yards further
+ * on and he is a number ten, and is rated as one. x runs left to right, y from
+ * your own goal (0) to theirs (100).
+ */
+export function slotNameAt(x, y) {
+  const wideL = x < 23, wideR = x > 77;
+  if (y < 14) return 'GK';
+  if (y < 33) return wideL ? 'LB' : wideR ? 'RB' : 'CB';
+  if (y < 46) return x < 19 ? 'LWB' : x > 81 ? 'RWB' : 'CDM';
+  if (y < 60) return wideL ? 'LM' : wideR ? 'RM' : 'CM';
+  if (y < 76) return wideL ? 'LM' : wideR ? 'RM' : 'CAM';
+  if (wideL) return 'LW';
+  if (wideR) return 'RW';
+  return y >= 82 ? 'ST' : 'CF';
+}
+
 export const FORMATIONS = {
   '4-3-3': { name: '4-3-3', slots: [
     ['GK', 50, 6], ['LB', 15, 26], ['CB', 36, 20], ['CB', 64, 20], ['RB', 85, 26],
@@ -55,6 +94,42 @@ export const FORMATIONS = {
     ['GK', 50, 6], ['LB', 14, 27], ['CB', 36, 20], ['CB', 64, 20], ['RB', 86, 27],
     ['LM', 13, 56], ['CM', 34, 48], ['CDM', 50, 42], ['CM', 66, 48], ['RM', 87, 56],
     ['ST', 50, 84]] },
+
+  '4-1-4-1': { name: '4-1-4-1', slots: [
+    ['GK', 50, 6], ['LB', 14, 27], ['CB', 36, 20], ['CB', 64, 20], ['RB', 86, 27],
+    ['CDM', 50, 38],
+    ['LM', 15, 58], ['CM', 38, 56], ['CM', 62, 56], ['RM', 85, 58],
+    ['ST', 50, 85]] },
+
+  '4-3-1-2': { name: '4-3-1-2', slots: [
+    ['GK', 50, 6], ['LB', 14, 27], ['CB', 36, 20], ['CB', 64, 20], ['RB', 86, 27],
+    ['CM', 26, 48], ['CDM', 50, 42], ['CM', 74, 48], ['CAM', 50, 66],
+    ['ST', 38, 85], ['ST', 62, 85]] },
+
+  '4-2-2-2': { name: '4-2-2-2', slots: [
+    ['GK', 50, 6], ['LB', 14, 27], ['CB', 36, 20], ['CB', 64, 20], ['RB', 86, 27],
+    ['CDM', 37, 42], ['CDM', 63, 42], ['CAM', 24, 66], ['CAM', 76, 66],
+    ['ST', 38, 86], ['ST', 62, 86]] },
+
+  '3-4-2-1': { name: '3-4-2-1', slots: [
+    ['GK', 50, 6], ['CB', 27, 21], ['CB', 50, 18], ['CB', 73, 21],
+    ['LWB', 12, 48], ['CM', 38, 46], ['CM', 62, 46], ['RWB', 88, 48],
+    ['CAM', 34, 70], ['CAM', 66, 70], ['ST', 50, 87]] },
+
+  '4-3-2-1': { name: '4-3-2-1', slots: [
+    ['GK', 50, 6], ['LB', 14, 27], ['CB', 36, 20], ['CB', 64, 20], ['RB', 86, 27],
+    ['CM', 26, 48], ['CM', 50, 44], ['CM', 74, 48],
+    ['CF', 34, 72], ['CF', 66, 72], ['ST', 50, 88]] },
+
+  '5-2-1-2': { name: '5-2-1-2', slots: [
+    ['GK', 50, 6], ['LWB', 10, 34], ['CB', 29, 19], ['CB', 50, 16], ['CB', 71, 19],
+    ['RWB', 90, 34], ['CM', 38, 50], ['CM', 62, 50], ['CAM', 50, 68],
+    ['ST', 38, 86], ['ST', 62, 86]] },
+
+  '4-4-2-d': { name: '4-4-2 diamond', slots: [
+    ['GK', 50, 6], ['LB', 14, 27], ['CB', 36, 20], ['CB', 64, 20], ['RB', 86, 27],
+    ['CDM', 50, 38], ['LM', 22, 54], ['RM', 78, 54], ['CAM', 50, 68],
+    ['ST', 38, 86], ['ST', 62, 86]] },
 };
 
 export const FORMATION_IDS = Object.keys(FORMATIONS);

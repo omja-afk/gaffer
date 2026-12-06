@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280">
+<title>GAFFER — FIFA 18 Manager Mode</title>
+<meta name="description" content="A football manager mode in the browser, played with the FIFA 18 squads of 2017/18 — transfers, tactics, training and a full season of matches.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/game.css">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+</head>
+<body>
+
+<!-- Shown instead of the game on anything narrower than a laptop. -->
+<div id="too-small">
+  <div class="ts-inner">
+    <div class="ts-mark">GAFFER</div>
+    <h1>Built for a laptop</h1>
+    <p>This one is a desktop game — the squad grids, the tactics pitch and the matchday
+       screen all need the width. Open it on a laptop or desktop at 1100px or wider.</p>
+  </div>
+</div>
+
+<div id="app" aria-live="polite"></div>
+
+<div id="boot">
+  <div class="boot-inner">
+    <div class="boot-mark">GAFFER</div>
+    <div class="boot-bar"><i></i></div>
+    <div class="boot-msg">Loading squads…</div>
+  </div>
+</div>
+
+<script>window.__GAFFER_EDITION = 'fifa18';</script>
+<script type="module" src="../src/main.js"></script>
+<noscript>
+  <div style="padding:40px;font:16px system-ui;color:#e8eef5;background:#070b12">
+    GAFFER needs JavaScript enabled.
+  </div>
+</noscript>
+</body>
+</html>

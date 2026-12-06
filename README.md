@@ -17,6 +17,20 @@ Two editions ship with it:
 Desktop only, deliberately — the squad grids, the tactics pitch and the matchday
 screen all need the width. Below 1100px it says so instead of rendering badly.
 
+## Two sites
+
+The editions are separate sites, so squads, saves and bookmarks never mix:
+
+| | |
+|---|---|
+| EA SPORTS FC 27 | <https://omja-afk.github.io/gaffer/> |
+| FIFA 18 | <https://omja-afk.github.io/gaffer/fifa18/> |
+
+Both run the same code from `src/`; each page declares its edition in a single
+line and `src/core/edition.js` is what everything downstream reads. Save slots
+are keyed per edition, and careers saved before the split are migrated into the
+right list the first time each site loads.
+
 ## Playing it
 
 Open the site, choose an edition, a division and a club, and name yourself. From
@@ -24,7 +38,10 @@ there the top-right button moves time forward; everything else hangs off the nav
 rail on the left.
 
 - **Hub** — next fixture, form, where you sit, who is injured, what the board think.
-- **Squad** — the XI as cards on the pitch, drag to swap, nine formations, mentality,
+- **Squad** — the XI as cards on the pitch. Drag a card onto another to swap, or
+  onto open grass to move the position itself: his role is read from where he
+  lands, so pulling the holding midfielder forward in a 4-3-3 makes him a number
+  ten and he is rated as one. Sixteen formations, mentality,
   defensive line, tempo, width, set-piece takers. A sortable list and a training tab
   sit behind it. Warns you about an illegal or daft XI.
 - **Matchday build-up** — opposition report, your side, and a team talk whose tone

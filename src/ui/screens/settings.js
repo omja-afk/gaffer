@@ -3,8 +3,8 @@
 import { h, icon } from '../../core/dom.js';
 import { fmtDate } from '../../core/fmt.js';
 import { panel, pageHead, toast, modal, closeModal } from '../components.js';
-import { getSettings, setSetting, saveGame, exportSave, listSaves, deleteSave }
-  from '../../game/save.js';
+import { getSettings, setSetting, saveGame, exportSave, listSaves, deleteSave,
+         forgetLastSave } from '../../game/save.js';
 import { cloudPanel } from './cloud.js';
 
 export function renderSettings(app) {
@@ -124,7 +124,7 @@ function confirmNew(app) {
     actions: [
       h('button.btn', { onclick: () => closeModal() }, 'Cancel'),
       h('button.btn.pri', {
-        onclick: () => { saveGame(app.game); localStorage.removeItem('gaffer.last'); location.reload(); },
+        onclick: () => { saveGame(app.game); forgetLastSave(); location.reload(); },
       }, 'New career'),
     ],
   });

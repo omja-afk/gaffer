@@ -10,7 +10,8 @@ import { h, icon } from '../../core/dom.js';
 import { panel, toast, fcCard, fcEmpty } from '../components.js';
 import {
   FORMATIONS, FORMATION_IDS, MENTALITIES, PRESSING, TEMPO, WIDTH,
-  fitRating, fitLabel, teamStrength, autoPickXI, autoPickBench,
+  fitRating, fitLabel, teamStrength, autoPickXI, autoPickBench, shapeOf, slotNameAt,
+  isCustomShape,
 } from '../../game/tactics.js';
 import { openPlayer } from './player.js';
 
@@ -18,7 +19,7 @@ export function pitchView(app) {
   const g = app.game;
   const t = g.save.tactics;
   const squad = g.mySquad();
-  const slots = (FORMATIONS[t.formation] || FORMATIONS['4-2-3-1']).slots;
+  const slots = shapeOf(t);
   const byId = new Map(squad.map((p) => [p.id, p]));
 
   const entries = t.lineup.map((id, i) => {
@@ -51,6 +52,7 @@ function shapePanel(app, squad, strength, issues) {
   const formationSel = h('select.input', {
     onchange: (e) => {
       t.formation = e.target.value;
+      t.shape = null;                 // a new formation starts from its own shape
       const avail = squad.filter((p) => p.available !== false);
       t.lineup = autoPickXI(avail, t.formation);
       t.bench = autoPickBench(avail, t.lineup);
@@ -70,6 +72,14 @@ function shapePanel(app, squad, strength, issues) {
       : null,
     h('div.panel-body',
       h('div.field', h('label', 'Formation'), formationSel),
+      isCustomShape(t)
+        ? h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px',
+                              marginTop: '8px' } },
+            h('span.chip.warn', 'Custom shape'),
+            h('button.btn.sm', {
+              onclick: () => { t.shape = null; app.refresh(); },
+            }, 'Reset'))
+        : null,
       h('div', { style: { display: 'flex', gap: '7px', marginTop: '10px' } },
         h('button.btn.sm', {
           style: { flex: 1 },
@@ -117,7 +127,57 @@ function pitch(app, slots, byId) {
     el.appendChild(node);
   });
 
-  return h('div.panel', { style: { padding: '12px' } }, el);
+  // Dropping a card on open grass moves that position rather than swapping two
+  // players: the slot goes where you put it, and what he is being asked to do
+  // follows from where that is.
+  el.addEventListener('dragover', (e) => {
+    if (dragSrc?.kind !== 'slot') return;
+    e.preventDefault();
+    el.classList.add('shaping');
+  });
+  el.addEventListener('dragleave', () => el.classList.remove('shaping'));
+  el.addEventListener('drop', (e) => {
+    el.classList.remove('shaping');
+    if (dragSrc?.kind !== 'slot') return;
+    // A drop that landed on another card has already been handled there.
+    if (e.target.closest && e.target.closest('.sq-slot')) return;
+    e.preventDefault();
+    const r = el.getBoundingClientRect();
+    const x = ((e.clientX - r.left) / r.width) * 100;
+    const y = ((r.bottom - e.clientY) / r.height) * 100;   // bottom of the pitch is our goal
+    moveSlot(app, +dragSrc.index, x, y);
+  });
+
+  return h('div.panel', { style: { padding: '12px' } }, el,
+    h('p.tiny.muted', { style: { textAlign: 'center', marginTop: '8px' } },
+      'Drag a card onto another to swap. Drag onto open space to move the '
+      + 'position — his role changes to suit where he ends up.'));
+}
+
+/** Put one position somewhere else on the pitch and re-read what it is. */
+function moveSlot(app, index, x, y) {
+  const t = app.game.save.tactics;
+  const base = shapeOf(t);
+  if (index < 0 || index >= base.length) return;
+
+  const nx = Math.max(6, Math.min(94, Math.round(x)));
+  const ny = Math.max(3, Math.min(96, Math.round(y)));
+
+  // The keeper stays a keeper. Letting him be dragged up the pitch would leave
+  // the side with no goalkeeper and every rating model reading nonsense.
+  if (base[index][0] === 'GK') {
+    toast('Your goalkeeper stays in goal.', 'warn');
+    return;
+  }
+  if (ny < 14) {
+    toast('That is the goalkeeper\'s ground.', 'warn');
+    return;
+  }
+
+  const shape = base.map((sl) => [...sl]);
+  shape[index] = [slotNameAt(nx, ny), nx, ny];
+  t.shape = shape;
+  app.refresh();
 }
 
 function slotNode(app, { index, slot, player }) {
@@ -193,6 +253,13 @@ function reservesPanel(app, squad, byId) {
   return panel(h('span', 'Reserves ', h('span.muted.tiny', String(rest.length))),
     h('div.panel-body', rest.length ? grid : h('div.empty.tiny', 'Everyone is involved')));
 }
+
+/* The slot or player the drag started from. Module-scoped because dragstart and
+   drop fire on different elements, and the browser's own dataTransfer cannot
+   carry an object. Losing this declaration in a refactor made every dragstart
+   throw — modules are strict mode, so the assignment below is a ReferenceError
+   without it — and silently broke swapping players on the pitch. */
+let dragSrc = null;
 
 function wireDrag(app, node) {
   node.addEventListener('dragstart', (e) => {

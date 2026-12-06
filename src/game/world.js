@@ -10,6 +10,7 @@
 import { makeRng, clamp, randInt, shuffle, stableUnit } from '../core/rng.js';
 import {
   FORMATIONS, defaultTactics, autoPickXI, autoPickBench, bestFormationFor, fitRating,
+  shapeOf,
 } from './tactics.js';
 import { makeSide, createMatch, quickResult } from './match.js';
 import {
@@ -454,7 +455,7 @@ export class Game {
       tactics.bench = autoPickBench(squad, tactics.lineup);
     }
 
-    const slots = FORMATIONS[tactics.formation]?.slots || FORMATIONS['4-2-3-1'].slots;
+    const slots = shapeOf(tactics);
     const find = (id) => squad.find((p) => p.id === id);
 
     let xi = tactics.lineup.map((id, i) => {
@@ -1047,7 +1048,7 @@ export class Game {
   /** Is the selected XI legal and sensible? Drives the warnings on the tactics screen. */
   lineupIssues() {
     const t = this.save.tactics;
-    const slots = (FORMATIONS[t.formation] || FORMATIONS['4-2-3-1']).slots;
+    const slots = shapeOf(t);
     const issues = [];
     const picked = t.lineup.filter(Boolean);
     if (picked.length < 11) issues.push({ kind: 'bad', text: `Only ${picked.length} players selected.` });

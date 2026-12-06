@@ -21,10 +21,16 @@ globalThis.localStorage = {
   setItem: (k, v) => store.set(k, String(v)),
   removeItem: (k) => store.delete(k),
 };
+/* The game resolves its data against the module with import.meta.url, so under
+   Node those arrive as file:// URLs rather than page-relative paths. Handle
+   both: a URL is converted back to a path, anything else is read from the repo
+   root as before. */
 globalThis.fetch = async (url) => {
-  const file = path.join(ROOT, String(url).split('?')[0]);
+  const raw = String(url).split('?')[0];
+  const file = raw.startsWith('file://') ? fileURLToPath(raw) : path.join(ROOT, raw);
   if (!fs.existsSync(file)) return { ok: false, status: 404 };
-  return { ok: true, status: 200, json: async () => JSON.parse(fs.readFileSync(file, 'utf8')) };
+  const text = fs.readFileSync(file, 'utf8');
+  return { ok: true, status: 200, json: async () => JSON.parse(text), text: async () => text };
 };
 
 const imp = (p) => import(pathToFileURL(path.join(ROOT, p)).href);

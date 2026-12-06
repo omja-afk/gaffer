@@ -49,9 +49,14 @@ export const ATTR_GROUPS = [
 
 /* Bumped whenever tools/build_data.py changes what it writes. Without it a browser
  * that has the old data files cached keeps using them after a redeploy. */
-export const DATA_VERSION = '13';
+export const DATA_VERSION = '14';
 
 const cache = new Map();
+
+/* Resolved against this module rather than the page. The FIFA 18 edition is
+   served from its own folder, and a page-relative "data/..." would look for it
+   inside that folder instead of at the root. */
+const DATA_BASE = new URL('../../data/', import.meta.url).href;
 
 async function getJSON(url) {
   const res = await fetch(`${url}?v=${DATA_VERSION}`);
@@ -66,7 +71,7 @@ async function getJSON(url) {
 export async function loadEdition(editionId, onProgress) {
   if (cache.has(editionId)) return cache.get(editionId);
 
-  const base = `data/${editionId}`;
+  const base = `${DATA_BASE}${editionId}`;
   onProgress?.('Reading squads…');
   const [meta, clubsRaw, playersRaw] = await Promise.all([
     getJSON(`${base}/meta.json`),

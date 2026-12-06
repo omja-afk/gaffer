@@ -90,7 +90,7 @@ function showSetupHelp() {
              padding: '10px', borderRadius: '4px', whiteSpace: 'pre', marginTop: '6px' },
   }, 'Loading supabase/schema.sql…');
 
-  fetch('supabase/schema.sql')
+  fetch(new URL('../../../supabase/schema.sql', import.meta.url))
     .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
     .then((t) => { sqlBox.textContent = t; })
     .catch(() => { sqlBox.textContent = 'Could not read supabase/schema.sql — it is in the repo.'; });

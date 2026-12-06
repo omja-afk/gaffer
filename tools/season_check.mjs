@@ -21,12 +21,16 @@ globalThis.localStorage = {
   removeItem: (k) => store.delete(k),
   clear: () => store.clear(),
 };
+/* The game resolves its data against the module with import.meta.url, so under
+   Node those arrive as file:// URLs rather than page-relative paths. Handle
+   both: a URL is converted back to a path, anything else is read from the repo
+   root as before. */
 globalThis.fetch = async (url) => {
-  const clean = String(url).split('?')[0];
-  const file = path.join(ROOT, clean);
+  const raw = String(url).split('?')[0];
+  const file = raw.startsWith('file://') ? fileURLToPath(raw) : path.join(ROOT, raw);
   if (!fs.existsSync(file)) return { ok: false, status: 404 };
   const text = fs.readFileSync(file, 'utf8');
-  return { ok: true, status: 200, json: async () => JSON.parse(text) };
+  return { ok: true, status: 200, json: async () => JSON.parse(text), text: async () => text };
 };
 
 const imp = (p) => import(pathToFileURL(path.join(ROOT, p)).href);
@@ -205,7 +209,12 @@ for (let season = 0; season < SEASONS; season++) {
   // cap has been bypassed rather than that a wonderkid had a good year.
   const bigJump = moved.find((m) => m.d > 7 * SEASONS);
   check(!bigJump, `implausible growth: ${bigJump?.name} +${bigJump?.d} in ${SEASONS} season(s)`);
-  const bigDrop = moved.find((m) => m.d < -4.5 * SEASONS);
+  // Decline is not linear in age — the curve in weeklyDevelopment steepens with
+  // every year past 29 — so a flat per-season bound flags a 37-year-old losing
+  // five points, which is exactly what the model is built to do. The bound is
+  // the one for a player in his early thirties; the very old get the steeper one.
+  const dropBound = (m) => (m.age >= 35 ? -7.5 : -4.5) * SEASONS;
+  const bigDrop = moved.find((m) => m.d < dropBound(m));
   check(!bigDrop, `implausible decline: ${bigDrop?.name} ${bigDrop?.d} in ${SEASONS} `
     + `season(s), finishing at ${bigDrop?.to} aged ${bigDrop?.age}`);
   check(risers.length > 0, 'nobody improved all season');

@@ -37,6 +37,28 @@ export function openPlayer(app, playerId) {
     actions.push(h('button.btn', {
       onclick: () => { toggleList(app, p); closeModal(); },
     }, ps.listed ? 'Remove from list' : 'List for transfer'));
+    // Availability for loan is a separate decision from availability for sale:
+    // a young player you want developed elsewhere is not one you want sold.
+    actions.push(h(`button.btn${ps.loanListed ? '.on' : ''}`, {
+      onclick: () => {
+        app.game.listPlayer(p.id, ps.listed, !ps.loanListed);
+        toast(ps.loanListed
+          ? `${p.name} is no longer available on loan.`
+          : `Clubs will be told ${p.name} is available on loan.`);
+        closeModal();
+        app.refresh();
+      },
+    }, ps.loanListed ? 'Withdraw from loan list' : 'List for loan'));
+    if (ps.loan && ps.loan.parentClubId === g.save.manager.clubId) {
+      actions.push(h('button.btn.danger', {
+        onclick: () => {
+          const r = app.game.recallLoan(p.id);
+          toast(r.message, r.ok ? '' : 'bad');
+          closeModal();
+          app.refresh();
+        },
+      }, 'Recall from loan'));
+    }
     if (contractExpiring(ps)) {
       actions.push(h('button.btn', { onclick: () => offerRenewal(app, p) }, 'Offer new contract'));
     }

@@ -4,6 +4,7 @@ import { h, icon, mount, clear } from '../../core/dom.js';
 import { money, ordinal } from '../../core/fmt.js';
 import { crest, starRow, toast } from '../components.js';
 import { EDITIONS, loadEdition } from '../../core/data.js';
+import { editionId as pageEdition, edition, otherEdition } from '../../core/edition.js';
 import { listSaves, loadSave, deleteSave, importSave } from '../../game/save.js';
 import { DIFFICULTIES } from '../../game/world.js';
 import { cloudMenuPanel } from './cloud.js';
@@ -16,8 +17,10 @@ import * as cloud from '../../core/cloud.js';
  */
 export function renderSetup(root, { onStart, onLoad }) {
   const state = {
-    step: 0,
-    editionId: 'fc27',
+    // The edition is a property of the page now, not a choice: each one is its
+    // own site. The flow therefore opens on the division.
+    step: 1,
+    editionId: pageEdition(),
     data: null,
     leagueId: null,
     clubId: null,
@@ -34,32 +37,39 @@ export function renderSetup(root, { onStart, onLoad }) {
 function screen(s, draw, cb) {
   const saves = listSaves();
 
+  const ed = edition();
+  const other = otherEdition();
+
   return h('div.setup', h('div.setup-in',
     h('div.setup-mark', 'GAFFER'),
-    h('div.setup-tag', 'Manager Mode'),
+    h('div.setup-tag', ed.label),
 
-    s.step === 0 && saves.length ? continuePanel(saves, cb, s, draw) : null,
+    s.step === 1 && saves.length ? continuePanel(saves, cb, s, draw) : null,
 
     // Worth showing even with no local careers — a machine you have never played
     // on is exactly the case cloud saves exist for.
-    s.step === 0 && cloud.isConfigured()
+    s.step === 1 && cloud.isConfigured()
       ? cloudMenuPanel({ onLoad: cb.onLoad, redraw: draw }) : null,
 
     h('div.steps',
-      step('Edition', 0, s), step('League', 1, s), step('Club', 2, s), step('Manager', 3, s)),
+      step('League', 1, s), step('Club', 2, s), step('Manager', 3, s)),
 
-    s.step === 0 ? editionStep(s, draw)
-      : s.step === 1 ? leagueStep(s, draw)
+    s.step === 1 ? leagueStep(s, draw)
       : s.step === 2 ? clubStep(s, draw)
       : managerStep(s, draw, cb),
 
     h('div', { style: { display: 'flex', gap: '10px', justifyContent: 'center',
                         marginTop: '26px' } },
-      s.step > 0 ? h('button.btn', {
+      s.step > 1 ? h('button.btn', {
         onclick: () => { s.step--; draw(); },
       }, 'Back') : null),
 
-    h('p.tiny.muted', { style: { textAlign: 'center', marginTop: '40px', lineHeight: 1.7 } },
+    // The other edition is its own site; this is the way across.
+    h('div.ed-switch',
+      h('span.tiny.muted', `Playing ${ed.season}.`),
+      h('a.btn.sm', { href: other.href }, `Open ${other.label} →`)),
+
+    h('p.tiny.muted', { style: { textAlign: 'center', marginTop: '26px', lineHeight: 1.7 } },
       'An unofficial fan project. Squad data from EA\'s public FC 27 ratings database '
       + 'and a 2017 FIFA 18 dataset. Not affiliated with EA Sports or FIFA. '
       + 'Careers are saved in this browser, and in your own Supabase project if you '
@@ -106,40 +116,18 @@ const editionLabel = (id) => EDITIONS.find((e) => e.id === id)?.label || id;
 
 /* --------------------------------------------------------------- steps */
 
-function editionStep(s, draw) {
-  return h('div',
-    h('div.edition-grid', EDITIONS.map((e) => h(
-      `div.edition${s.editionId === e.id ? '.on' : ''}`,
-      { onclick: () => { s.editionId = e.id; s.data = null; draw(); } },
-      h('div.yr', e.season),
-      h('h3', e.label),
-      h('p', e.blurb),
-      h('div.facts',
-        h('div', h('label', 'Players'), h('b', e.id === 'fc27' ? '17,849' : '17,741')),
-        h('div', h('label', 'Clubs'), h('b', e.id === 'fc27' ? '670' : '647')),
-        h('div', h('label', 'Leagues'), h('b', e.id === 'fc27' ? '34' : '33')),
-        h('div', h('label', 'Values'),
-          h('b', e.id === 'fc27' ? 'Modelled' : 'Original')))))),
-
-    h('p.tiny.muted', { style: { textAlign: 'center', marginTop: '14px' } },
-      s.editionId === 'fc27'
-        ? 'EA publishes ratings but not potential, value or wage — those three are modelled '
-          + 'from how rating, age and price relate in the FIFA 18 data.'
-        : 'FIFA 18 ships its own potential, values and wages, so this edition uses the '
-          + 'real numbers throughout.'),
-
-    h('div', { style: { display: 'flex', justifyContent: 'center', marginTop: '22px' } },
-      h('button.btn.pri', {
-        onclick: async () => {
-          s.loading = true; draw();
-          s.data = await loadEdition(s.editionId);
-          s.leagueId = null; s.clubId = null;
-          s.step = 1; s.loading = false; draw();
-        },
-      }, s.loading ? 'Loading squads…' : 'Continue', icon('next'))));
-}
-
 function leagueStep(s, draw) {
+  // The edition step used to be what loaded the squads. With it gone, the first
+  // screen loads them itself.
+  if (!s.data && !s.loading) {
+    s.loading = true;
+    loadEdition(s.editionId).then((d) => {
+      s.data = d; s.loading = false; draw();
+    });
+  }
+  if (!s.data) {
+    return h('div.empty', h('p', 'Loading squads…'));
+  }
   const leagues = (s.data?.leagues || []).filter((l) => l.playable);
   return h('div',
     h('h2', { style: { textAlign: 'center', fontSize: '22px', marginBottom: '16px' } },

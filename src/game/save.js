@@ -4,11 +4,55 @@
  * are a mirror of it, and downloading one writes it here first so that loading a
  * cloud career and loading a local one are the same code path. */
 
-const KEY = 'gaffer.saves.v3';
-const LAST = 'gaffer.last';
+import { editionId } from '../core/edition.js';
+
+/* Keyed per edition. The two editions are separate sites sharing an origin, so
+   one slot list would put FIFA 18 careers in FC 27's "continue" panel and let
+   either overwrite the other. Settings stay shared — they are preferences, not
+   careers. */
+const KEY = `gaffer.saves.v3.${editionId()}`;
+const LAST = `gaffer.last.${editionId()}`;
 const SETTINGS = 'gaffer.settings';
 
+/**
+ * Careers saved before the two editions became separate sites live under one
+ * un-suffixed key. Move each one into its own edition's list the first time it
+ * is looked for, so splitting the sites does not lose anybody's save.
+ */
+function migrateShared() {
+  const OLD = 'gaffer.saves.v3';
+  let old;
+  try {
+    old = JSON.parse(localStorage.getItem(OLD) || 'null');
+  } catch {
+    old = null;
+  }
+  if (!old) return;
+
+  const mine = {};
+  let left = 0;
+  for (const id in old) {
+    const entry = old[id];
+    if (entry?.edition === editionId()) mine[id] = entry;
+    else left++;
+  }
+  if (Object.keys(mine).length) {
+    const current = JSON.parse(localStorage.getItem(KEY) || '{}');
+    localStorage.setItem(KEY, JSON.stringify({ ...mine, ...current }));
+  }
+  // Only clear the shared key once the other edition has had its turn too.
+  if (!left) localStorage.removeItem(OLD);
+
+  const lastId = localStorage.getItem('gaffer.last');
+  if (lastId && mine[lastId] && !localStorage.getItem(LAST)) {
+    localStorage.setItem(LAST, lastId);
+  }
+}
+
+let migrated = false;
+
 function readIndex() {
+  if (!migrated) { migrated = true; try { migrateShared(); } catch { /* never block a load */ } }
   try {
     return JSON.parse(localStorage.getItem(KEY) || '{}');
   } catch {
@@ -71,6 +115,7 @@ export function deleteSave(id) {
 }
 
 export const lastSaveId = () => localStorage.getItem(LAST);
+export const forgetLastSave = () => localStorage.removeItem(LAST);
 
 export function exportSave(game) {
   const blob = new Blob([JSON.stringify(game.save)], { type: 'application/json' });
