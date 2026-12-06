@@ -127,6 +127,48 @@ def norm_key(s):
     return re.sub(r"[^a-z0-9]", "", strip_accents(s or "").lower())
 
 
+# Club-type words and ornaments that differ between the two sources' spellings of
+# the same club: "Real Madrid CF" vs "Real Madrid", "1. FC Köln" vs "FC Koln".
+CLUB_NOISE = {
+    "fc", "cf", "afc", "sc", "ac", "as", "ss", "ssc", "rc", "cd", "ud", "sv",
+    "fk", "bk", "if", "sk", "nk", "hc", "vfl", "vfb", "tsg", "fsv", "msv", "spvgg",
+    "bsc", "club", "clube", "sociedad", "calcio", "futbol", "football", "futebol",
+    "deportivo", "atletico", "athletic", "sporting", "real", "united", "city",
+    "town", "county", "rovers", "wanderers", "albion", "athletic", "futbolclub",
+    "de", "do", "da", "du", "des", "del", "la", "le", "el", "and", "y",
+    "1", "04", "05", "96", "1899", "1900", "1902", "1904", "1909", "ii",
+}
+
+
+# Clubs the two sources name differently enough that no amount of token-stripping
+# joins them up. Keyed by norm_key of the edition's spelling -> EA's spelling.
+CLUB_ALIASES = {
+    "athleticclubdebilbao": "Athletic Club",
+    "bayer04leverkusen": "Leverkusen",
+    "borussiamonchengladbach": "M'gladbach",
+    "brightonhovealbion": "Brighton",
+    "eintrachtfrankfurt": "Frankfurt",
+    "fcbayernmunich": "FC Bayern München",
+    "herthabscberlin": "Hertha BSC",
+    "latium": "SS Lazio",
+    "leicestercity": "Leicester City",
+    "milan": "Milano FC",
+    "parissaintgermain": "Paris SG",
+    "realbetisbalompie": "Real Betis",
+    "sportinglisbon": "Sporting CP",
+    "tottenhamhotspur": "Spurs",
+    "westbromwichalbion": "West Brom",
+}
+
+
+def club_loose_key(name):
+    """A forgiving key for matching the same club across two naming conventions."""
+    words = re.split(r"[^a-z0-9]+", strip_accents(name or "").lower())
+    kept = [w for w in words if w and w not in CLUB_NOISE]
+    # If stripping removed everything ("Real Madrid" is all noise words), fall back.
+    return "".join(kept) if kept else norm_key(name)
+
+
 # ------------------------------------------------------------------ loading
 
 def load_fc27():
@@ -589,12 +631,37 @@ def write_edition(eid, label, season, players, badges):
     club_id = {(c["name"], c["league"]): c["id"] for c in clubs}
     leagues = build_leagues(clubs, players)
 
-    # Attach crests harvested from EA where the club name matches.
-    crest_by_key = {norm_key(k): v for k, v in (badges.get("clubs") or {}).items()}
+    # Attach crests harvested from EA where the club name matches. Try the exact
+    # name first, then a forgiving key — the two sources spell the same club
+    # differently often enough ("Real Madrid CF" vs "Real Madrid") that without the
+    # second pass most of a FIFA 18 division falls back to generated badges.
+    raw_clubs = badges.get("clubs") or {}
+    crest_exact = {norm_key(k): v for k, v in raw_clubs.items()}
+    crest_loose = {}
+    for k, v in raw_clubs.items():
+        crest_loose.setdefault(club_loose_key(k), v)
     flag_by_key = {norm_key(k): v for k, v in (badges.get("nations") or {}).items()}
-    hit = 0
+
+    # An alias pointing at a club EA does not ship is a typo, not a missing crest:
+    # it would silently fall through to a generated badge. Say so.
+    if raw_clubs:
+        dead = [f"{k} -> {v!r}" for k, v in CLUB_ALIASES.items()
+                if norm_key(v) not in crest_exact]
+        if dead:
+            print(f"    !! {len(dead)} CLUB_ALIASES point at names EA does not have:")
+            for d in dead:
+                print(f"         {d}")
+
+    hit = exact_hits = 0
     for c in clubs:
-        url = crest_by_key.get(norm_key(c["name"]))
+        key = norm_key(c["name"])
+        url = crest_exact.get(key)
+        if url:
+            exact_hits += 1
+        else:
+            alias = CLUB_ALIASES.get(key)
+            url = (crest_exact.get(norm_key(alias)) if alias else None) \
+                or crest_loose.get(club_loose_key(c["name"]))
         if url:
             c["crest"] = url
             hit += 1
