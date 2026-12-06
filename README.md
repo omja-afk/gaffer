@@ -41,9 +41,16 @@ rail on the left.
 - **Squad** — the XI as cards on the pitch. Drag a card onto another to swap, or
   onto open grass to move the position itself: his role is read from where he
   lands, so pulling the holding midfielder forward in a 4-3-3 makes him a number
-  ten and he is rated as one. Sixteen formations, mentality,
-  defensive line, tempo, width, set-piece takers. A sortable list and a training tab
-  sit behind it. Warns you about an illegal or daft XI.
+  ten and he is rated as one. Sixteen formations, eight tactical presets, and a
+  **role and focus for every shirt** — twenty-five of them, each shifting what
+  that player contributes and rewarding the attributes the job leans on. Build-up
+  style, defensive approach, mentality, width, set-piece takers, and a six-axis
+  read on what the side has been set up to do. Warns you about an illegal or
+  daft XI.
+- **Squad Hub** — the squad four ways, as the games split it: **Status** (form,
+  morale, match fitness and condition, each with what it is worth to him in
+  rating points today, plus the squad role you have promised him), **Stats**,
+  **Attributes** and **Financial**.
 - **Matchday build-up** — opposition report, your side, and a team talk whose tone
   shifts the squad's morale, which the engine reads directly.
 - **Academy** — an intake each summer and scouts you send abroad, with every
@@ -61,10 +68,19 @@ rail on the left.
   your own squad, and a negotiating table where the selling club has a stance and a
   patience you can spend. Deals have a shape: add-ons, a sell-on share, payment over
   several years. Rival clubs bid against you, and bid for yours — and you can ask
-  them for more, at the risk of losing the bid.
-- **Matchday** — minute-by-minute commentary, live stats, substitutions and
-  touchline changes while it plays. Or skip straight to the result.
+  them for more, at the risk of losing the bid. **Active Negotiations** keeps
+  everything in flight in one place — buying, selling, loans in, loans out,
+  renewals — with a mark on whatever is waiting on an answer from you.
+- **Matchday** — the match plays out on a **tactical view**: twenty-two men and a
+  ball on a top-down pitch, with a broadcast scoreboard, an event ticker and the
+  commentary running underneath. The engine stops on your side's clear chances
+  and asks what to do with them — hit it, square it, or take him on — with the
+  odds of each read from the same function it rolls against. Substitutions and
+  touchline changes while it plays, or skip straight to the result.
 - **Board** — objectives, confidence, finances, trophies, career history.
+
+There is a longer note on what is modelled and why in
+[`docs/FC27-NOTES.md`](docs/FC27-NOTES.md).
 
 Careers save to your browser. To move one between machines, either **Options →
 Export to file**, or connect a Supabase project for cloud saves (below).

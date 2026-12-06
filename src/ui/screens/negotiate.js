@@ -9,6 +9,7 @@ import { crest, portrait, ovrPill, posPill, panel, pageHead, meter, toast, fcCar
 import { sellerStance, offerValue, cashThisSeason, findNegotiation, openTalks,
          abandonTalks, ROLES } from '../../game/negotiation.js';
 import { openPlayer } from './player.js';
+import { transferSplash } from './splash.js';
 
 export function renderNegotiate(app) {
   const g = app.game;
@@ -269,12 +270,22 @@ function termsDesk(app, p, neg) {
           h('button.btn.pri', {
             style: { flex: 1 },
             onclick: () => {
+              const fromClub = g.data.clubById.get(p.live?.clubId ?? p.clubId);
+              const before = g.myClubState().budget;
+              const fee = neg.structure?.fee ?? neg.ask ?? 0;
               const res = g.offerTerms(p.id, {
                 wage: st.wage, years: st.years, release: releaseFor(st, p), role: st.role,
               });
-              toast(res.message, res.ok ? '' : 'bad');
-              if (res.ok) { app.negotiatingId = null; app.go('squad'); }
-              else app.refresh();
+              if (!res.ok) { toast(res.message, 'bad'); app.refresh(); return; }
+              app.negotiatingId = null;
+              app.go('squad');
+              // The splash is the announcement; it should land on the squad
+              // screen he has just walked into, not on the one he left.
+              transferSplash(app, {
+                player: p, from: fromClub, to: g.club, fee, direction: 'in',
+                budget: g.myClubState().budget,
+                delta: g.myClubState().budget - before,
+              });
             },
           }, 'Offer the contract'),
           h('button.btn.sm.danger', {

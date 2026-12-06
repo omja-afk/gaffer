@@ -8,8 +8,20 @@
 import { h } from '../../core/dom.js';
 import { MARKS } from '../../game/pitchsim.js';
 
-const GRASS = ['#112e22', '#143427'];
-const LINE = 'rgba(236, 248, 243, 0.26)';
+/* Read from the stylesheet rather than repeated here, so the canvas pitch and
+ * the two CSS pitches cannot drift into three different shades of green. */
+let THEME = null;
+function theme() {
+  if (THEME) return THEME;
+  const cs = getComputedStyle(document.documentElement);
+  const pick = (name, fallback) => (cs.getPropertyValue(name).trim() || fallback);
+  THEME = {
+    grass: [pick('--grass', '#15402a'), pick('--grass-2', '#10351f')],
+    edge: pick('--grass-edge', '#081a13'),
+    line: pick('--grass-line', 'rgba(236,248,243,.26)'),
+  };
+  return THEME;
+}
 
 /**
  * A canvas that paints a pitchsim.
@@ -49,12 +61,27 @@ export function tacticalView(pitchSim, opts) {
     draw(ctx, w, hgt, pitchSim, opts);
   }
 
+  /* The panel can change size without the window doing anything — the pane is
+   * dragged, the feed grows, the stylesheet reloads — and a canvas sized once
+   * at start would stay at whatever it was then. */
+  const ro = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(() => resize()) : null;
+
   return {
     el,
     canvas,
     resize,
-    start() { if (!raf) { last = 0; resize(); raf = requestAnimationFrame(frame); } },
-    stop() { if (raf) { cancelAnimationFrame(raf); raf = null; } },
+    start() {
+      if (raf) return;
+      last = 0;
+      resize();
+      ro?.observe(el);
+      raf = requestAnimationFrame(frame);
+    },
+    stop() {
+      ro?.disconnect();
+      if (raf) { cancelAnimationFrame(raf); raf = null; }
+    },
   };
 }
 
@@ -117,14 +144,15 @@ function draw(ctx, w, h, sim, opts) {
 }
 
 function grass(ctx, w, h, padX, padY, pw, ph) {
-  ctx.fillStyle = '#081a13';
+  const t = theme();
+  ctx.fillStyle = t.edge;
   ctx.fillRect(-30, -30, w + 60, h + 60);
-  ctx.fillStyle = GRASS[0];
+  ctx.fillStyle = t.grass[0];
   ctx.fillRect(padX, padY, pw, ph);
   // Mown bands across the pitch; seven of them, as a camera would show.
   const bands = 7;
   for (let i = 0; i < bands; i++) {
-    ctx.fillStyle = GRASS[i % 2];
+    ctx.fillStyle = t.grass[i % 2];
     ctx.fillRect(padX + (pw / bands) * i, padY, pw / bands + 0.5, ph);
   }
   // Vignette, so the eye goes to the middle where the ball is.
@@ -137,7 +165,7 @@ function grass(ctx, w, h, padX, padY, pw, ph) {
 }
 
 function markings(ctx, X, Y, pw, ph) {
-  ctx.strokeStyle = LINE;
+  ctx.strokeStyle = theme().line;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.rect(X(0), Y(0), pw, ph);
@@ -171,7 +199,7 @@ function markings(ctx, X, Y, pw, ph) {
 }
 
 const dot = (ctx, x, y) => {
-  ctx.fillStyle = LINE;
+  ctx.fillStyle = theme().line;
   ctx.beginPath(); ctx.arc(x, y, 1.8, 0, Math.PI * 2); ctx.fill();
 };
 

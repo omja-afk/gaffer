@@ -181,12 +181,12 @@ export function statusChip(player) {
 
 let openModal = null;
 
-export function modal({ title, body, actions, size = '', onClose }) {
+export function modal({ title, body, actions, size = '', onClose, className = '' }) {
   closeModal();
   const scrim = h('div.scrim', {
     onclick: (e) => { if (e.target === scrim) closeModal(); },
   });
-  const el = h(`div.modal${size ? '.' + size : ''}`,
+  const el = h(`div.modal${size ? '.' + size : ''}${className ? '.' + className : ''}`,
     h('div.modal-head',
       h('h2', title),
       h('button.x', { onclick: () => closeModal(), title: 'Close' }, icon('close'))),

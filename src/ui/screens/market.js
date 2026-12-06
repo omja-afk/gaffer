@@ -7,6 +7,7 @@ import { portrait, flag, crest, ovrPill, posPill, dataTable, panel, pageHead,
          toast, modal, closeModal, meter, statusChip, fcCard, statStrip, subTabs }
   from '../components.js';
 import { openPlayer } from './player.js';
+import { transferSplash } from './splash.js';
 import { loanEligibility } from '../../game/deals.js';
 
 const POSITIONS = ['GK', 'CB', 'LB', 'RB', 'LWB', 'RWB', 'CDM', 'CM', 'CAM',
@@ -30,8 +31,11 @@ export function renderMarket(app) {
   const loansIn = squad.filter((p) => p.live?.loan).length;
   const out = g.loanedOut();
 
+  // The count on the heading is everything in flight, not just bids of ours:
+  // a club asking to take one of yours on loan is a negotiation too.
   const liveTalks = g.save.negotiations.filter(
-    (n) => n.stage !== 'done' && n.stage !== 'dead').length;
+      (n) => n.stage !== 'done' && n.stage !== 'dead').length
+    + g.save.offersIn.length + (g.save.loanOffersIn || []).length;
 
   return h('div',
     pageHead('Transfers', win ? `${win.name} window open` : 'Window closed'),
@@ -55,7 +59,7 @@ export function renderMarket(app) {
       ['shortlist', 'Shortlist', g.save.shortlist.length],
       ['contracts', 'Contracts', expiring],
       ['offers', 'Offers in', g.save.offersIn.length + (g.save.loanOffersIn || []).length],
-      ['talks', 'Talks', liveTalks],
+      ['talks', 'Negotiations', liveTalks],
     ]),
 
     !win ? h('div.panel', { style: { marginBottom: '14px' } },
@@ -283,8 +287,14 @@ function offersTab(app) {
         h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
           h('button.btn.pri', {
             onclick: () => {
+              const before = g.myClubState().budget;
               g.acceptOffer(o.id);
-              toast(`${p.name} sold for ${money(o.fee)}`);
+              transferSplash(app, {
+                player: p, from: g.club, to: g.data.clubById.get(o.fromClubId),
+                fee: o.fee, direction: 'out',
+                budget: g.myClubState().budget,
+                delta: g.myClubState().budget - before,
+              });
               app.refresh();
             },
           }, `Accept ${money(o.fee)}`),
@@ -742,36 +752,159 @@ function renewDialog(app, p) {
 
 /* ----------------------------------------------------------------- talks */
 
+/* --------------------------------------------------- active negotiations */
+
+/**
+ * Everything in flight, split the way the games split it.
+ *
+ * Buying and selling were two different screens and loans were a third, which
+ * made "what is actually going on right now" a question you had to go and look
+ * for in four places. Each heading carries its own count, and anything waiting
+ * on you is flagged, so the answer is the first thing on the screen.
+ */
 function talksTab(app) {
   const g = app.game;
-  const live = g.save.negotiations.filter((n) => n.stage !== 'done');
-  if (!live.length) {
-    return h('div.panel', h('h3', 'Ongoing talks'),
-      h('div.empty', 'No negotiations in progress.'));
-  }
-  return h('div.grid', live.map((n) => {
-    const p = g.player(n.playerId);
+  const view = app.negView || (app.negView = { side: 'buying' });
+  const d = negotiationData(app);
+
+  const tabs = [
+    ['buying', 'Buying', d.buying.length],
+    ['selling', 'Selling', d.selling.length],
+    ['loansIn', 'Incoming Loans', d.loansIn.length],
+    ['loansOut', 'Outgoing Loans', d.loansOut.length],
+    ['renewals', 'Contract Renewal', d.renewals.length],
+  ];
+  const rows = d[view.side] || [];
+  const needing = Object.values(d).flat().filter((r) => r.action).length;
+
+  return h('div',
+    subTabs(view.side, (id) => { view.side = id; app.refresh(); }, tabs, { small: true }),
+    needing
+      ? h('p.tiny', { style: { color: 'var(--hi)', margin: '10px 0 0' } },
+          `${needing} ${needing === 1 ? 'deal needs' : 'deals need'} an answer from you.`)
+      : null,
+    h('div.panel', { style: { marginTop: '12px', overflow: 'hidden' } },
+      rows.length
+        ? dataTable(rows, negColumns(app), {
+            sortKey: 'ovr', sortDir: -1,
+            onRow: (r) => r.open?.(),
+            empty: 'Nothing here.',
+          })
+        : h('div.empty', emptyLine(view.side))));
+}
+
+const emptyLine = (side) => ({
+  buying: 'No bids of yours are live. Find somebody in Search.',
+  selling: 'Nobody has come in for one of yours.',
+  loansIn: 'Nobody is here on loan.',
+  loansOut: 'None of yours is out on loan.',
+  renewals: 'Every contract has more than a year to run.',
+}[side] || 'Nothing here.');
+
+/** Every live deal, in one shape, so one table can show all five lists. */
+function negotiationData(app) {
+  const g = app.game;
+  const squad = g.mySquad();
+
+  const row = (p, extra) => ({
+    id: p.id, player: p, name: p.name, pos: p.pos,
+    ovr: p.ovr, age: p.live?.age ?? p.age,
+    value: p.live?.value ?? p.value,
+    ...extra,
+  });
+
+  const buying = g.save.negotiations
+    .filter((n) => n.stage !== 'done' && n.stage !== 'dead')
+    .map((n) => {
+      const p = g.player(n.playerId);
+      if (!p) return null;
+      return row(p, {
+        club: g.data.clubById.get(p.live?.clubId ?? p.clubId),
+        status: n.stage === 'club' ? 'Club talks' : 'Personal terms',
+        // The ball is with you whenever they spoke last — which is every round
+        // after the opening bid, and the opening message too.
+        action: n.log?.[n.log.length - 1]?.who === 'them',
+        note: lastSaid(n),
+        open: () => openNegotiation(app, n.playerId),
+      });
+    }).filter(Boolean);
+
+  const selling = (g.save.offersIn || []).map((o) => {
+    const p = g.player(o.playerId);
     if (!p) return null;
-    const club = g.data.clubById.get(p.clubId);
-    return h('div.panel',
-      h('h3', h('span', p.name), h('div.grow'),
-        h('span.chip', n.stage === 'club' ? 'Club talks'
-          : n.stage === 'player' ? 'Personal terms' : 'Dead')),
-      h('div.panel-body',
-        h('div', { style: { display: 'flex', gap: '16px', alignItems: 'center' } },
-          portrait(p, 44, g.data), ovrPill(p.ovr),
-          h('div', h('div.num', p.name), h('div.tiny.muted', `${club?.name}`)),
-          h('div.grow', { style: { flex: 1 } }),
-          n.stage !== 'dead'
-            ? h('button.btn.pri', { onclick: () => openNegotiation(app, n.playerId) }, 'Continue')
-            : h('button.btn', {
-                onclick: () => {
-                  g.save.negotiations = g.save.negotiations.filter((x) => x !== n);
-                  app.refresh();
-                },
-              }, 'Dismiss')),
-        lastSaid(n) ? h('p.tiny.dim', { style: { marginTop: '10px' } }, lastSaid(n)) : null));
-  }).filter(Boolean));
+    return row(p, {
+      club: g.data.clubById.get(o.fromClubId),
+      status: money(o.fee),
+      action: true,
+      note: `They have bid ${money(o.fee)}; we value him at ${money(o.ask)}.`,
+      open: () => { app.marketTab = 'offers'; app.refresh(); },
+    });
+  }).filter(Boolean);
+
+  const loansIn = squad.filter((p) => p.live?.loan).map((p) => row(p, {
+    club: g.data.clubById.get(p.live.loan.parentClubId),
+    status: 'On loan to us',
+    note: 'His parent club keeps the call on him.',
+    open: () => openPlayer(app, p.id),
+  }));
+
+  const loansOut = [
+    ...g.loanedOut().map((l) => row(l.base, {
+      club: l.club,
+      status: 'Out on loan',
+      note: `We are still paying ${wage(l.retained)} a week of his money.`,
+      open: () => openPlayer(app, l.id),
+    })),
+    ...(g.save.loanOffersIn || []).map((o) => {
+      const p = g.player(o.playerId);
+      if (!p) return null;
+      return row(p, {
+        club: g.data.clubById.get(o.fromClubId),
+        status: 'Loan requested',
+        action: true,
+        note: `${g.data.clubById.get(o.fromClubId)?.name} want him for the season.`,
+        open: () => { app.marketTab = 'offers'; app.refresh(); },
+      });
+    }).filter(Boolean),
+  ];
+
+  const renewals = squad
+    .filter((p) => (p.live?.contract?.years ?? 9) <= 1)
+    .map((p) => row(p, {
+      club: g.club,
+      status: `${p.live.contract.years}y left`,
+      action: (p.live.contract.years ?? 9) <= 1,
+      note: 'Out of contract soon. Renew him or lose him for nothing.',
+      open: () => { app.marketTab = 'contracts'; app.refresh(); },
+    }));
+
+  return { buying, selling, loansIn, loansOut, renewals };
+}
+
+function negColumns(app) {
+  const g = app.game;
+  return [
+    { key: 'pos', label: 'Pos', width: '52px', value: (r) => r.pos,
+      render: (r) => posPill(r.pos), defaultDir: 1 },
+    { key: 'club', label: 'Team', width: '150px', value: (r) => r.club?.name || '',
+      render: (r) => h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+        crest(r.club, 20), h('span.tiny', r.club?.name || '\u2014')), defaultDir: 1 },
+    { key: 'name', label: 'Name', value: (r) => r.name,
+      render: (r) => h('div', { style: { display: 'flex', alignItems: 'center', gap: '9px' } },
+        portrait(r.player, 26, g.data),
+        h('div', h('div', { style: { fontWeight: 600 } }, r.name),
+          r.note ? h('div.tiny.muted', r.note) : null)), defaultDir: 1 },
+    { key: 'ovr', label: 'OVR', width: '56px', align: 'center',
+      value: (r) => r.ovr, render: (r) => ovrPill(r.ovr) },
+    { key: 'age', label: 'Age', width: '50px', align: 'center',
+      value: (r) => r.age, render: (r) => h('span.num', String(r.age)) },
+    { key: 'value', label: 'Value', width: '94px', align: 'right',
+      value: (r) => r.value, render: (r) => h('span.num.tiny', money(r.value)) },
+    { key: 'status', label: 'Status', width: '136px', sortable: false,
+      render: (r) => h('div', { style: { display: 'flex', alignItems: 'center', gap: '7px' } },
+        r.action ? h('span.need') : null,
+        h('span.tiny', r.status || '')) },
+  ];
 }
 
 /* ----------------------------------------------------------- negotiation */
