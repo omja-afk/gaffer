@@ -347,3 +347,28 @@ export function fcEmpty(slot, width = null) {
   card.append(h('div.fc-pos', { style: { fontSize: '13px', opacity: .8 } }, slot || '+'));
   return card;
 }
+
+/* -------------------------------------------------------- stat strip */
+
+/**
+ * The band of headline numbers that sits under a screen's title. One
+ * implementation so that every screen's strip is the same object, rather than
+ * each one growing its own slightly different version.
+ *
+ * Cells are [label, value, colour?, note?]; falsy entries are dropped.
+ */
+export function statStrip(...cells) {
+  return h('div.statstrip', cells.filter(Boolean).map(([label, value, colour, note]) =>
+    h('div.strip-cell',
+      h('label', label),
+      h('b', { style: colour ? { color: colour } : {} }, String(value)),
+      note ? h('i', note) : null)));
+}
+
+/** The row of sub-tabs a screen uses to switch between its own views. */
+export function subTabs(current, onPick, tabs) {
+  return h('div.subtabs', tabs.filter(Boolean).map(([id, label, count]) =>
+    h(`button.subtab${current === id ? '.on' : ''}`,
+      { onclick: () => onPick(id) },
+      label, count ? h('span.subtab-n', String(count)) : null)));
+}

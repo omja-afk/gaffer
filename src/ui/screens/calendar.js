@@ -5,7 +5,7 @@
 
 import { h } from '../../core/dom.js';
 import { fmtDate, dayToDate } from '../../core/fmt.js';
-import { crest, panel, pageHead } from '../components.js';
+import { crest, panel, pageHead, subTabs } from '../components.js';
 import { entriesOn } from '../../game/season.js';
 import { renderFixtures } from './competition.js';
 
@@ -20,21 +20,17 @@ export function renderCalendar(app) {
   // Open on the month you are in, not on July.
   if (view.month == null) view.month = monthKey(g.startYear, g.day);
 
-  const tab = (id, label) => h(`button.btn.sm${view.tab === id ? '.on' : ''}`,
-    { onclick: () => { view.tab = id; app.refresh(); } }, label);
+  const tabs = subTabs(view.tab, (id) => { view.tab = id; app.refresh(); },
+    [['month', 'Month'], ['list', 'Fixtures & results']]);
 
   if (view.tab === 'list') {
     return h('div',
-      pageHead('Calendar', g.seasonLabel,
-        h('div', { style: { display: 'flex', gap: '6px' } },
-          tab('month', 'Month'), tab('list', 'Fixtures & results'))),
+      pageHead('Calendar', g.seasonLabel), tabs,
       renderFixtures(app, { bare: true }));
   }
 
   return h('div',
-    pageHead('Calendar', g.seasonLabel,
-      h('div', { style: { display: 'flex', gap: '6px' } },
-        tab('month', 'Month'), tab('list', 'Fixtures & results'))),
+    pageHead('Calendar', g.seasonLabel), tabs,
     h('div.grid', { style: { gridTemplateColumns: 'minmax(0,1fr) 320px', alignItems: 'start',
                              gap: '16px' } },
       monthPanel(app, view),

@@ -6,7 +6,7 @@
 import { h, icon } from '../../core/dom.js';
 import { money, wage, posGroup } from '../../core/fmt.js';
 import { portrait, flag, ovrPill, posPill, potPill, meter, usageMeter, statusChip,
-         dataTable, pageHead, panel, toast } from '../components.js';
+         dataTable, pageHead, panel, toast, statStrip, subTabs } from '../components.js';
 import { avgRating, TRAINING, trainingById } from '../../game/progress.js';
 import { openPlayer } from './player.js';
 import { pitchView } from './tactics.js';
@@ -16,15 +16,31 @@ export function renderSquad(app) {
   const squad = g.mySquad();
   const view = app.squadView || (app.squadView = { tab: 'pitch', filter: 'all' });
 
-  const tab = (id, label) => h(`button.btn.sm${view.tab === id ? '.on' : ''}`,
-    { onclick: () => { view.tab = id; app.refresh(); } }, label);
-
   const available = squad.filter((p) => p.available !== false).length;
+  const injured = squad.filter((p) => p.live?.injury).length;
+  const wageBill = squad.reduce((a, p) => a + g.weeklyWage(p.id), 0);
+  const avgAge = squad.length
+    ? squad.reduce((a, p) => a + (p.live?.age ?? p.age), 0) / squad.length : 0;
+  const avgOvr = squad.length
+    ? squad.slice().sort((a, b) => b.ovr - a.ovr).slice(0, 11)
+        .reduce((a, p) => a + p.ovr, 0) / Math.min(11, squad.length) : 0;
 
   return h('div',
-    pageHead('Squad', `${squad.length} players · ${available} available · ${g.club.name}`,
-      h('div', { style: { display: 'flex', gap: '6px' } },
-        tab('pitch', 'Pitch'), tab('list', 'List'), tab('training', 'Training'))),
+    pageHead('Squad', g.club.name),
+
+    statStrip(
+      ['Squad', String(squad.length), squad.length < 18 ? 'var(--amber)' : null,
+        `${available} available`],
+      ['Best XI', String(Math.round(avgOvr)), 'var(--acc)', 'average rating'],
+      ['Average age', avgAge.toFixed(1), null, 'across the squad'],
+      ['Injured', String(injured), injured ? 'var(--red)' : null,
+        injured ? 'out of contention' : 'nobody out'],
+      ['Wage bill', wage(wageBill),
+        wageBill > g.myClubState().wageBudget ? 'var(--red)' : null,
+        `of ${wage(g.myClubState().wageBudget)}`]),
+
+    subTabs(view.tab, (id) => { view.tab = id; app.refresh(); },
+      [['pitch', 'Pitch'], ['list', 'List'], ['training', 'Training']]),
 
     view.tab === 'pitch' ? pitchView(app)
       : view.tab === 'training' ? trainingView(app, squad)

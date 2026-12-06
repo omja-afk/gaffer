@@ -28,6 +28,9 @@ import {
 } from './transfers.js';
 import { rivalInterestTick, makeOffer, readTerms, openTalks, findNegotiation }
   from './negotiation.js';
+import { evaluateLoan, takeLoan, buyLoanee, returnLoans, renewalTerms,
+         offerRenewal, previewRenewal, counterIncoming, setListed }
+  from './deals.js';
 
 export const SAVE_VERSION = 3;
 
@@ -646,6 +649,32 @@ export class Game {
   }
 
   /** Open a negotiation for a target. */
+  /* ------------------------------------------------------------- loans */
+
+  loanVerdict(playerId, offer) { return evaluateLoan(this, playerId, offer); }
+  loanIn(playerId, offer) { return takeLoan(this, playerId, offer); }
+  buyLoan(playerId) { return buyLoanee(this, playerId); }
+
+  /* --------------------------------------------------------- contracts */
+
+  renewalInfo(playerId) { return renewalTerms(this, playerId); }
+  previewRenew(playerId, terms) { return previewRenewal(this, playerId, terms); }
+  renewContract(playerId, terms) { return offerRenewal(this, playerId, terms); }
+
+  /* ------------------------------------------------- bids for your own */
+
+  counterBid(offerId, askFee) { return counterIncoming(this, offerId, askFee); }
+  listPlayer(playerId, listed, forLoan = false) {
+    setListed(this, playerId, listed, forLoan);
+  }
+
+  /** What a player actually costs you this week — a loanee only costs his share. */
+  weeklyWage(playerId) {
+    const ps = this.state(playerId);
+    if (!ps) return 0;
+    return ps.loan ? (ps.loanWage ?? ps.contract.wage) : ps.contract.wage;
+  }
+
   /** Open or resume talks and put a structured offer to the selling club. */
   negotiate(playerId, offer) {
     openTalks(this, playerId);
@@ -1052,6 +1081,7 @@ export class Game {
         + `€${(total / 1e6).toFixed(1)}m.`);
     }
 
+    returnLoans(this);
     this.replenishSquads(rng);
 
     // Academy intake.

@@ -891,3 +891,52 @@ table.tbl tbody tr.me:hover { background: rgba(0,240,160,.12); }
   text-transform: uppercase; color: var(--ink-3); margin-bottom: 3px;
 }
 .btn.talk.on { border-color: var(--acc); background: rgba(0,240,160,.1); }
+
+/* =======================================================================
+   FC-style stat strip and sub-tabs — shared by the inner screens
+   ======================================================================= */
+
+.statstrip {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+  gap: 1px; background: var(--line-soft); margin-bottom: 14px;
+  border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden;
+}
+.strip-cell {
+  background: linear-gradient(170deg, var(--panel), var(--bg-2));
+  padding: 12px 16px; position: relative;
+}
+.strip-cell::before {
+  content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 2px;
+  background: var(--acc); opacity: .5;
+}
+.strip-cell label {
+  display: block; font-family: var(--fd); font-size: 9.5px; letter-spacing: .16em;
+  text-transform: uppercase; color: var(--ink-3); margin-bottom: 3px;
+}
+.strip-cell b {
+  display: block; font-family: var(--fd); font-size: 22px; font-weight: 700;
+  line-height: 1.05;
+}
+.strip-cell i {
+  display: block; font-style: normal; font-size: 10.5px; color: var(--ink-3);
+  margin-top: 2px;
+}
+
+.subtabs {
+  display: flex; gap: 3px; margin-bottom: 14px; flex-wrap: wrap;
+  border-bottom: 1px solid var(--line); padding-bottom: 0;
+}
+.subtab {
+  display: flex; align-items: center; gap: 7px; padding: 9px 18px;
+  font-family: var(--fd); font-size: 12px; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--ink-3);
+  border-bottom: 2px solid transparent; transition: color .14s, border-color .14s;
+}
+.subtab:hover { color: var(--ink-2); }
+.subtab.on { color: var(--acc); border-bottom-color: var(--acc); }
+.subtab-n {
+  min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px;
+  background: var(--panel-3); color: var(--ink-2);
+  font: 700 10px/17px var(--fb); text-align: center;
+}
+.subtab.on .subtab-n { background: var(--acc); color: var(--acc-ink); }

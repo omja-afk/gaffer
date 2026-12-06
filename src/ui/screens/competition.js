@@ -2,7 +2,7 @@
 
 import { h, icon } from '../../core/dom.js';
 import { fmtDate, ordinal } from '../../core/fmt.js';
-import { crest, formRun, panel, pageHead, starRow } from '../components.js';
+import { crest, formRun, panel, pageHead, starRow, statStrip } from '../components.js';
 import { standings, entriesOn, cupRoundName } from '../../game/season.js';
 
 /* ----------------------------------------------------------------- table */
@@ -57,6 +57,21 @@ export function renderTable(app) {
 
   return h('div',
     pageHead(g.league.name, `${g.seasonLabel} · ${size} clubs`),
+
+    (() => {
+      const mine = g.save.table[me];
+      const pos = mine?.p ? standings(g.save.table).findIndex((r) => r.clubId === me) + 1 : null;
+      const top = standings(g.save.table)[0];
+      const played = mine?.p ?? 0;
+      return statStrip(
+        ['Position', pos ? `${pos}` : '—', null, played ? `after ${played}` : 'not started'],
+        ['Points', String(mine?.pts ?? 0), null,
+          pos && pos > 1 ? `${(top?.pts ?? 0) - (mine?.pts ?? 0)} behind top` : 'top of the pile'],
+        ['Goals', `${mine?.gf ?? 0}:${mine?.ga ?? 0}`, null,
+          `${(mine?.gf ?? 0) - (mine?.ga ?? 0) >= 0 ? '+' : ''}${(mine?.gf ?? 0) - (mine?.ga ?? 0)} difference`],
+        ['Record', `${mine?.w ?? 0}-${mine?.d ?? 0}-${mine?.l ?? 0}`, null, 'won, drawn, lost'],
+        ['Objective', g.myClubState().objective?.text || '—', 'var(--acc)']);
+    })(),
     h('div.grid.g-main',
       h('div.panel', table),
       h('div.grid', cupPanel(app), legend())));

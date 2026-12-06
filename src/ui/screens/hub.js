@@ -2,8 +2,9 @@
  * concerns and the latest news, all in one glance. */
 
 import { h, icon } from '../../core/dom.js';
-import { money, fmtDate, ordinal, ovrClass } from '../../core/fmt.js';
-import { crest, portrait, panel, pageHead, formRun, ovrPill, meter, starRow } from '../components.js';
+import { money, wage, fmtDate, ordinal, ovrClass } from '../../core/fmt.js';
+import { crest, portrait, panel, pageHead, formRun, ovrPill, meter, starRow, statStrip }
+  from '../components.js';
 import { standings, positionOf } from '../../game/season.js';
 import { avgRating } from '../../game/progress.js';
 import { openPlayer } from './player.js';
@@ -31,8 +32,25 @@ export function renderHub(app) {
           h('b', row?.p ? ordinal(positionOf(g.save.table, me)) : '—')),
         h('div.hero-stat', h('label', 'Form'), formRun(row?.form || [])))));
 
+  const squad = g.mySquad();
+  const wageBill = squad.reduce((a, p) => a + g.weeklyWage(p.id), 0);
+  const injured = squad.filter((p) => p.live?.injury).length;
+  const daysToMatch = next ? Math.max(0, next.day - g.day) : null;
+
   return h('div',
     hero,
+    statStrip(
+      ['Transfer budget', money(cs.budget), cs.budget <= 0 ? 'var(--red)' : 'var(--acc)'],
+      ['Wage bill', wage(wageBill), wageBill > cs.wageBudget ? 'var(--red)' : null,
+        `of ${wage(cs.wageBudget)}`],
+      ['Squad', String(squad.length), null,
+        injured ? `${injured} injured` : 'all fit'],
+      ['Board confidence', `${Math.round((cs.boardConfidence ?? 0.6) * 100)}%`,
+        (cs.boardConfidence ?? 0.6) < 0.4 ? 'var(--red)'
+          : (cs.boardConfidence ?? 0.6) < 0.6 ? 'var(--amber)' : 'var(--acc)'],
+      ['Next match', daysToMatch == null ? '—'
+        : daysToMatch === 0 ? 'Today' : `${daysToMatch}d`, null,
+        next ? fmtDate(g.startYear, next.day, 'short') : 'season over']),
     h('div.grid.g-main',
       h('div.grid',
         nextFixtureCard(app, next),

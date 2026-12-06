@@ -24,12 +24,19 @@ there the top-right button moves time forward; everything else hangs off the nav
 rail on the left.
 
 - **Hub** — next fixture, form, where you sit, who is injured, what the board think.
-- **Squad** — every player, sortable, with ratings, fitness, form, contracts, training.
-- **Tactics** — drag players around the pitch, nine formations, mentality, defensive
-  line, tempo, width, set-piece takers. Warns you about an illegal or daft XI.
-- **Table / Fixtures** — the division, the cup bracket, results.
-- **Transfers** — search all ~18,000 players, shortlist, bid, haggle, agree personal
-  terms. Rival clubs bid for yours.
+- **Squad** — the XI as cards on the pitch, drag to swap, nine formations, mentality,
+  defensive line, tempo, width, set-piece takers. A sortable list and a training tab
+  sit behind it. Warns you about an illegal or daft XI.
+- **Matchday build-up** — opposition report, your side, and a team talk whose tone
+  shifts the squad's morale, which the engine reads directly.
+- **Calendar** — the season as a month grid, with the transfer window tinted across
+  the block and results coloured in. The flat fixture list is a tab on it.
+- **Table** — the division, the cup bracket, results.
+- **Transfers** — search all ~18,000 players, a loan market, contract renewals for
+  your own squad, and a negotiating table where the selling club has a stance and a
+  patience you can spend. Deals have a shape: add-ons, a sell-on share, payment over
+  several years. Rival clubs bid against you, and bid for yours — and you can ask
+  them for more, at the risk of losing the bid.
 - **Matchday** — minute-by-minute commentary, live stats, substitutions and
   touchline changes while it plays. Or skip straight to the result.
 - **Board** — objectives, confidence, finances, trophies, career history.
@@ -117,6 +124,8 @@ Four harnesses, no framework:
 npm run check:all                        # all of the below
 npm run check:syntax                     # every module parses
 node tools/cloud_check.mjs               # cloud saves against a stand-in Supabase
+node tools/fixture_check.mjs             # the calendar is balanced and alternates
+node tools/deals_check.mjs               # loans, renewals and counter-offers
 node tools/sim_check.mjs fc27 2000       # match engine against football's real rates
 node tools/season_check.mjs fc27 liverpool 2
 ```

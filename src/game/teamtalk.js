@@ -67,8 +67,8 @@ export function talkContext(game) {
   const home = pm.home === me;
   const oppId = home ? pm.away : pm.home;
 
-  const myRep = game.data.clubById.get(me)?.reputation ?? 60;
-  const oppRep = game.data.clubById.get(oppId)?.reputation ?? 60;
+  const myRep = game.data.clubById.get(me)?.rep ?? 60;
+  const oppRep = game.data.clubById.get(oppId)?.rep ?? 60;
   const gap = (myRep - oppRep) / 40;                       // ≈ -1 … +1
 
   const myRow = s.table[me];

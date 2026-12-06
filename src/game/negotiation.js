@@ -330,7 +330,7 @@ const highestRival = (neg) =>
 function pickSuitor(game, ps) {
   const myId = game.save.manager.clubId;
   const pool = game.data.clubs.filter((c) =>
-    c.id !== myId && c.id !== ps.clubId && (c.reputation ?? 50) >= ps.ovr - 6);
+    c.id !== myId && c.id !== ps.clubId && (c.rep ?? 50) >= ps.ovr - 6);
   if (!pool.length) return null;
   const pick = Math.floor(stableUnit(ps.id + game.save.day, 17) * pool.length);
   return pool[Math.min(pool.length - 1, pick)];
