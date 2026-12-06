@@ -99,7 +99,7 @@ function feeDesk(app, p, neg, stance) {
       verdictOut.style.color = 'var(--red)';
     } else if (heard >= ask * 0.985) {
       verdictOut.textContent = 'That meets what they are asking.';
-      verdictOut.style.color = 'var(--acc)';
+      verdictOut.style.color = 'var(--good)';
     } else if (heard >= ask * 0.85) {
       verdictOut.textContent = 'Short, but close enough that they will keep talking.';
       verdictOut.style.color = 'var(--amber)';
@@ -202,10 +202,10 @@ function termsDesk(app, p, neg) {
     if (!read) return;
     const pct = Math.round(read.probability * 100);
     chanceTxt.textContent = `${pct}%`;
-    chanceTxt.style.color = pct > 65 ? 'var(--acc)' : pct > 35 ? 'var(--amber)' : 'var(--red)';
+    chanceTxt.style.color = pct > 65 ? 'var(--good)' : pct > 35 ? 'var(--amber)' : 'var(--red)';
     const bar = chanceBar.querySelector('i');
     bar.style.width = `${pct}%`;
-    bar.style.background = pct > 65 ? 'var(--acc)' : pct > 35 ? 'var(--amber)' : 'var(--red)';
+    bar.style.background = pct > 65 ? 'var(--good)' : pct > 35 ? 'var(--amber)' : 'var(--red)';
 
     while (reasonsEl.firstChild) reasonsEl.removeChild(reasonsEl.firstChild);
     for (const r of (read.reasons || []).slice(0, 3)) {

@@ -98,7 +98,94 @@ export class App {
         ? h('span.chip.good', `${g.transferWindow().name} window`) : null,
       h(`button.btn-advance${hasMatch ? '.match' : ''}`,
         { onclick: () => this.advance(), disabled: !!g.save.sacked },
-        label, icon(hasMatch ? 'play' : 'next')));
+        label, icon(hasMatch ? 'play' : 'next')),
+      // Advancing a day at a time through a quiet fortnight is the sort of
+      // clicking the games let you skip.
+      h('button.btn-jump', {
+        onclick: () => this.askJump(), disabled: !!g.save.sacked || hasMatch,
+        title: 'Advance to a date',
+      }, icon('calendar')));
+  }
+
+  /** Run the days forward to a chosen point, stopping at anything that matters. */
+  askJump() {
+    const g = this.game;
+    const next = g.nextFixture();
+    const win = g.transferWindow();
+
+    const choice = (label, note, toDay) => h('button.btn.talk', {
+      disabled: toDay == null || toDay <= g.day,
+      onclick: () => { closeModal(); this.runTo(toDay); },
+    },
+      h('div', { style: { fontWeight: 700, fontSize: '13px' } }, label),
+      h('div.tiny.muted', note));
+
+    const endOfWeek = g.day + (7 - (g.day % 7) || 7);
+
+    modal({
+      title: 'Advance to',
+      size: 'narrow',
+      body: h('div',
+        h('p.tiny.dim', { style: { marginBottom: '12px', lineHeight: 1.6 } },
+          'Time runs forward as normal — it just stops on its own for a match, '
+          + 'an offer you have to answer, or the end of the season.'),
+        h('div', { style: { display: 'grid', gap: '6px' } },
+          choice('The next day', fmtDate(g.startYear, g.day + 1, 'day'), g.day + 1),
+          choice('End of the week', fmtDate(g.startYear, endOfWeek, 'day'), endOfWeek),
+          next
+            ? choice('The next match',
+                `${fmtDate(g.startYear, next.day, 'day')} — `
+                + `${g.data.clubById.get(next.home === g.save.manager.clubId
+                    ? next.away : next.home)?.name}`,
+                next.day)
+            : null,
+          win
+            ? choice('The window shutting',
+                `${fmtDate(g.startYear, win.to, 'day')} — last day of the `
+                + `${win.name.toLowerCase()} window`, win.to)
+            : choice('The window opening',
+                (() => {
+                  const nextWin = (g.calendar.transferWindows || [])
+                    .find((w) => w.from > g.day);
+                  return nextWin ? fmtDate(g.startYear, nextWin.from, 'day') : 'none left';
+                })(),
+                (g.calendar.transferWindows || []).find((w) => w.from > g.day)?.from),
+          choice('End of the season', fmtDate(g.startYear, g.calendar.seasonEnd, 'day'),
+            g.calendar.seasonEnd))),
+      actions: [h('button.btn', { onclick: () => closeModal() }, 'Cancel')],
+    });
+  }
+
+  /**
+   * Advance day by day until the target, stopping early for anything that needs
+   * an answer. Running the real tick rather than skipping it is what keeps a
+   * jump identical to pressing Advance that many times.
+   */
+  runTo(targetDay) {
+    const g = this.game;
+    let guard = 0;
+    let stopped = null;
+
+    while (g.day < targetDay && guard++ < 420) {
+      const out = g.advance();
+      if (out.seasonEnd) { this.showSeasonEnd(out.seasonEnd); return; }
+      if (out.match) { stopped = 'a match'; break; }
+      if (g.save.sacked) { this.render(); this.showSacked(); return; }
+      if (g.save.offersIn.length) { stopped = 'an offer for one of your players'; break; }
+      if ((g.save.loanOffersIn || []).length) { stopped = 'a loan enquiry'; break; }
+    }
+
+    if (g.save.pendingMatch) {
+      this.screen = 'prematch';
+      this.render();
+      this.autosave();
+      toast('Stopped — there is a match to play.');
+      return;
+    }
+    this.refresh();
+    this.autosave();
+    toast(stopped ? `Stopped on ${fmtDate(g.startYear, g.day, 'day')} — ${stopped}.`
+                  : `Now ${fmtDate(g.startYear, g.day, 'day')}.`);
   }
 
   /* FC's shape: one horizontal row of tabs under the club band, not a rail. */

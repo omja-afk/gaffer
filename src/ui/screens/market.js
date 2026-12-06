@@ -39,7 +39,7 @@ export function renderMarket(app) {
     // The numbers every transfer decision is made against, kept on screen rather
     // than a click away on another tab.
     statStrip(
-      ['Transfer budget', money(cs.budget), cs.budget <= 0 ? 'var(--red)' : 'var(--acc)'],
+      ['Transfer budget', money(cs.budget), cs.budget <= 0 ? 'var(--red)' : 'var(--good)'],
       ['Wage bill', wage(wageBill),
         wageBill > cs.wageBudget ? 'var(--red)' : null, `of ${wage(cs.wageBudget)}`],
       ['Squad', String(squad.length), squad.length < 18 ? 'var(--amber)' : null,
@@ -270,7 +270,7 @@ function offersTab(app) {
               crest(from, 22), h('span.num', from?.name))),
           h('div', h('div.tiny.muted.up', 'Their offer'),
             h('div.num', { style: { fontSize: '19px',
-                                    color: fair ? 'var(--acc)' : 'var(--amber)' } },
+                                    color: fair ? 'var(--good)' : 'var(--amber)' } },
               money(o.fee))),
           h('div', h('div.tiny.muted.up', 'We value him at'), h('div.num', money(o.ask))),
           h('div.grow', { style: { flex: 1 } })),
@@ -329,7 +329,7 @@ function loanOfferCard(app, o) {
           h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
             crest(from, 22), h('span.num', from?.name))),
         h('div', h('div.tiny.muted.up', 'They cover'),
-          h('div.num', { style: { fontSize: '19px', color: 'var(--acc)' } },
+          h('div.num', { style: { fontSize: '19px', color: 'var(--good)' } },
             `${Math.round(o.wageShare * 100)}%`)),
         h('div', h('div.tiny.muted.up', 'We keep paying'), h('div.num', wage(ours))),
         h('div.grow', { style: { flex: 1 } })),
@@ -465,7 +465,7 @@ function loansTab(app) {
       value: (p) => p.ovr, render: (p) => ovrPill(p.ovr) },
     { key: 'pot', label: 'POT', width: '48px', align: 'center',
       value: (p) => p.live?.pot ?? p.pot,
-      render: (p) => h('span.num', { style: { color: 'var(--acc)' } },
+      render: (p) => h('span.num', { style: { color: 'var(--good)' } },
         String(p.live?.pot ?? p.pot)) },
     { key: 'wage', label: 'Full wage', width: '92px', align: 'right',
       value: (p) => p.live?.contract?.wage ?? p.wage,
@@ -505,7 +505,7 @@ function loanDialog(app, p) {
       + `${wage(full)} a week.`;
     const v = g.loanVerdict(p.id, { wageShare: share, buyOption });
     verdictEl.textContent = v.message;
-    verdictEl.style.color = v.ok ? 'var(--acc)' : 'var(--amber)';
+    verdictEl.style.color = v.ok ? 'var(--good)' : 'var(--amber)';
   };
 
   const slider = h('input.input', {
@@ -684,10 +684,10 @@ function renewDialog(app, p) {
     if (!read) return;
     const pct = Math.round(read.probability * 100);
     chanceTxt.textContent = `${pct}%`;
-    chanceTxt.style.color = pct > 65 ? 'var(--acc)' : pct > 35 ? 'var(--amber)' : 'var(--red)';
+    chanceTxt.style.color = pct > 65 ? 'var(--good)' : pct > 35 ? 'var(--amber)' : 'var(--red)';
     const bar = chanceBar.querySelector('i');
     bar.style.width = `${pct}%`;
-    bar.style.background = pct > 65 ? 'var(--acc)' : pct > 35 ? 'var(--amber)' : 'var(--red)';
+    bar.style.background = pct > 65 ? 'var(--good)' : pct > 35 ? 'var(--amber)' : 'var(--red)';
     while (reasonsEl.firstChild) reasonsEl.removeChild(reasonsEl.firstChild);
     for (const r of (read.reasons || []).slice(0, 3)) {
       reasonsEl.appendChild(h('div.chip.warn',

@@ -134,7 +134,7 @@ function attributes(p, app) {
           meter(now, 99, 0.7, 0.5),
           moved
             ? h('i.attr-delta', {
-                style: { color: moved > 0 ? 'var(--acc)' : 'var(--red)' },
+                style: { color: moved > 0 ? 'var(--good)' : 'var(--red)' },
                 title: `Started at ${base[k]}`,
               }, `${moved > 0 ? '+' : ''}${moved}`)
             : h('i.attr-delta'),

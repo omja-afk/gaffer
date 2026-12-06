@@ -71,22 +71,24 @@ console.log('text is readable where it is used (WCAG AA small text = 4.5)');
 for (const ink of ['ink', 'ink-2', 'ink-3']) {
   want(`${ink} on its worst surface`, Math.min(...SURFACES.map((s) => ratio(V[ink], V[s]))), 4.5);
 }
-for (const c of ['acc', 'cyan', 'gold', 'red', 'amber']) {
+for (const c of ['acc', 'hi', 'good', 'cyan', 'gold', 'red', 'amber']) {
   want(`${c} on its worst text surface`,
     Math.min(...TEXT_SURFACES.map((s) => ratio(V[c], V[s]))), 4.5);
 }
 
 /* ---- depth: surfaces have to read as separate layers ---- */
 console.log('\nsurfaces read as distinct layers (1.05 is what "flat" looked like)');
-// bg and bg-2 are two tones of the same page, not a layering boundary, so the
-// bar there is only that they are told apart. What has to carry depth is a
-// panel lifting off the page, and each panel tier off the one below it.
-want('bg → bg-2 (two tones of the page)', ratio(V.bg, V['bg-2']), 1.10);
-want('a panel lifts off the page', ratio(V.bg, V.panel), 1.35);
+// Surfaces step gently here on purpose. The reference interface separates
+// things with borders and with one strongly contrasting accent rather than by
+// stacking ever-lighter greys, so the steps only have to be perceptible — and
+// the border has to do real work, which is why its bar is the higher one.
+want('bg → bg-2 (two tones of the page)', ratio(V.bg, V['bg-2']), 1.08);
+want('a panel lifts off the page', ratio(V.bg, V.panel), 1.22);
 for (let i = 1; i < SURFACES.length - 1; i++) {
-  want(`${SURFACES[i]} → ${SURFACES[i + 1]}`, ratio(V[SURFACES[i]], V[SURFACES[i + 1]]), 1.18);
+  want(`${SURFACES[i]} → ${SURFACES[i + 1]}`, ratio(V[SURFACES[i]], V[SURFACES[i + 1]]), 1.10);
 }
-want('a border is visible on a panel', ratio(V.line, V.panel), 1.5);
+want('a border carries the separation', ratio(V.line, V.panel), 1.60);
+want('a soft divider is still visible', ratio(V['line-soft'], V.panel), 1.08);
 
 /* ---- the rating ramp has to be a ladder ---- */
 console.log('\nthe rating ramp is a ladder you can read at a glance');
@@ -98,7 +100,13 @@ for (let i = 0; i < RAMP.length - 1; i++) {
 
 /* ---- no colour doing two jobs ---- */
 console.log('\nno colour is doing two jobs at once');
+// The accent points at things; --good says a value is good. One colour doing
+// both is why every highlight and every positive number used to look the same.
+want('brand teal is not the selection coral', deltaE(V.acc, V.hi), 40, ' ΔE');
+want('brand teal is not the positive mint', deltaE(V.acc, V.good), 25, ' ΔE');
+want('selection coral is not the positive mint', deltaE(V.hi, V.good), 40, ' ΔE');
 want('accent is not the elite rating colour', deltaE(V.acc, V['r-elite']), 22, ' ΔE');
+want('positive is not the elite rating colour', deltaE(V.good, V['r-elite']), 12, ' ΔE');
 want('accent is not the cyan secondary', deltaE(V.acc, V.cyan), 22, ' ΔE');
 want('warning and danger are distinguishable', deltaE(V.amber, V.red), 22, ' ΔE');
 want('accent works as a button background', ratio(V.acc, V['acc-ink']), 4.5);

@@ -19,7 +19,7 @@ export function renderTable(app) {
     if (i >= size - 3) return 'relegation';
     return '';
   };
-  const zoneColour = { champion: 'var(--gold)', continental: 'var(--acc)',
+  const zoneColour = { champion: 'var(--gold)', continental: 'var(--good)',
                        relegation: 'var(--red)', '': 'transparent' };
 
   const table = h('table.tbl',
@@ -70,7 +70,7 @@ export function renderTable(app) {
         ['Goals', `${mine?.gf ?? 0}:${mine?.ga ?? 0}`, null,
           `${(mine?.gf ?? 0) - (mine?.ga ?? 0) >= 0 ? '+' : ''}${(mine?.gf ?? 0) - (mine?.ga ?? 0)} difference`],
         ['Record', `${mine?.w ?? 0}-${mine?.d ?? 0}-${mine?.l ?? 0}`, null, 'won, drawn, lost'],
-        ['Objective', g.myClubState().objective?.text || '—', 'var(--acc)']);
+        ['Objective', g.myClubState().objective?.text || '—', 'var(--good)']);
     })(),
     h('div.grid.g-main',
       h('div.panel', table),
@@ -84,7 +84,7 @@ function legend() {
      h('span.tiny.dim', text));
   return panel('Key', h('div.panel-body',
     line('var(--gold)', 'Champions'),
-    line('var(--acc)', 'Continental qualification'),
+    line('var(--good)', 'Continental qualification'),
     line('var(--red)', 'Relegation')));
 }
 

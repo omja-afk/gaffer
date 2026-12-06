@@ -31,7 +31,7 @@ export function renderSquad(app) {
     statStrip(
       ['Squad', String(squad.length), squad.length < 18 ? 'var(--amber)' : null,
         `${available} available`],
-      ['Best XI', String(Math.round(avgOvr)), 'var(--acc)', 'average rating'],
+      ['Best XI', String(Math.round(avgOvr)), 'var(--good)', 'average rating'],
       ['Average age', avgAge.toFixed(1), null, 'across the squad'],
       ['Injured', String(injured), injured ? 'var(--red)' : null,
         injured ? 'out of contention' : 'nobody out'],
@@ -127,7 +127,7 @@ function trainingView(app, squad) {
       value: (p) => (p.live?.pot ?? p.pot) - p.ovr,
       render: (p) => {
         const gap = (p.live?.pot ?? p.pot) - p.ovr;
-        return h('span.num', { style: { color: gap > 4 ? 'var(--acc)' : 'var(--ink-3)' } },
+        return h('span.num', { style: { color: gap > 4 ? 'var(--good)' : 'var(--ink-3)' } },
           gap > 0 ? `+${gap}` : '—');
       } },
     { key: 'fit', label: 'Fitness', width: '82px',
@@ -236,7 +236,7 @@ function academyPanel(app, squad) {
           h('div', { style: { fontSize: '13px' } }, p.name),
           h('div.tiny.muted', `${p.live?.age ?? p.age} · ${p.pos}`)),
         ovrPill(p.ovr),
-        h('span.num', { style: { color: 'var(--acc)', width: '26px', textAlign: 'right' } },
+        h('span.num', { style: { color: 'var(--good)', width: '26px', textAlign: 'right' } },
           String(p.live?.pot ?? p.pot)))))
       : h('div.empty', 'No under-21s in the squad.'));
 }

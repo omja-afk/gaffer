@@ -213,7 +213,7 @@ function teamTalkPanel(app, ctx, given) {
                         position: 'relative', margin: '4px 0 3px' } },
       h('i', { style: { position: 'absolute', left: `${((v + 1) / 2) * 100}%`,
                         top: '-3px', width: '3px', height: '11px',
-                        background: 'var(--acc)', transform: 'translateX(-50%)' } })),
+                        background: 'var(--good)', transform: 'translateX(-50%)' } })),
     h('div.tiny.dim', { style: { textAlign: 'center' } }, label));
 
   return panel('Team talk',

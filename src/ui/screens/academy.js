@@ -32,7 +32,7 @@ export function renderAcademy(app) {
       ['Facilities', `${a.facility} of 5`, levelColour(a.facility), 'quality of the intake'],
       ['Youth coaching', `${a.coaching} of 5`, levelColour(a.coaching), 'how fast they grow'],
       ['Scouts out', `${a.scouts.length} of ${a.slots}`,
-        a.scouts.length ? 'var(--acc)' : 'var(--ink-3)',
+        a.scouts.length ? 'var(--good)' : 'var(--ink-3)',
         a.scouts.length ? 'searching' : 'idle'],
       ['Best prospect', bestRange
         ? (bestRange.known ? String(best.live.pot) : `${bestRange.low}–${bestRange.high}`)
@@ -48,7 +48,7 @@ export function renderAcademy(app) {
       : investment(app, a));
 }
 
-const levelColour = (n) => (n >= 4 ? 'var(--acc)' : n <= 1 ? 'var(--red)' : 'var(--amber)');
+const levelColour = (n) => (n >= 4 ? 'var(--good)' : n <= 1 ? 'var(--red)' : 'var(--amber)');
 
 /* ------------------------------------------------------------ prospects */
 
@@ -100,7 +100,7 @@ function prospectCard(app, p) {
           h('div', { style: { display: 'flex', justifyContent: 'space-between',
                               marginBottom: '4px' } },
             h('span.dim.tiny', 'Ceiling'),
-            h('span.num', { style: { color: 'var(--acc)' } },
+            h('span.num', { style: { color: 'var(--good)' } },
               range.known ? String(ps.pot) : `${range.low}–${range.high}`)),
           h('div', { style: { display: 'flex', justifyContent: 'space-between',
                               marginBottom: '3px' } },
@@ -223,7 +223,7 @@ function investment(app, a) {
         h('div.lvl-bar', Array.from({ length: 5 }, (_, i) =>
           h(`i${i < level ? '.on' : ''}`))),
         h('p.tiny.dim', { style: { lineHeight: 1.7, margin: '10px 0' } }, note),
-        h('p.tiny', { style: { color: 'var(--acc)', marginBottom: '12px' } }, effect(level)),
+        h('p.tiny', { style: { color: 'var(--good)', marginBottom: '12px' } }, effect(level)),
         maxed
           ? h('span.chip.good', 'Fully developed')
           : h('button.btn.pri', {

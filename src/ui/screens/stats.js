@@ -35,7 +35,7 @@ export function renderStats(app) {
 
     statStrip(
       ['Played', String(mine.length), null, 'all competitions'],
-      ['Scored', String(scored), 'var(--acc)',
+      ['Scored', String(scored), 'var(--good)',
         mine.length ? `${(scored / mine.length).toFixed(2)} a game` : null],
       ['Conceded', String(conceded), conceded > scored ? 'var(--red)' : null,
         mine.length ? `${(conceded / mine.length).toFixed(2)} a game` : null],
@@ -78,7 +78,7 @@ function squadStats(app, squad) {
     { key: 'goals', label: 'Goals', width: '58px', align: 'right',
       value: (p) => p.live?.season.goals ?? 0,
       render: (p) => h('span.num', { style: { color: (p.live?.season.goals ?? 0) > 0
-        ? 'var(--acc)' : 'var(--ink-3)' } }, String(p.live?.season.goals ?? 0)) },
+        ? 'var(--good)' : 'var(--ink-3)' } }, String(p.live?.season.goals ?? 0)) },
     { key: 'assists', label: 'Assists', width: '66px', align: 'right',
       value: (p) => p.live?.season.assists ?? 0,
       render: (p) => h('span.num', String(p.live?.season.assists ?? 0)) },
@@ -87,7 +87,7 @@ function squadStats(app, squad) {
       render: (p) => {
         const r = p.live?.season.apps ? avgRating(p.live.season) : 0;
         return h('span.num', {
-          style: { color: r >= 7.2 ? 'var(--acc)' : r >= 6.7 ? 'var(--r-good)'
+          style: { color: r >= 7.2 ? 'var(--good)' : r >= 6.7 ? 'var(--r-good)'
                    : r > 0 ? 'var(--ink-2)' : 'var(--ink-3)' },
         }, r ? r.toFixed(2) : '—');
       } },
@@ -218,7 +218,7 @@ function teamStats(app, mine, row) {
     h('div', { style: { display: 'flex', height: '8px', borderRadius: '2px',
                         overflow: 'hidden', background: 'var(--panel-3)' } },
       rec.p ? h('i', { style: { width: `${(rec.w / rec.p) * 100}%`,
-                                background: 'var(--acc)' } }) : null,
+                                background: 'var(--good)' } }) : null,
       rec.p ? h('i', { style: { width: `${(rec.d / rec.p) * 100}%`,
                                 background: 'var(--amber)' } }) : null,
       rec.p ? h('i', { style: { width: `${(rec.l / rec.p) * 100}%`,

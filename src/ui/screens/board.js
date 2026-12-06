@@ -29,12 +29,12 @@ export function renderBoard(app) {
         confColour(cs.boardConfidence), confWord(cs.boardConfidence)],
       ['Fan confidence', `${Math.round(cs.fanConfidence * 100)}%`,
         confColour(cs.fanConfidence), confWord(cs.fanConfidence)],
-      ['Objective', ordinal(target), onTrack ? 'var(--acc)' : 'var(--amber)',
+      ['Objective', ordinal(target), onTrack ? 'var(--good)' : 'var(--amber)',
         pos ? `currently ${ordinal(pos)}` : 'season not started'],
       ['Record', `${rec.w}-${rec.d}-${rec.l}`, null,
         rec.p ? `${Math.round(winPct * 100)}% won` : 'no games yet'],
       ['Transfer budget', money(cs.budget),
-        cs.budget <= 0 ? 'var(--red)' : 'var(--acc)',
+        cs.budget <= 0 ? 'var(--red)' : 'var(--good)',
         `${wage(cs.wageBudget)} wage room`]),
 
     subTabs(tab, (id) => { app.boardTab = id; app.refresh(); },
@@ -47,7 +47,7 @@ export function renderBoard(app) {
       : history(app));
 }
 
-const confColour = (v) => (v > 0.65 ? 'var(--acc)' : v > 0.4 ? 'var(--amber)' : 'var(--red)');
+const confColour = (v) => (v > 0.65 ? 'var(--good)' : v > 0.4 ? 'var(--amber)' : 'var(--red)');
 const confWord = (v) => (v > 0.75 ? 'delighted' : v > 0.55 ? 'content'
   : v > 0.4 ? 'watching' : v > 0.25 ? 'concerned' : 'close to acting');
 
@@ -245,7 +245,7 @@ function spending(app) {
     },
       h('span.tiny.muted', { style: { width: '54px' } }, fmtDate(g.startYear, x.day, 'short')),
       h('span', { style: { flex: 1, fontSize: '13px' } }, label),
-      h('span.num', { style: { color: x.out ? 'var(--red)' : 'var(--acc)' } },
+      h('span.num', { style: { color: x.out ? 'var(--red)' : 'var(--good)' } },
         (x.out ? '−' : '+') + money(x.amount)));
   }));
 }

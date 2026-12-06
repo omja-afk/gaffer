@@ -32,12 +32,14 @@ export function pitchView(app) {
   },
     h('div.grid', { style: { gap: '12px' } },
       pitch(app, slots, byId),
-      benchStrip(app, squad, byId)),
+      benchStrip(app, squad, byId),
+      // Reserves read below the side, the way the squad list in the games does,
+      // rather than squeezed into the instructions column beside it.
+      reservesPanel(app, squad, byId)),
     h('div.grid', { style: { gap: '12px' } },
       shapePanel(app, squad, strength, g.lineupIssues()),
       instructions(app),
-      setPieces(app, squad),
-      reservesPanel(app, squad, byId)));
+      setPieces(app, squad)));
 }
 
 /* ---------------------------------------------------------------- shape */
@@ -64,7 +66,7 @@ function shapePanel(app, squad, strength, issues) {
       ? h('div.lines3',
           h('div', h('label', 'Att'), h('b', { style: { color: 'var(--r-good)' } }, n(strength.att))),
           h('div', h('label', 'Mid'), h('b', { style: { color: 'var(--r-great)' } }, n(strength.mid))),
-          h('div', h('label', 'Def'), h('b', { style: { color: 'var(--acc)' } }, n(strength.def))))
+          h('div', h('label', 'Def'), h('b', { style: { color: 'var(--good)' } }, n(strength.def))))
       : null,
     h('div.panel-body',
       h('div.field', h('label', 'Formation'), formationSel),
@@ -76,7 +78,7 @@ function shapePanel(app, squad, strength, issues) {
         strength
           ? h('div', { style: { textAlign: 'right' } },
               h('div.tiny.muted.up', 'Overall'),
-              h('div.num', { style: { fontSize: '21px', color: 'var(--acc)',
+              h('div.num', { style: { fontSize: '21px', color: 'var(--good)',
                                       fontFamily: 'var(--fd)' } }, n(strength.overall)))
           : null),
       issues.length
@@ -189,8 +191,7 @@ function reservesPanel(app, squad, byId) {
   }
 
   return panel(h('span', 'Reserves ', h('span.muted.tiny', String(rest.length))),
-    h('div.panel-body', { style: { maxHeight: '340px', overflowY: 'auto' } },
-      rest.length ? grid : h('div.empty.tiny', 'Everyone is involved')));
+    h('div.panel-body', rest.length ? grid : h('div.empty.tiny', 'Everyone is involved')));
 }
 
 function wireDrag(app, node) {

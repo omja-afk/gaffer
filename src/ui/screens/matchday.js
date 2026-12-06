@@ -241,14 +241,17 @@ function footControls(app, m, ui, ctl) {
   const g = app.game;
   const finished = m.state.finished;
 
+  // The words the games use, rather than a generic media player's.
+  const SPEEDS = [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast'],
+                  ['instant', 'Sim to End']];
   const speed = h('div.speedsel',
-    ...['slow', 'normal', 'fast', 'instant'].map((s) =>
-      h(`button${ui.speed === s ? '.on' : ''}`, {
+    ...SPEEDS.map(([id, label]) =>
+      h(`button${ui.speed === id ? '.on' : ''}`, {
         onclick: () => {
-          ui.speed = s;
+          ui.speed = id;
           if (ui.playing) { ui.stop(); ui.play(); } else ctl.drawAll();
         },
-      }, s === 'instant' ? 'Skip' : s)));
+      }, label)));
 
   if (finished) {
     return [
@@ -257,7 +260,8 @@ function footControls(app, m, ui, ctl) {
         h('span.muted.tiny', { style: { marginLeft: '10px' } },
           `${m.state.home.club.name} ${m.state.home.goals}–`
           + `${m.state.away.goals} ${m.state.away.club.name}`)),
-      h('button.btn', { onclick: () => showFullTime(app, m.result(), m) }, 'Match report'),
+      h('button.btn', { onclick: () => showFullTime(app, m.result(), m) },
+        icon('chart'), 'Player Performance'),
       h('button.btn.pri', {
         onclick: () => {
           app.liveMatch = null; app.matchCommitted = false;
@@ -267,22 +271,34 @@ function footControls(app, m, ui, ctl) {
     ];
   }
 
+  const mine = m.state.home.club.id === g.save.manager.clubId ? m.state.home : m.state.away;
+
   return [
     ui.playing
       ? h('button.btn', { onclick: () => ui.stop() }, 'Pause')
-      : h('button.btn.pri', { onclick: () => ui.play() }, icon('play'), 'Play'),
-    h('button.btn', { onclick: () => ctl.tick(), disabled: ui.playing }, 'Next minute'),
+      : h('button.btn.pri', { onclick: () => ui.play() }, icon('play'), 'Resume'),
+    h('button.btn', { onclick: () => ctl.tick(), disabled: ui.playing }, 'Advance a Minute'),
     speed,
     h('div', { style: { flex: 1 } }),
-    h('button.btn', { onclick: () => openTouchline(app, m) }, icon('tactics'), 'Touchline'),
-    h('button.btn', { onclick: () => openSubs(app, m) }, icon('swap'),
-      `Subs (${m.state.home.club.id === g.save.manager.clubId
-        ? m.state.home.subsLeft : m.state.away.subsLeft})`),
+    h('button.btn', { onclick: () => openTouchline(app, m) }, icon('tactics'), 'Tactical View'),
+    h(`button.btn${mine.subsLeft > 0 ? '.pri' : ''}`, {
+      onclick: () => openSubs(app, m), disabled: mine.subsLeft <= 0,
+    }, icon('swap'), `Substitutions · ${mine.subsLeft}`),
   ];
 }
 
 /* ----------------------------------------------------------------- subs */
 
+/**
+ * Substitutions.
+ *
+ * The old version was two lists of thin rows and a Cancel/Confirm pair, which
+ * made the one thing you are actually weighing — is this man tired enough to
+ * come off, and is that man any good in his position — the hardest thing to
+ * see. This shows condition and the replacement's rating *in the slot he would
+ * fill*, states the change in a sentence before you commit to it, and stays
+ * open so a double change is one visit rather than two.
+ */
 function openSubs(app, m) {
   const g = app.game;
   const mine = m.state.home.club.id === g.save.manager.clubId ? m.state.home : m.state.away;
@@ -292,57 +308,107 @@ function openSubs(app, m) {
   const wasPlaying = app.matchUI.playing;
   app.matchUI.stop();
 
-  const onPitch = mine.onPitch.filter((p) => !p.off);
-  const bench = mine.bench.filter((b) => !b.used);
+  const offList = h('div.sub-col');
+  const onList = h('div.sub-col');
+  const preview = h('div.sub-preview');
+  const confirm = h('button.btn.pri', { disabled: true }, 'Make the change');
+  const title = h('span');
 
-  const offList = h('div.subs');
-  const onList = h('div.subs');
+  const slotOf = (id) => mine.onPitch.find((p) => p.player.id === id)?.slot;
 
   const redraw = () => {
+    const onPitch = mine.onPitch.filter((p) => !p.off);
+    const bench = mine.bench.filter((b) => !b.used);
+    title.textContent = `Substitutions — ${mine.subsLeft} remaining`;
+
     clear(offList);
     for (const p of onPitch) {
-      offList.appendChild(h(`div.subrow${offId === p.player.id ? '.over' : ''}`, {
+      const spent = p.stamina < 0.62;
+      offList.appendChild(h(`div.sub-row${offId === p.player.id ? '.on' : ''}`, {
         onclick: () => { offId = p.player.id; redraw(); },
       },
-        h('span.tiny.muted', { style: { width: '32px' } }, p.slot),
-        h('span', { style: { flex: 1, fontSize: '12.5px' } }, p.player.name),
-        h('div', { style: { width: '40px' } }, meter(p.stamina)),
-        h('span.num.tiny', p.rating.toFixed(1))));
+        h('span.sub-slot', p.slot),
+        h('div', { style: { flex: 1, minWidth: 0 } },
+          h('div.sub-name', p.player.name),
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px',
+                              marginTop: '3px' } },
+            h('div', { style: { width: '54px' } }, meter(p.stamina, 1, 0.6, 0.4)),
+            h('span.tiny', { style: { color: spent ? 'var(--r-poor)' : 'var(--ink-3)' } },
+              spent ? 'Running on empty' : `${Math.round(p.stamina * 100)}%`))),
+        h('span.sub-rate', { style: { color: ratingColour(p.rating) } },
+          p.rating.toFixed(1))));
     }
+    if (!onPitch.length) offList.appendChild(h('div.empty.tiny', 'Nobody to bring off.'));
+
     clear(onList);
+    const slot = offId ? slotOf(offId) : null;
     for (const b of bench) {
-      const slot = offId ? onPitch.find((p) => p.player.id === offId)?.slot : b.player.pos;
-      onList.appendChild(h(`div.subrow${onId === b.player.id ? '.over' : ''}`, {
+      const fit = slot ? Math.round(fitRating(b.player, slot)) : null;
+      const drop = fit != null ? fit - b.player.ovr : 0;
+      onList.appendChild(h(`div.sub-row${onId === b.player.id ? '.on' : ''}`, {
         onclick: () => { onId = b.player.id; redraw(); },
       },
         posPill(b.player.pos),
-        h('span', { style: { flex: 1, fontSize: '12.5px' } }, b.player.name),
-        offId ? h('span.num.tiny', { title: `Rating at ${slot}` },
-          String(Math.round(fitRating(b.player, slot)))) : null,
+        h('div', { style: { flex: 1, minWidth: 0 } },
+          h('div.sub-name', b.player.name),
+          h('div.tiny', { style: { marginTop: '3px', color: 'var(--ink-3)' } },
+            slot
+              ? (drop <= -4 ? `Out of position at ${slot}` : `Comfortable at ${slot}`)
+              : 'Pick who comes off first')),
+        fit != null
+          ? h('span.sub-rate', { style: { color: drop <= -4 ? 'var(--amber)' : 'var(--ink)' } },
+              String(fit))
+          : null,
         ovrPill(b.player.ovr)));
     }
-  };
-  redraw();
+    if (!bench.length) onList.appendChild(h('div.empty.tiny', 'The bench is empty.'));
 
+    clear(preview);
+    if (offId && onId) {
+      const off = onPitch.find((p) => p.player.id === offId);
+      const on = bench.find((b) => b.player.id === onId);
+      preview.append(
+        h('span.sub-off', `${off.player.name} off`),
+        h('span.sub-arrow', '→'),
+        h('span.sub-on', `${on.player.name} on at ${off.slot}`));
+      confirm.disabled = false;
+    } else {
+      preview.append(h('span.tiny.muted',
+        offId ? 'Now choose who comes on.' : 'Choose who comes off.'));
+      confirm.disabled = true;
+    }
+  };
+
+  confirm.addEventListener('click', () => {
+    if (!offId || !onId) return;
+    const slot = slotOf(offId);
+    const name = mine.bench.find((b) => b.player.id === onId)?.player.name;
+    const ok = m.substitute(mine, offId, onId, slot);
+    if (!ok) { toast('That change could not be made.', 'bad'); return; }
+    toast(`${name} is on.`);
+    offId = onId = null;
+    if (mine.subsLeft <= 0) {
+      closeModal();
+      app.matchUI.play();
+      return;
+    }
+    redraw();   // stay open: a double change should not mean two visits
+  });
+
+  redraw();
   modal({
-    title: `Substitution — ${mine.subsLeft} left`,
-    body: h('div.grid.g2',
-      h('div', h('div.tiny.muted.up', { style: { marginBottom: '6px' } }, 'Coming off'), offList),
-      h('div', h('div.tiny.muted.up', { style: { marginBottom: '6px' } }, 'Going on'), onList)),
+    title,
+    body: h('div',
+      h('div.grid.g2', { style: { gap: '14px' } },
+        h('div', h('div.tiny.muted.up', { style: { marginBottom: '6px' } }, 'Coming off'),
+          offList),
+        h('div', h('div.tiny.muted.up', { style: { marginBottom: '6px' } }, 'Going on'),
+          onList)),
+      preview),
     actions: [
       h('button.btn', { onclick: () => { closeModal(); if (wasPlaying) app.matchUI.play(); } },
-        'Cancel'),
-      h('button.btn.pri', {
-        onclick: () => {
-          if (!offId || !onId) { toast('Pick a player off and a player on.', 'warn'); return; }
-          const slot = onPitch.find((p) => p.player.id === offId)?.slot;
-          const ok = m.substitute(mine, offId, onId, slot);
-          closeModal();
-          toast(ok ? 'Substitution made' : 'That change could not be made',
-                ok ? '' : 'bad');
-          app.matchUI.play();
-        },
-      }, 'Make the change'),
+        'Back to Match'),
+      confirm,
     ],
     onClose: () => { if (wasPlaying && !app.matchUI.playing) app.matchUI.play(); },
   });
@@ -373,7 +439,7 @@ function openTouchline(app, m) {
       h('p.tiny.dim', 'Changes take effect from the next minute.'),
       group('Mentality', MENTALITIES, 'mentality'),
       group('Defensive line', PRESSING, 'pressing')),
-    actions: [h('button.btn.pri', { onclick: () => closeModal() }, 'Done')],
+    actions: [h('button.btn.pri', { onclick: () => closeModal() }, 'Back to Match')],
     onClose: () => { if (wasPlaying) app.matchUI.play(); },
   });
 }
@@ -434,5 +500,9 @@ function showFullTime(app, res, m) {
   });
 }
 
-const ratingColour = (r) => r >= 8 ? 'var(--acc)' : r >= 7 ? 'var(--r-great)'
-  : r >= 6.3 ? 'var(--ink)' : 'var(--red)';
+/* Match ratings read the way the reference does: mint for a good one, peach for
+   an ordinary one, magenta for a poor one. The top band used to be --acc, which
+   is now the interface accent — a 9.0 would have been the same colour as the
+   Resume button. */
+const ratingColour = (r) => (r >= 8 ? 'var(--r-elite)' : r >= 7 ? 'var(--r-great)'
+  : r >= 6.2 ? 'var(--r-good)' : 'var(--r-poor)');

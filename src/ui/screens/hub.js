@@ -40,14 +40,14 @@ export function renderHub(app) {
   return h('div',
     hero,
     statStrip(
-      ['Transfer budget', money(cs.budget), cs.budget <= 0 ? 'var(--red)' : 'var(--acc)'],
+      ['Transfer budget', money(cs.budget), cs.budget <= 0 ? 'var(--red)' : 'var(--good)'],
       ['Wage bill', wage(wageBill), wageBill > cs.wageBudget ? 'var(--red)' : null,
         `of ${wage(cs.wageBudget)}`],
       ['Squad', String(squad.length), null,
         injured ? `${injured} injured` : 'all fit'],
       ['Board confidence', `${Math.round((cs.boardConfidence ?? 0.6) * 100)}%`,
         (cs.boardConfidence ?? 0.6) < 0.4 ? 'var(--red)'
-          : (cs.boardConfidence ?? 0.6) < 0.6 ? 'var(--amber)' : 'var(--acc)'],
+          : (cs.boardConfidence ?? 0.6) < 0.6 ? 'var(--amber)' : 'var(--good)'],
       ['Next match', daysToMatch == null ? '—'
         : daysToMatch === 0 ? 'Today' : `${daysToMatch}d`, null,
         next ? fmtDate(g.startYear, next.day, 'short') : 'season over']),
@@ -199,9 +199,9 @@ function objectiveCard(app) {
                 onTrack ? 'On track' : 'Behind target')
             : h('span.chip', 'Season not started'))),
       bar('Board confidence', cs.boardConfidence,
-          cs.boardConfidence > 0.5 ? 'var(--acc)' : cs.boardConfidence > 0.25 ? 'var(--amber)' : 'var(--red)'),
+          cs.boardConfidence > 0.5 ? 'var(--good)' : cs.boardConfidence > 0.25 ? 'var(--amber)' : 'var(--red)'),
       bar('Fan confidence', cs.fanConfidence,
-          cs.fanConfidence > 0.5 ? 'var(--acc)' : 'var(--amber)'),
+          cs.fanConfidence > 0.5 ? 'var(--good)' : 'var(--amber)'),
       h('div', { style: { display: 'flex', gap: '18px', marginTop: '14px' } },
         h('div', h('div.tiny.muted.up', 'Transfer budget'), h('div.num', money(cs.budget))),
         h('div', h('div.tiny.muted.up', 'Balance'), h('div.num', money(cs.balance))))));

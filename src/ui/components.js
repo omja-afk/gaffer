@@ -121,7 +121,7 @@ export const posPill = (pos) => h(`div.poschip.${posGroup(pos)}`, pos);
 export function potPill(ovr, pot) {
   const gap = pot - ovr;
   if (gap <= 0) return h('span.muted.tiny', '—');
-  return h('span.tiny', { style: { color: gap >= 8 ? 'var(--acc)' : 'var(--ink-2)' } },
+  return h('span.tiny', { style: { color: gap >= 8 ? 'var(--good)' : 'var(--ink-2)' } },
     `+${gap}`);
 }
 
