@@ -29,6 +29,9 @@ rail on the left.
   sit behind it. Warns you about an illegal or daft XI.
 - **Matchday build-up** — opposition report, your side, and a team talk whose tone
   shifts the squad's morale, which the engine reads directly.
+- **Stats** — your squad's season, the division's leaderboards (scorers, assists,
+  ratings, man of the match, clean sheets, bookings), and how the team plays home
+  against away.
 - **Calendar** — the season as a month grid, with the transfer window tinted across
   the block and results coloured in. The flat fixture list is a tab on it.
 - **Table** — the division, the cup bracket, results.
@@ -125,7 +128,7 @@ npm run check:all                        # all of the below
 npm run check:syntax                     # every module parses
 node tools/cloud_check.mjs               # cloud saves against a stand-in Supabase
 node tools/fixture_check.mjs             # the calendar is balanced and alternates
-node tools/deals_check.mjs               # loans, renewals and counter-offers
+node tools/deals_check.mjs               # loans in and out, renewals, counter-offers
 node tools/sim_check.mjs fc27 2000       # match engine against football's real rates
 node tools/season_check.mjs fc27 liverpool 2
 ```
@@ -158,8 +161,13 @@ data/                      generated — the two editions
 Design notes worth knowing before changing things:
 
 - **The division you manage is simulated player by player; the rest of the world is
-  a transfer market.** That is what keeps a save around half a megabyte and a season
-  quick to play through.
+  a transfer market.** That is what keeps a save under a megabyte and a season quick
+  to play through. It is also why the statistics leaderboards cover your division
+  only — there are no per-player numbers to rank outside it.
+- **Development happens attribute by attribute, and the rating is derived from it.**
+  Growth is spent where a player's position is rated and where there is headroom;
+  age takes it off the legs first and gives it back to what he has learned. See
+  `src/game/development.js`.
 - **Static data never changes during a save.** Everything mutable lives in the save
   and refers back by id.
 - **Every roll goes through a seeded RNG.** A save stores its seed and draw counter,

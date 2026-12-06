@@ -2,6 +2,7 @@
  * fitness, sharpness, form, morale, injuries, development and contracts. */
 
 import { clamp, stableUnit, randInt } from '../core/rng.js';
+import { realiseChange, ageDrift, ratingDelta, compactAttrs } from './development.js';
 
 export const TRAINING = [
   { id: 'balanced',  name: 'Balanced',               growth: 1.00, fatigue: 1.00, injury: 1.00,
@@ -212,13 +213,43 @@ export function weeklyDevelopment(ps, rng, ctx = {}) {
              * (0.75 + (1 - minutesShare) * 0.45);
   }
 
-  ps.xp += delta + (rng() - 0.5) * 0.02;
+  // Match performances bank into ps.xp as they happen; spend that here so a
+  // player who keeps playing well develops faster than one who only trains well.
+  // Moving development onto attributes orphaned this counter until it was spent
+  // somewhere, and good form briefly stopped counting for anything.
+  delta += ps.xp || 0;
+  ps.xp = 0;
 
+  const moved = delta + (rng() - 0.5) * 0.02;
+
+  // Spend it on actual attributes rather than on the headline number. The
+  // weighted movement of what his position is rated on comes to `moved`, so the
+  // calibrated curve above still decides how fast he develops — it just decides
+  // it through his legs, his touch and his reading of the game.
+  const base = ctx.base;
+  if (base) {
+    const headroom = ps.ovr < ps.pot || moved < 0;
+    if (headroom) realiseChange(ps, base, moved, rng, ctx.pos || base.pos);
+    ageDrift(ps, base, rng, ctx.pos || base.pos);
+    compactAttrs(ps);
+
+    const before = ps.ovr;
+    ps.ovr = clamp(Math.round(base.ovr + ratingDelta(ps, base, ctx.pos || base.pos)), 40, 99);
+    if (ps.ovr > ps.pot) ps.ovr = ps.pot;
+    const change = ps.ovr - before;
+
+    if (change > 0 && age <= 21 && ps.ovr >= ps.pot - 1 && rng() < 0.16) {
+      ps.pot = Math.min(96, ps.pot + 1 + (rng() < 0.3 ? 1 : 0));
+    }
+    return change;
+  }
+
+  // No attribute data to hand (an invented youngster, say) — move the rating
+  // directly, which is what the old model did for everyone.
+  ps.xp = moved;
   let change = 0;
   while (ps.xp >= 1 && ps.ovr < ps.pot) { ps.ovr++; ps.xp -= 1; change++; }
   while (ps.xp <= -1 && ps.ovr > 40) { ps.ovr--; ps.xp += 1; change--; }
-
-  // A young player who keeps outperforming can lift his own ceiling.
   if (change > 0 && age <= 21 && ps.ovr >= ps.pot - 1 && rng() < 0.16) {
     ps.pot = Math.min(96, ps.pot + 1 + (rng() < 0.3 ? 1 : 0));
   }

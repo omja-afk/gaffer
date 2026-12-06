@@ -498,6 +498,12 @@ table.tbl tbody tr.me:hover { background: rgba(0,240,160,.12); }
 .attrrow { display: flex; align-items: center; gap: 9px; padding: 4px 0; border-bottom: 1px solid var(--line-soft); }
 .attrrow span { flex: 1; font-size: 12px; color: var(--ink-2); }
 .attrrow b { font-family: var(--fd); font-size: 14px; width: 24px; text-align: right; }
+/* Fixed width even when empty, so the attribute columns stay aligned whether or
+   not a given attribute has moved. */
+.attrrow .attr-delta {
+  font-style: normal; font-family: var(--fd); font-size: 10.5px;
+  width: 22px; text-align: right; flex: none;
+}
 .attrrow .meter { width: 46px; min-width: 46px; }
 
 /* --------------------------------------------------------------- matchday */
@@ -940,3 +946,11 @@ table.tbl tbody tr.me:hover { background: rgba(0,240,160,.12); }
   font: 700 10px/17px var(--fb); text-align: center;
 }
 .subtab.on .subtab-n { background: var(--acc); color: var(--acc-ink); }
+
+/* card pips in the stats tables ----------------------------------------- */
+.card-pip {
+  display: inline-grid; place-items: center; width: 15px; height: 19px;
+  border-radius: 2px; font: 700 10px/1 var(--fb); color: #10131a;
+}
+.card-pip.y { background: var(--amber); }
+.card-pip.r { background: var(--red); color: #fff; }

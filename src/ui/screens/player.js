@@ -4,6 +4,7 @@
 import { h, icon } from '../../core/dom.js';
 import { money, wage, ovrClass, pct } from '../../core/fmt.js';
 import { ATTR_GROUPS, ATTR_LABELS } from '../../core/data.js';
+import { attrValue } from '../../game/development.js';
 import { portrait, flag, crest, ovrPill, posPill, meter, modal, closeModal, toast }
   from '../components.js';
 import { avgRating, happiness, renewalDemand, TRAINING, contractExpiring }
@@ -23,7 +24,7 @@ export function openPlayer(app, playerId) {
     sixStats(p),
     h('div.grid.g2',
       h('div.panel', h('h3', 'Attributes'),
-        h('div.panel-body', attributes(p))),
+        h('div.panel-body', attributes(p, app))),
       h('div.grid',
         seasonPanel(app, p),
         contractPanel(app, p, isMine),
@@ -110,15 +111,35 @@ function sixStats(p) {
     h('b', { style: { color: `var(--r-${ratingWord(v)})` } }, String(v)))));
 }
 
-function attributes(p) {
+/**
+ * Every attribute at its current value, with how far it has moved since the save
+ * began. The movement is the point: development happens attribute by attribute,
+ * so a player who has lost a yard of pace and gained a season's composure should
+ * read that way on his own profile rather than as one number going down.
+ */
+function attributes(p, app) {
+  const ps = p.live;
+  const base = app?.game?.base?.(p.id) || p;
+
   return h('div.attrgrid', ATTR_GROUPS
     .filter(([name]) => name !== 'Goalkeeping' || p.pos === 'GK')
     .map(([name, keys]) => h('div',
       h('div.tiny.muted.up', { style: { margin: '8px 0 4px' } }, name),
-      keys.map((k) => h('div.attrrow',
-        h('span', ATTR_LABELS[k]),
-        meter(p[k], 99, 0.7, 0.5),
-        h('b', { style: { color: `var(--r-${ratingWord(p[k])})` } }, String(p[k])))))));
+      keys.map((k) => {
+        if (base[k] == null) return null;
+        const now = ps ? attrValue(ps, base, k) : base[k];
+        const moved = now - base[k];
+        return h('div.attrrow',
+          h('span', ATTR_LABELS[k]),
+          meter(now, 99, 0.7, 0.5),
+          moved
+            ? h('i.attr-delta', {
+                style: { color: moved > 0 ? 'var(--acc)' : 'var(--red)' },
+                title: `Started at ${base[k]}`,
+              }, `${moved > 0 ? '+' : ''}${moved}`)
+            : h('i.attr-delta'),
+          h('b', { style: { color: `var(--r-${ratingWord(now)})` } }, String(now)));
+      }).filter(Boolean))));
 }
 
 /* ---------------------------------------------------------------- panels */

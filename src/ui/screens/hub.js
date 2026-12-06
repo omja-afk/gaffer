@@ -33,7 +33,7 @@ export function renderHub(app) {
         h('div.hero-stat', h('label', 'Form'), formRun(row?.form || [])))));
 
   const squad = g.mySquad();
-  const wageBill = squad.reduce((a, p) => a + g.weeklyWage(p.id), 0);
+  const wageBill = g.wageBill();
   const injured = squad.filter((p) => p.live?.injury).length;
   const daysToMatch = next ? Math.max(0, next.day - g.day) : null;
 

@@ -18,7 +18,7 @@ export function renderSquad(app) {
 
   const available = squad.filter((p) => p.available !== false).length;
   const injured = squad.filter((p) => p.live?.injury).length;
-  const wageBill = squad.reduce((a, p) => a + g.weeklyWage(p.id), 0);
+  const wageBill = g.wageBill();
   const avgAge = squad.length
     ? squad.reduce((a, p) => a + (p.live?.age ?? p.age), 0) / squad.length : 0;
   const avgOvr = squad.length
@@ -65,7 +65,7 @@ function listView(app, squad, view) {
   const filterBtn = (id, label) => h(`button.btn.sm${view.filter === id ? '.on' : ''}`,
     { onclick: () => { view.filter = id; app.refresh(); } }, `${label} ${counts[id]}`);
 
-  const wageBill = squad.reduce((a, p) => a + (p.live?.contract.wage || 0), 0);
+  const wageBill = g.wageBill();
   const squadValue = squad.reduce((a, p) => a + (p.live?.value || 0), 0);
   const avgAge = squad.length
     ? squad.reduce((a, p) => a + (p.live?.age ?? p.age), 0) / squad.length : 0;

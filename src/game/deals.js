@@ -151,28 +151,184 @@ export function buyLoanee(game, playerId) {
   return { ok: true, message: `${base.name} is ours permanently.` };
 }
 
-/** Send loaned players back to their parent clubs at the end of a season. */
+/**
+ * Send every loan home at the end of a season, in both directions: players who
+ * were here go back, and players of ours who were away come back to us.
+ *
+ * The parent club is the one record that matters, so this moves everybody to
+ * `loan.parentClubId` and only varies the wording by which side we were on.
+ */
 export function returnLoans(game) {
   const s = game.save;
-  const returned = [];
+  const me = s.manager.clubId;
+  const cameBack = [];
+  const wentHome = [];
+
   for (const id in s.states) {
     const ps = s.states[id];
     if (!ps.loan) continue;
-    const base = game.base(+id);
     const parent = ps.loan.parentClubId;
+    const wasOurs = parent === me;
+    const name = game.base(+id)?.name;
+
     ps.loan = null;
     ps.loanWage = null;
-    if (ps.clubId === s.manager.clubId) {
-      game.movePlayer(+id, parent);
-      returned.push(base?.name);
-    }
+    ps.loanListed = false;
+
+    if (ps.clubId === parent) continue;          // already where he belongs
+    game.movePlayer(+id, parent);
+    if (wasOurs) cameBack.push(name);
+    else if (ps.clubId === parent) wentHome.push(name);
+    else wentHome.push(name);
   }
-  if (returned.length) {
+
+  if (wentHome.length) {
     game.post('transfer', 'Loans expire',
-      `${returned.join(', ')} ${returned.length === 1 ? 'returns' : 'return'} to `
+      `${wentHome.join(', ')} ${wentHome.length === 1 ? 'returns' : 'return'} to `
       + 'their parent club now the season is over.');
   }
-  return returned;
+  if (cameBack.length) {
+    game.post('transfer', 'Loanees return',
+      `${cameBack.join(', ')} ${cameBack.length === 1 ? 'is' : 'are'} back from loan `
+      + 'and available again.');
+  }
+  return { cameBack, wentHome };
+}
+
+/* ------------------------------------------------------- loaning out */
+
+/**
+ * Clubs coming in for players of yours who are not getting a game.
+ *
+ * Interest is driven by what a loan is actually for: a young player with a
+ * ceiling well above his current rating, or anyone you have made available. A
+ * settled first-teamer attracts nothing, because no club wants a season-long
+ * loan of somebody who will be recalled the moment he plays well.
+ */
+export function generateLoanOffers(game, rng) {
+  const s = game.save;
+  const me = s.manager.clubId;
+  const out = [];
+
+  const rivals = game.data.clubs.filter((c) => c.id !== me);
+  if (!rivals.length) return out;
+
+  for (const p of game.mySquad()) {
+    const ps = s.states[p.id];
+    if (!ps || ps.loan || ps.injury) continue;
+    if (s.loanOffersIn.some((o) => o.playerId === p.id)) continue;
+
+    const gap = (ps.pot ?? ps.ovr) - ps.ovr;
+    const young = ps.age <= 22;
+    const minutes = ps.season?.minutes ?? 0;
+    const benched = minutes < (s.table[me]?.p ?? 0) * 25;
+
+    let heat = 0;
+    if (ps.loanListed) heat += 0.5;
+    if (young && gap >= 4) heat += 0.3;
+    if (benched) heat += 0.18;
+    if (!young && !ps.loanListed) heat -= 0.3;
+    if (heat <= 0) continue;
+
+    if (rng() > clamp(heat * 0.09, 0, 0.14)) continue;
+
+    // Somebody at a level where he would actually play.
+    const suitors = rivals.filter((c) => (c.rep ?? 50) >= ps.ovr - 16
+                                      && (c.rep ?? 50) <= ps.ovr + 8);
+    if (!suitors.length) continue;
+    const club = suitors[Math.floor(rng() * suitors.length)];
+
+    // What they will cover. A club keener on him pays more of the wage.
+    const share = clamp(0.35 + (ps.ovr - 62) / 70 + rng() * 0.2, 0.25, 1);
+
+    out.push({
+      id: `loan-${p.id}-${s.day}`,
+      playerId: p.id,
+      fromClubId: club.id,
+      wageShare: Math.round(share * 20) / 20,
+      day: s.day,
+      expiresDay: s.day + 5 + Math.floor(rng() * 5),
+    });
+  }
+  return out;
+}
+
+/** Send one of your players out on loan for the rest of the season. */
+export function acceptLoanOut(game, offerId) {
+  const s = game.save;
+  const off = s.loanOffersIn.find((o) => o.id === offerId);
+  if (!off) return { ok: false, message: 'That enquiry has lapsed.' };
+
+  const ps = s.states[off.playerId];
+  const base = game.base(off.playerId);
+  if (!ps) return { ok: false, message: 'He is no longer here.' };
+  if (game.mySquad().length <= 18) {
+    return { ok: false,
+      message: 'The squad is too thin to let anybody go — you would drop below 18.' };
+  }
+
+  const to = game.data.clubById.get(off.fromClubId);
+  game.movePlayer(off.playerId, off.fromClubId);
+  ps.loan = {
+    parentClubId: s.manager.clubId,
+    wageShare: off.wageShare,
+    untilSeason: s.seasonNo,
+    buyOption: 0,
+  };
+  // What THEY pay. Our retained share is the rest, and still on our wage bill.
+  ps.loanWage = Math.round(ps.contract.wage * off.wageShare);
+  ps.loanListed = false;
+  s.loanOffersIn = s.loanOffersIn.filter((o) => o.id !== offerId);
+
+  game.post('transfer', `${base?.name} joins ${to?.name} on loan`,
+    `${base?.name} leaves on loan for the rest of the season. `
+    + `${to?.name} cover ${Math.round(off.wageShare * 100)}% of his wages; we keep `
+    + `the remaining ${Math.round((1 - off.wageShare) * 100)}%. He comes back in the summer.`);
+  return { ok: true, message: `${base?.name} joins ${to?.name} on loan.` };
+}
+
+export function rejectLoanOut(game, offerId) {
+  game.save.loanOffersIn = game.save.loanOffersIn.filter((o) => o.id !== offerId);
+}
+
+/** Players of ours currently out on loan elsewhere. */
+export function loanedOut(game) {
+  const s = game.save;
+  const me = s.manager.clubId;
+  const out = [];
+  for (const id in s.states) {
+    const ps = s.states[id];
+    if (ps.loan?.parentClubId === me && ps.clubId !== me) {
+      out.push({
+        id: +id,
+        base: game.base(+id),
+        state: ps,
+        club: game.data.clubById.get(ps.clubId),
+        retained: Math.max(0, ps.contract.wage - (ps.loanWage ?? 0)),
+      });
+    }
+  }
+  return out.sort((a, b) => b.state.ovr - a.state.ovr);
+}
+
+/** Cut a loan short and bring him back now. */
+export function recallLoan(game, playerId) {
+  const s = game.save;
+  const ps = s.states[playerId];
+  if (!ps?.loan || ps.loan.parentClubId !== s.manager.clubId) {
+    return { ok: false, message: 'He is not out on loan from here.' };
+  }
+  const base = game.base(playerId);
+  const from = game.data.clubById.get(ps.clubId);
+  game.movePlayer(playerId, s.manager.clubId);
+  ps.loan = null;
+  ps.loanWage = null;
+  // Being pulled back mid-season is not popular.
+  ps.morale = clamp(ps.morale - 0.1, 0, 1);
+  game.post('transfer', `${base?.name} recalled`,
+    `${base?.name} has been recalled from his loan at ${from?.name}. `
+    + 'He is available again, and not especially pleased about it.');
+  return { ok: true, message: `${base?.name} is back.` };
 }
 
 /* ---------------------------------------------------------- renewals */

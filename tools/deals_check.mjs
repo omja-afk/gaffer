@@ -111,6 +111,65 @@ if (loanee) {
   ok('and is on one roster still', rosterCount(loanee.id) <= 1);
 }
 
+/* --------------------------------------------------------- loaning out */
+console.log('\nloaning out');
+{
+  const squad = game.mySquad().filter((p) => !p.live.loan);
+  // Somebody surplus: a young reserve rather than a starter.
+  const spare = squad.slice().sort((a, b) => a.ovr - b.ovr)
+    .find((p) => (p.live.age ?? 99) <= 23) || squad[squad.length - 1];
+  const fullWage = spare.live.contract.wage;
+  const squadBefore = game.mySquad().length;
+  const billBefore = game.wageBill();
+
+  const suitor = data.clubs.find((c) => c.id !== me && (c.rep ?? 0) > 60);
+  game.save.loanOffersIn.push({
+    id: 'loan-out-test', playerId: spare.id, fromClubId: suitor.id,
+    wageShare: 0.6, day: game.save.day, expiresDay: game.save.day + 6,
+  });
+
+  const res = game.acceptLoanOut('loan-out-test');
+  ok('the loan out completes', res.ok, res.message.slice(0, 70));
+  ok('he is on exactly one roster', rosterCount(spare.id) === 1,
+     `rosters: ${rosterCount(spare.id)}`);
+  ok('that roster is theirs', game.state(spare.id).clubId === suitor.id);
+  ok('he has left our squad', game.mySquad().length === squadBefore - 1);
+  ok('we keep paying the share they did not take',
+     game.weeklyWage(spare.id) === fullWage - Math.round(fullWage * 0.6),
+     `we pay ${game.weeklyWage(spare.id)} of ${fullWage}`);
+  ok('the wage bill still counts him',
+     Math.abs(game.wageBill() - (billBefore - Math.round(fullWage * 0.6))) <= 1,
+     `${billBefore} → ${game.wageBill()}`);
+  ok('he is listed as out on loan',
+     game.loanedOut().some((l) => l.id === spare.id));
+
+  // Recall brings him straight back.
+  const recall = game.recallLoan(spare.id);
+  ok('recalling him works', recall.ok, recall.message.slice(0, 50));
+  ok('and he is ours again', game.state(spare.id).clubId === me
+     && rosterCount(spare.id) === 1);
+  ok('full wage is ours again', game.weeklyWage(spare.id) === fullWage);
+
+  // Send him out again and roll the season to prove he comes home.
+  game.save.loanOffersIn.push({
+    id: 'loan-out-test-2', playerId: spare.id, fromClubId: suitor.id,
+    wageShare: 0.5, day: game.save.day, expiresDay: game.save.day + 6,
+  });
+  game.acceptLoanOut('loan-out-test-2');
+  ok('out on loan again', game.state(spare.id).clubId === suitor.id);
+  let guard = 0;
+  while (game.save.day <= game.calendar.seasonEnd && guard++ < 500) {
+    if (game.save.pendingMatch) game.save.pendingMatch = null;
+    const out = game.advance();
+    if (out.seasonEnd) break;
+  }
+  game.startNextSeason();
+  ok('he came back in the summer', game.state(spare.id)?.clubId === me,
+     `at ${game.data.clubById.get(game.state(spare.id)?.clubId)?.name || 'nobody'}`);
+  ok('and is on one roster', rosterCount(spare.id) === 1);
+  ok('with no loan left on his record', !game.state(spare.id).loan);
+}
+
 /* ------------------------------------------------------------ renewals */
 console.log('\nrenewals');
 const squad = game.mySquad();

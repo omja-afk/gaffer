@@ -25,9 +25,10 @@ export function renderMarket(app) {
   const win = g.transferWindow();
   const cs = g.myClubState();
   const squad = g.mySquad();
-  const wageBill = squad.reduce((a, p) => a + g.weeklyWage(p.id), 0);
+  const wageBill = g.wageBill();
   const expiring = squad.filter((p) => (p.live?.contract?.years ?? 9) <= 1).length;
-  const loans = squad.filter((p) => p.live?.loan).length;
+  const loansIn = squad.filter((p) => p.live?.loan).length;
+  const out = g.loanedOut();
 
   const liveTalks = g.save.negotiations.filter(
     (n) => n.stage !== 'done' && n.stage !== 'dead').length;
@@ -41,8 +42,9 @@ export function renderMarket(app) {
       ['Transfer budget', money(cs.budget), cs.budget <= 0 ? 'var(--red)' : 'var(--acc)'],
       ['Wage bill', wage(wageBill),
         wageBill > cs.wageBudget ? 'var(--red)' : null, `of ${wage(cs.wageBudget)}`],
-      ['Squad', String(squad.length),
-        squad.length < 18 ? 'var(--amber)' : null, loans ? `${loans} on loan` : null],
+      ['Squad', String(squad.length), squad.length < 18 ? 'var(--amber)' : null,
+        [loansIn ? `${loansIn} in` : null, out.length ? `${out.length} out` : null]
+          .filter(Boolean).join(', ') || 'no loans'],
       ['Deals owed', money((g.save.finance.obligations || [])
         .reduce((a, o) => a + o.amount, 0)), null, 'future instalments'],
       ['Expiring', String(expiring), expiring ? 'var(--amber)' : null, 'one year or less']),
@@ -52,7 +54,7 @@ export function renderMarket(app) {
       ['loans', 'Loan market'],
       ['shortlist', 'Shortlist', g.save.shortlist.length],
       ['contracts', 'Contracts', expiring],
-      ['offers', 'Offers in', g.save.offersIn.length],
+      ['offers', 'Offers in', g.save.offersIn.length + (g.save.loanOffersIn || []).length],
       ['talks', 'Talks', liveTalks],
     ]),
 
@@ -238,13 +240,16 @@ function shortlistTab(app) {
 function offersTab(app) {
   const g = app.game;
   const offers = g.save.offersIn;
+  const loanOffers = g.save.loanOffersIn || [];
 
-  if (!offers.length) {
+  if (!offers.length && !loanOffers.length) {
     return h('div.panel', h('h3', 'Offers received'),
-      h('div.empty', 'No clubs have bid for your players.'));
+      h('div.empty', 'Nobody has come in for your players.'));
   }
 
-  return h('div.grid', offers.map((o) => {
+  return h('div.grid',
+    loanOffers.map((o) => loanOfferCard(app, o)).filter(Boolean),
+    offers.map((o) => {
     const p = g.player(o.playerId);
     const from = g.data.clubById.get(o.fromClubId);
     if (!p) return null;
@@ -295,6 +300,58 @@ function offersTab(app) {
             ? h('span.tiny.muted', `${countered} counter${countered === 1 ? '' : 's'} made`)
             : null)));
   }).filter(Boolean));
+}
+
+/** A club asking to borrow one of yours for the season. */
+function loanOfferCard(app, o) {
+  const g = app.game;
+  const p = g.player(o.playerId);
+  const from = g.data.clubById.get(o.fromClubId);
+  if (!p) return null;
+
+  const full = p.live?.contract?.wage ?? 0;
+  const theirs = Math.round(full * o.wageShare);
+  const ours = full - theirs;
+  const minutes = p.live?.season?.minutes ?? 0;
+  const gap = (p.live?.pot ?? p.pot) - p.ovr;
+
+  return h('div.panel',
+    h('h3', h('span', `Loan enquiry for ${p.name}`), h('div.grow'),
+      h('span.tiny.muted', `Expires in ${Math.max(0, o.expiresDay - g.day)} days`)),
+    h('div.panel-body',
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: '18px' } },
+        portrait(p, 54, g.data),
+        h('div', h('div.num', { style: { fontSize: '17px' } }, p.name),
+          h('div.tiny.muted', `${p.pos} · ${p.live?.age}y · rated ${p.ovr}`
+            + (gap > 0 ? ` · can reach ${p.live?.pot ?? p.pot}` : ''))),
+        h('div', { style: { paddingLeft: '18px', borderLeft: '1px solid var(--line)' } },
+          h('div.tiny.muted.up', 'Would join'),
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+            crest(from, 22), h('span.num', from?.name))),
+        h('div', h('div.tiny.muted.up', 'They cover'),
+          h('div.num', { style: { fontSize: '19px', color: 'var(--acc)' } },
+            `${Math.round(o.wageShare * 100)}%`)),
+        h('div', h('div.tiny.muted.up', 'We keep paying'), h('div.num', wage(ours))),
+        h('div.grow', { style: { flex: 1 } })),
+
+      h('p.tiny.dim', { style: { margin: '10px 0', lineHeight: 1.6 } },
+        gap >= 4 && (p.live?.age ?? 99) <= 22
+          ? `He has ${gap} points of growth left and ${Math.round(minutes / 90)} `
+            + 'starts worth of football here. A season playing every week is worth '
+            + 'more to him than a seat on this bench.'
+          : 'He comes back at the end of the season, whatever happens.'),
+
+      h('div', { style: { display: 'flex', gap: '8px' } },
+        h('button.btn.pri', {
+          onclick: () => {
+            const r = g.acceptLoanOut(o.id);
+            toast(r.message, r.ok ? '' : 'bad');
+            app.refresh();
+          },
+        }, 'Let him go'),
+        h('button.btn.danger', {
+          onclick: () => { g.rejectLoanOut(o.id); toast('Enquiry declined'); app.refresh(); },
+        }, 'Keep him'))));
 }
 
 function askForMore(app, offer, p) {
@@ -513,15 +570,24 @@ function contractsTab(app) {
     { key: 'wage', label: 'Wage', width: '92px', align: 'right',
       value: (p) => p.live?.contract?.wage ?? 0,
       render: (p) => h('span.num.tiny', wage(p.live?.contract?.wage ?? 0)) },
-    { key: 'listed', label: 'Availability', width: '150px', sortable: false,
+    { key: 'listed', label: 'Availability', width: '168px', sortable: false,
       render: (p) => h('div', { style: { display: 'flex', gap: '4px' } },
         h(`button.btn.sm${p.live?.listed ? '.on' : ''}`, {
+          title: 'Make him available for transfer',
           onclick: (e) => {
             e.stopPropagation();
-            g.listPlayer(p.id, !p.live?.listed);
+            g.listPlayer(p.id, !p.live?.listed, p.live?.loanListed);
             app.refresh();
           },
-        }, p.live?.listed ? 'Listed' : 'List')) },
+        }, 'Sell'),
+        h(`button.btn.sm${p.live?.loanListed ? '.on' : ''}`, {
+          title: 'Let clubs know he is available on loan',
+          onclick: (e) => {
+            e.stopPropagation();
+            g.listPlayer(p.id, p.live?.listed, !p.live?.loanListed);
+            app.refresh();
+          },
+        }, 'Loan')) },
     { key: 'act', label: '', width: '104px', sortable: false,
       render: (p) => h('button.btn.sm.pri', {
         onclick: (e) => { e.stopPropagation(); renewDialog(app, p); },
@@ -554,6 +620,31 @@ function contractsTab(app) {
                 h('div.tiny.muted', `${p.live?.contract?.years ?? 0} yr · ${wage(p.live?.contract?.wage ?? 0)}`)),
               ovrPill(p.ovr))));
         })())),
+      (() => {
+        const away = g.loanedOut();
+        if (!away.length) return null;
+        return panel(h('span', 'Out on loan ', h('span.muted.tiny', String(away.length))),
+          h('div.panel-body',
+            h('p.tiny.dim', { style: { marginBottom: '9px', lineHeight: 1.6 } },
+              'Playing elsewhere until the summer. We still pay whatever their club '
+              + 'did not take on.'),
+            away.map((l) => h('div', {
+              style: { display: 'flex', alignItems: 'center', gap: '9px', padding: '6px 0',
+                       borderBottom: '1px solid var(--line-soft)' },
+            },
+              crest(l.club, 24),
+              h('div', { style: { flex: 1, minWidth: 0 } },
+                h('div', { style: { fontSize: '12.5px' } }, l.base?.name),
+                h('div.tiny.muted', `${l.club?.name} · we keep ${wage(l.retained)}`)),
+              h('button.btn.sm.danger', {
+                onclick: () => {
+                  const r = g.recallLoan(l.id);
+                  toast(r.message, r.ok ? '' : 'bad');
+                  app.refresh();
+                },
+              }, 'Recall')))));
+      })(),
+
       onLoan.length
         ? panel('On loan here', h('div.panel-body',
             onLoan.map((p) => h('div', {

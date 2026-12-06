@@ -29,7 +29,8 @@ import {
 import { rivalInterestTick, makeOffer, readTerms, openTalks, findNegotiation }
   from './negotiation.js';
 import { evaluateLoan, takeLoan, buyLoanee, returnLoans, renewalTerms,
-         offerRenewal, previewRenewal, counterIncoming, setListed }
+         offerRenewal, previewRenewal, counterIncoming, setListed,
+         generateLoanOffers, acceptLoanOut, rejectLoanOut, loanedOut, recallLoan }
   from './deals.js';
 
 export const SAVE_VERSION = 3;
@@ -92,6 +93,7 @@ export class Game {
       inbox: [],
       offersIn: [],
       offersOut: [],
+      loanOffersIn: [],
       negotiations: [],
       shortlist: [],
       scouting: [],
@@ -301,11 +303,15 @@ export class Game {
         const ps = s.states[id];
         if (!ps) return;
         const share = clamp(played[i] / maxMin, 0, 1);
+        const b = this.base(+id);
         const change = weeklyDevelopment(ps, this.rng, {
           minutesShare: share,
           facility: 0.9 + (s.clubs[cid]?.boardConfidence ?? 0.6) * 0.2,
+          // Development happens attribute by attribute, so it needs the player's
+          // own numbers and the position he is being developed as.
+          base: b,
+          pos: b?.pos,
         });
-        const b = this.base(+id);
         if (b) revalue(ps, b);
         if (change !== 0 && cid === s.manager.clubId && Math.abs(change) >= 1 && b) {
           this.post('training', `${b.name} ${change > 0 ? 'has improved' : 'has dipped'}`,
@@ -499,14 +505,27 @@ export class Game {
       recordCupResult(s.cups[meta.cup], res);
     }
 
+    // Man of the match: the engine picks one every game and nothing used to
+    // record it, so the number sat at zero for every player forever.
+    if (res.motm && s.states[res.motm.id]) s.states[res.motm.id].season.motm++;
+
     // Player state, but only for squads we actually track.
     for (const side of ['home', 'away']) {
       const clubId = side === 'home' ? res.homeId : res.awayId;
       if (!this.isTracked(clubId)) continue;
+      // A clean sheet belongs to the people who kept it, not to everyone who
+      // happened to be on the pitch.
+      const conceded = side === 'home' ? res.awayGoals : res.homeGoals;
       for (const line of res.players[side]) {
         const ps = s.states[line.id];
         if (!ps) continue;
         applyMatchToPlayer(ps, line, this.rng);
+        if (conceded === 0 && line.minutes >= 60) {
+          const pos = line.slot || this.base(line.id)?.pos;
+          if (pos && (pos === 'GK' || /^(CB|LB|RB|LWB|RWB)$/.test(pos))) {
+            ps.season.cleanSheets++;
+          }
+        }
         if (line.injured && line.injuryDays > 0 && clubId === me) {
           const b = this.base(line.id);
           this.post('injury', `${b?.name} forced off`,
@@ -654,6 +673,10 @@ export class Game {
   loanVerdict(playerId, offer) { return evaluateLoan(this, playerId, offer); }
   loanIn(playerId, offer) { return takeLoan(this, playerId, offer); }
   buyLoan(playerId) { return buyLoanee(this, playerId); }
+  loanedOut() { return loanedOut(this); }
+  acceptLoanOut(offerId) { return acceptLoanOut(this, offerId); }
+  rejectLoanOut(offerId) { rejectLoanOut(this, offerId); }
+  recallLoan(playerId) { return recallLoan(this, playerId); }
 
   /* --------------------------------------------------------- contracts */
 
@@ -668,11 +691,28 @@ export class Game {
     setListed(this, playerId, listed, forLoan);
   }
 
-  /** What a player actually costs you this week — a loanee only costs his share. */
+  /**
+   * What a player costs your wage bill this week.
+   *
+   * A loanee here costs only the share you agreed to cover. A player of yours
+   * out on loan still costs you whatever the borrowing club did not take on —
+   * which is the point of negotiating the share, and why he has to stay in the
+   * bill rather than vanish from it when he leaves.
+   */
   weeklyWage(playerId) {
     const ps = this.state(playerId);
     if (!ps) return 0;
-    return ps.loan ? (ps.loanWage ?? ps.contract.wage) : ps.contract.wage;
+    if (!ps.loan) return ps.contract.wage;
+    const mine = ps.loan.parentClubId === this.save.manager.clubId;
+    return mine
+      ? Math.max(0, ps.contract.wage - (ps.loanWage ?? 0))   // we kept the rest
+      : (ps.loanWage ?? ps.contract.wage);                   // we pay our share
+  }
+
+  /** Squad wages plus what we still pay for players out on loan. */
+  wageBill() {
+    const own = this.mySquad().reduce((a, p) => a + this.weeklyWage(p.id), 0);
+    return own + this.loanedOut().reduce((a, l) => a + l.retained, 0);
   }
 
   /** Open or resume talks and put a structured offer to the selling club. */
@@ -866,6 +906,7 @@ export class Game {
   expireOffers() {
     const d = this.save.day;
     this.save.offersIn = this.save.offersIn.filter((o) => o.expiresDay >= d);
+    this.save.loanOffersIn = (this.save.loanOffersIn || []).filter((o) => o.expiresDay >= d);
   }
 
   marketTick() {
@@ -890,6 +931,16 @@ export class Game {
         `${this.data.clubById.get(o.fromClubId)?.name} have bid `
         + `€${(o.fee / 1e6).toFixed(1)}m for ${b?.name}. Their valuation is some way `
         + `${o.fee >= o.ask ? 'above' : 'below'} ours.`);
+    }
+
+    // Clubs coming in for players of ours who are not getting a game.
+    for (const o of generateLoanOffers(this, this.rng)) {
+      s.loanOffersIn.push(o);
+      const b = this.base(o.playerId);
+      this.post('transfer', `Loan enquiry for ${b?.name}`,
+        `${this.data.clubById.get(o.fromClubId)?.name} would take ${b?.name} on loan `
+        + `for the rest of the season, covering ${Math.round(o.wageShare * 100)}% `
+        + 'of his wages.');
     }
 
     // AI clubs trade among themselves.
