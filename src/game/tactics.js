@@ -6,6 +6,7 @@
  */
 
 import { clamp } from '../core/rng.js';
+import { assignmentAt, phaseWeights, roleBonus, defaultRole, defaultFocus } from './roles.js';
 
 /* --------------------------------------------------------------- formations */
 
@@ -199,18 +200,32 @@ export const MENTALITIES = [
   { id: 'ultraAttacking', name: 'Ultra Attacking', att: 0.24, def: -0.23, tempo: 0.22 },
 ];
 
+/* The defensive approach: how high the side defends and how hard it presses. */
 export const PRESSING = [
-  { id: 'deep', name: 'Drop Back', def: 0.08, stamina: 0.85, turnover: -0.1 },
-  { id: 'balanced', name: 'Balanced', def: 0, stamina: 1, turnover: 0 },
-  { id: 'high', name: 'High Press', def: -0.04, stamina: 1.2, turnover: 0.14 },
-  { id: 'aggressive', name: 'Constant Pressure', def: -0.1, stamina: 1.45, turnover: 0.24 },
+  { id: 'deep', name: 'Deep', def: 0.08, stamina: 0.85, turnover: -0.1,
+    note: 'Sit in, keep the shape, give them the ball in front of you.' },
+  { id: 'balanced', name: 'Balanced', def: 0, stamina: 1, turnover: 0,
+    note: 'Hold a normal line and press when the moment is right.' },
+  { id: 'high', name: 'High', def: -0.04, stamina: 1.2, turnover: 0.14,
+    note: 'Squeeze the pitch and win it back near their goal.' },
+  { id: 'aggressive', name: 'Aggressive Press', def: -0.1, stamina: 1.45, turnover: 0.24,
+    note: 'Hunt the ball everywhere. It wins possession and it empties legs.' },
 ];
 
-export const TEMPO = [
-  { id: 'slow', name: 'Patient Build-up', chance: -0.06, quality: 0.08 },
-  { id: 'normal', name: 'Normal', chance: 0, quality: 0 },
-  { id: 'fast', name: 'Fast Tempo', chance: 0.08, quality: -0.05 },
+/* Build-up style. The ids 'slow' / 'normal' / 'fast' are still read so careers
+ * saved before this existed keep the setting they had. */
+export const BUILD_UP = [
+  { id: 'short', name: 'Short Passing', chance: -0.06, quality: 0.08,
+    note: 'Work it through the thirds. Fewer chances, better ones.' },
+  { id: 'balanced', name: 'Balanced', chance: 0, quality: 0,
+    note: 'Take what is on — through the lines or over them.' },
+  { id: 'counter', name: 'Counter', chance: 0.03, quality: 0.06,
+    note: 'Invite them on, then go at them the moment the ball turns over.' },
+  { id: 'long', name: 'Long Ball', chance: 0.08, quality: -0.05,
+    note: 'Go early and go direct. More of everything, worse of it.' },
 ];
+const BUILD_UP_LEGACY = { slow: 'short', normal: 'balanced', fast: 'long' };
+export const TEMPO = BUILD_UP;
 
 export const WIDTH = [
   { id: 'narrow', name: 'Narrow', wide: -0.12, central: 0.1 },
@@ -223,9 +238,12 @@ export function defaultTactics(formation = '4-2-3-1') {
     formation,
     lineup: [],            // 11 player ids, index-matched to the formation's slots
     bench: [],             // up to 7 ids
+    // Role and focus per lineup index. Left empty, every slot plays the first
+    // role its position offers, which is what the old game effectively did.
+    roles: [],
     mentality: 'balanced',
     pressing: 'balanced',
-    tempo: 'normal',
+    tempo: 'balanced',
     width: 'normal',
     captain: null,
     penalties: null,
@@ -237,7 +255,8 @@ export function defaultTactics(formation = '4-2-3-1') {
 const opt = (list, id) => list.find((o) => o.id === id) || list[1] || list[0];
 export const mentalityOf = (t) => opt(MENTALITIES, t.mentality);
 export const pressingOf = (t) => opt(PRESSING, t.pressing);
-export const tempoOf = (t) => opt(TEMPO, t.tempo);
+export const tempoOf = (t) => opt(BUILD_UP, BUILD_UP_LEGACY[t.tempo] || t.tempo);
+export const buildUpOf = tempoOf;
 export const widthOf = (t) => opt(WIDTH, t.width);
 
 /* ------------------------------------------------------------ team strength */
@@ -269,15 +288,21 @@ export function teamStrength(entries, tactics) {
   const acc = { att: 0, mid: 0, def: 0 }, wsum = { att: 0, mid: 0, def: 0 };
 
   let gk = 55;
-  for (const e of entries) {
-    const weights = PHASE_WEIGHT[e.slot] || PHASE_WEIGHT.CM;
-    const rating = fitRating(e.player, e.slot) * (0.80 + 0.20 * clamp(e.condition, 0, 1.1));
+  entries.forEach((e, i) => {
+    const base = PHASE_WEIGHT[e.slot] || PHASE_WEIGHT.CM;
+    // The role is attached to the shirt, so it is read by lineup index. An
+    // entry that knows its own index says so; otherwise its place in the list
+    // is the index, which is how buildSide assembles it.
+    const { role, focus } = assignmentAt(tactics, e.index ?? i, e.slot);
+    const weights = phaseWeights(base, role, focus);
+    const rating = (fitRating(e.player, e.slot) + roleBonus(e.player, role, e.slot))
+                 * (0.80 + 0.20 * clamp(e.condition, 0, 1.1));
     if (e.slot === 'GK') gk = rating;
     for (const k of ['att', 'mid', 'def']) {
       acc[k] += rating * weights[k];
       wsum[k] += weights[k];
     }
-  }
+  });
 
   const out = {
     att: wsum.att ? acc.att / wsum.att : 50,
@@ -502,4 +527,113 @@ export function assignTo(tactics, player, where, squadById) {
       + (displaced != null && squadById.get(displaced)
           ? `, ${squadById.get(displaced).name} drops to the bench.` : '.'),
   };
+}
+
+/* --------------------------------------------------------------- presets */
+
+/**
+ * Whole tactical setups, the way the games ship them.
+ *
+ * A preset is a formation, the three team settings and a role for every slot —
+ * one click instead of fourteen decisions. Each says plainly what it asks of
+ * the side, because "4-2-3-1 Balanced" tells you nothing about how it plays.
+ */
+export const PRESETS = [
+  {
+    id: 'balanced', name: 'Club Standard', formation: '4-2-3-1',
+    mentality: 'balanced', pressing: 'balanced', tempo: 'balanced', width: 'normal',
+    note: 'Two holding midfielders, a ten, and nothing clever. It beats the sides '
+        + 'it should beat and loses honourably to the rest.',
+    roles: { CDM: 'holding', CAM: 'playmaker', ST: 'advancedForward', LM: 'winger', RM: 'winger' },
+  },
+  {
+    id: 'counterPunch', name: 'Counter Punch', formation: '4-4-2-d',
+    mentality: 'defensive', pressing: 'deep', tempo: 'counter', width: 'narrow',
+    note: 'Rope-a-dope. Two banks of four defend the width of the box, and the '
+        + 'moment the ball turns over it goes forward in three passes.',
+    roles: { CB: 'defender', LB: 'fullback', RB: 'fullback', CM: 'boxToBox',
+             LM: 'wideMidfielder', RM: 'wideMidfielder', ST: 'poacher' },
+  },
+  {
+    id: 'gegenpress', name: 'Press and Suffocate', formation: '4-3-3',
+    mentality: 'attacking', pressing: 'aggressive', tempo: 'short', width: 'wide',
+    note: 'Win it back within six seconds, thirty yards from their goal. It asks '
+        + 'for lungs more than it asks for feet, and it empties them by the hour.',
+    roles: { CDM: 'holding', CM: 'boxToBox', LW: 'winger', RW: 'winger',
+             ST: 'advancedForward', LB: 'wingback', RB: 'wingback', CB: 'stopper' },
+  },
+  {
+    id: 'possession', name: 'Keep the Ball', formation: '4-3-3',
+    mentality: 'balanced', pressing: 'high', tempo: 'short', width: 'wide',
+    note: 'The ball does the running. Full-backs tuck in, the holding midfielder '
+        + 'drops between the centre-backs, and the game is played in their half.',
+    roles: { CB: 'ballPlaying', LB: 'falseback', RB: 'falseback', CDM: 'deepPlaymaker',
+             CM: 'playmaker', LW: 'winger', RW: 'insideForward', ST: 'falseNine' },
+  },
+  {
+    id: 'wingPlay', name: 'Get It Wide', formation: '4-2-3-1',
+    mentality: 'attacking', pressing: 'balanced', tempo: 'balanced', width: 'wide',
+    note: 'Two wingers holding the touchline, wing-backs outside them, and a '
+        + 'target man to aim at. Old-fashioned, and very hard to defend.',
+    roles: { LB: 'wingback', RB: 'wingback', CDM: 'holding', CAM: 'classicTen',
+             LM: 'winger', RM: 'winger', ST: 'targetForward' },
+  },
+  {
+    id: 'lowBlock', name: 'Park the Bus', formation: '5-2-1-2',
+    mentality: 'ultraDefensive', pressing: 'deep', tempo: 'long', width: 'narrow',
+    note: 'Five across the back, everybody behind the ball, and a long one up to '
+        + 'the front two when it comes. For the days you need a point.',
+    roles: { CB: 'defender', LWB: 'fullback', RWB: 'fullback', CM: 'holding',
+             CAM: 'shadowStriker', ST: 'targetForward' },
+  },
+  {
+    id: 'overload', name: 'Chase the Game', formation: '4-2-2-2',
+    mentality: 'ultraAttacking', pressing: 'high', tempo: 'long', width: 'wide',
+    note: 'Four forwards and a prayer. Use it with twenty minutes left and a '
+        + 'goal to find, not from kick-off.',
+    roles: { CDM: 'boxToBox', CAM: 'shadowStriker', LM: 'insideForward',
+             RM: 'insideForward', ST: 'poacher', LB: 'wingback', RB: 'wingback' },
+  },
+  {
+    id: 'controlled', name: 'Control the Middle', formation: '4-1-4-1',
+    mentality: 'balanced', pressing: 'high', tempo: 'short', width: 'normal',
+    note: 'A screen in front of the back four and four across the middle. Nobody '
+        + 'plays through you; you create less, and concede far less.',
+    roles: { CDM: 'centreHalf', CM: 'playmaker', LM: 'wideMidfielder',
+             RM: 'wideMidfielder', ST: 'targetForward', CB: 'ballPlaying' },
+  },
+];
+
+export const presetById = (id) => PRESETS.find((p) => p.id === id) || null;
+
+/**
+ * Put a preset on. Roles are assigned per slot of the preset's own formation,
+ * and anything the preset does not name falls back to that position's default.
+ */
+export function applyPreset(tactics, presetId) {
+  const p = presetById(presetId);
+  if (!p) return tactics;
+  tactics.formation = p.formation;
+  tactics.shape = null;
+  tactics.mentality = p.mentality;
+  tactics.pressing = p.pressing;
+  tactics.tempo = p.tempo;
+  tactics.width = p.width;
+  tactics.preset = p.id;
+  const slots = (FORMATIONS[p.formation] || FORMATIONS['4-2-3-1']).slots;
+  tactics.roles = slots.map(([slot]) => {
+    const role = p.roles?.[slot] || defaultRole(slot);
+    return { role, focus: defaultFocus(role) };
+  });
+  return tactics;
+}
+
+/** Roles are tied to the shape; a new formation starts from its own defaults. */
+export function resetRoles(tactics) {
+  const slots = shapeOf(tactics);
+  tactics.roles = slots.map(([slot]) => {
+    const role = defaultRole(slot);
+    return { role, focus: defaultFocus(role) };
+  });
+  return tactics.roles;
 }

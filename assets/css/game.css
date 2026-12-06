@@ -846,10 +846,10 @@ table.tbl tbody tr.me:hover { background: rgba(243,175,156,.13); }
 
 /* the pitch the cards stand on ----------------------------------------- */
 .sq-pitch {
-  position: relative; aspect-ratio: 72/92; border-radius: var(--radius);
+  position: relative; aspect-ratio: 72/86; border-radius: var(--radius);
   /* Capped and centred: left to fill the column the pitch becomes taller than
      the window and the bench falls off the bottom of every screen. */
-  width: 100%; max-width: 505px; margin: 0 auto;
+  width: 100%; max-width: 580px; margin: 0 auto;
   background:
     radial-gradient(120% 70% at 50% 0%, rgba(255,255,255,.055), transparent 62%),
     repeating-linear-gradient(0deg, #15402a 0 7.1%, #10351f 7.1% 14.2%);
@@ -858,7 +858,32 @@ table.tbl tbody tr.me:hover { background: rgba(243,175,156,.13); }
 }
 .sq-pitch .lines { position: absolute; inset: 0; }
 .sq-pitch .lines * { stroke: rgba(255,255,255,.26); fill: none; stroke-width: 1.1; }
-.sq-slot { position: absolute; transform: translate(-50%, 50%); }
+.sq-slot {
+  position: absolute; transform: translate(-50%, 50%);
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+}
+
+/* What the shirt is being asked to do, under the card the way the games print
+   it. Clickable: this is where the role and the focus are chosen. */
+.sq-role {
+  width: 84px; padding: 3px 4px 4px; text-align: center; cursor: pointer;
+  background: color-mix(in srgb, var(--bg) 76%, transparent);
+  border: 1px solid var(--line-soft); border-radius: 3px;
+  transition: border-color .12s, background .12s;
+}
+.sq-role:hover { border-color: var(--acc); background: var(--panel-2); }
+.sq-role b {
+  display: block; font: 600 9px/1.2 var(--fb); color: var(--ink-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sq-role span {
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  margin-top: 2px; font: 700 8px/1 var(--fd); letter-spacing: .1em;
+  text-transform: uppercase; color: var(--ink-3);
+}
+.sq-role i { font-style: normal; font-size: 8.5px; }
+.sq-role i.up { color: var(--good); }
+.sq-role i.down { color: var(--r-poor); }
 .sq-slot.empty .fc {
   background: rgba(8,14,24,.6); border: 1px dashed var(--ink-3);
   display: grid; place-items: center;
@@ -1298,3 +1323,72 @@ table.tbl tbody tr.me:hover { background: rgba(243,175,156,.13); }
   margin-top: 34px; padding-top: 18px; border-top: 1px solid var(--line-soft);
 }
 .ed-switch a { text-decoration: none; }
+
+/* ------------------------------------------------- presets, roles, radar */
+
+.preset-head { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
+.preset-name {
+  flex: 1; text-align: center; font: 700 15px/1.2 var(--fd);
+  text-transform: uppercase; letter-spacing: .05em; color: var(--ink);
+}
+.btn.sm.icon { width: 26px; padding: 0; font-size: 16px; line-height: 1; }
+
+.preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 10px; }
+.preset-card {
+  padding: 13px; cursor: pointer; background: var(--panel-2);
+  border: 1px solid var(--line); border-radius: 4px;
+  transition: border-color .12s, background .12s, transform .12s;
+}
+.preset-card:hover { border-color: var(--acc); transform: translateY(-2px); }
+.preset-card.on { border-color: var(--acc); background: var(--panel-3); }
+.preset-card-top { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
+.preset-card-top b {
+  flex: 1; font: 700 14px/1.1 var(--fd); text-transform: uppercase; letter-spacing: .04em;
+}
+.preset-card p { margin: 0 0 10px; line-height: 1.55; }
+.preset-tags { display: flex; gap: 5px; flex-wrap: wrap; }
+.preset-tags span {
+  font: 600 9.5px/1 var(--fd); letter-spacing: .09em; text-transform: uppercase;
+  padding: 4px 6px; border-radius: 2px; background: var(--bg-2); color: var(--ink-3);
+}
+
+/* The six-sided read on the setup. */
+.radar-wrap { display: grid; grid-template-columns: 120px minmax(0,1fr); gap: 12px; align-items: center; }
+.radar svg { display: block; overflow: visible; }
+.radar .r-grid { fill: none; stroke: var(--line); stroke-width: .8; }
+.radar .r-shape {
+  fill: color-mix(in srgb, var(--acc) 30%, transparent);
+  stroke: var(--acc); stroke-width: 1.6; stroke-linejoin: round;
+}
+.radar .r-label {
+  fill: var(--ink-3); font: 700 7px var(--fd); letter-spacing: .08em; text-anchor: middle;
+}
+.radar-key { display: grid; gap: 5px; }
+.radar-row { display: grid; grid-template-columns: 1fr; gap: 3px; }
+.radar-row span { font-size: 10.5px; color: var(--ink-3); }
+.radar-row i {
+  display: block; height: 4px; border-radius: 2px; background: var(--acc); min-width: 3px;
+}
+
+/* Picking the role. */
+.role-pick { display: grid; gap: 6px; }
+.role-row {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px; cursor: pointer;
+  background: var(--panel-2); border: 1px solid var(--line-soft); border-radius: 4px;
+  transition: border-color .12s, background .12s;
+}
+.role-row:hover { border-color: var(--acc); }
+.role-row.on { border-color: var(--acc); background: var(--panel-3); }
+.role-main { flex: 1; min-width: 0; }
+.role-main b {
+  display: block; font: 700 13px/1.2 var(--fd); text-transform: uppercase;
+  letter-spacing: .04em; color: var(--ink); margin-bottom: 3px;
+}
+.role-main p { margin: 0; line-height: 1.5; }
+.role-fit {
+  font: 700 14px/1 var(--fd); font-variant-numeric: tabular-nums; color: var(--ink-3);
+  min-width: 34px; text-align: right;
+}
+.role-fit.good { color: var(--good); }
+.role-fit.bad { color: var(--r-poor); }
+.role-focus { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line-soft); }

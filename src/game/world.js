@@ -459,9 +459,13 @@ export class Game {
     const slots = shapeOf(tactics);
     const find = (id) => squad.find((p) => p.id === id);
 
+    // `index` is the shirt's place in the shape, which is where its role lives.
+    // Carrying it on the entry matters because the list is compacted below when
+    // somebody is missing, and after that an entry's position in the array is
+    // no longer its position in the formation.
     let xi = tactics.lineup.map((id, i) => {
       const p = find(id);
-      return p ? { player: p, slot: slots[i][0], condition: p.condition ?? 1 } : null;
+      return p ? { player: p, slot: slots[i][0], index: i, condition: p.condition ?? 1 } : null;
     });
 
     // Anyone missing (injured, suspended, sold) gets replaced automatically.
@@ -478,7 +482,7 @@ export class Game {
         }
         if (!best) return null;
         spare.splice(spare.indexOf(best), 1);
-        return { player: best, slot, condition: best.condition ?? 1 };
+        return { player: best, slot, index: i, condition: best.condition ?? 1 };
       }).filter(Boolean);
     }
 

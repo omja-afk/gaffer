@@ -6,13 +6,18 @@
  * Pitch / List tabs, so that picking a side and reading the squad are one place
  * rather than two screens that each know half of it. */
 
-import { h, icon } from '../../core/dom.js';
-import { panel, toast, fcCard, fcEmpty } from '../components.js';
+import { h, icon, clear } from '../../core/dom.js';
+import { panel, toast, fcCard, fcEmpty, modal, closeModal } from '../components.js';
 import {
-  FORMATIONS, FORMATION_IDS, MENTALITIES, PRESSING, TEMPO, WIDTH,
+  FORMATIONS, FORMATION_IDS, MENTALITIES, PRESSING, BUILD_UP, WIDTH,
   fitRating, fitLabel, teamStrength, autoPickXI, autoPickBench, shapeOf, slotNameAt,
   isCustomShape, BENCH_SIZE as BENCH_MAX,
+  PRESETS, presetById, applyPreset, resetRoles,
+  mentalityOf, pressingOf, buildUpOf,
 } from '../../game/tactics.js';
+import {
+  assignmentAt, setAssignment, rolesFor, roleById, roleBonus, FOCUSES, RADAR_AXES, radar,
+} from '../../game/roles.js';
 import { openPlayer } from './player.js';
 
 
@@ -39,8 +44,10 @@ export function pitchView(app) {
       // rather than squeezed into the instructions column beside it.
       reservesPanel(app, squad, byId)),
     h('div.grid', { style: { gap: '12px' } },
+      presetPanel(app),
       shapePanel(app, squad, strength, g.lineupIssues()),
       instructions(app),
+      analysisPanel(app, slots),
       setPieces(app, squad)));
 }
 
@@ -54,6 +61,8 @@ function shapePanel(app, squad, strength, issues) {
     onchange: (e) => {
       t.formation = e.target.value;
       t.shape = null;                 // a new formation starts from its own shape
+      t.preset = null;                // and is no longer the preset you picked
+      resetRoles(t);                  // roles belong to the shape, not the man
       const avail = squad.filter((p) => p.available !== false);
       t.lineup = autoPickXI(avail, t.formation);
       t.bench = autoPickBench(avail, t.lineup);
@@ -101,6 +110,15 @@ function shapePanel(app, squad, strength, issues) {
 
 /* ----------------------------------------------------------------- pitch */
 
+/* A formation's y runs 0 (your own goal line) to 100 (theirs), and a card
+ * centred on either end would hang half out of the picture. The drawing insets
+ * the whole range into the middle of the pitch instead; it is a rendering
+ * detail and never reaches the model, so the drop handler undoes it before the
+ * new position is stored. */
+const PITCH_INSET = 9, PITCH_SPAN = 82;
+const toPitch = (y) => PITCH_INSET + (y / 100) * PITCH_SPAN;
+const fromPitch = (y) => ((y - PITCH_INSET) / PITCH_SPAN) * 100;
+
 function pitch(app, slots, byId) {
   const g = app.game;
   const t = g.save.tactics;
@@ -124,7 +142,7 @@ function pitch(app, slots, byId) {
     const p = id ? byId.get(id) : null;
     const node = slotNode(app, { index: i, slot, player: p });
     node.style.left = `${x}%`;
-    node.style.bottom = `${y}%`;
+    node.style.bottom = `${toPitch(y)}%`;
     el.appendChild(node);
   });
 
@@ -145,7 +163,7 @@ function pitch(app, slots, byId) {
     e.preventDefault();
     const r = el.getBoundingClientRect();
     const x = ((e.clientX - r.left) / r.width) * 100;
-    const y = ((r.bottom - e.clientY) / r.height) * 100;   // bottom of the pitch is our goal
+    const y = fromPitch(((r.bottom - e.clientY) / r.height) * 100);
     moveSlot(app, +dragSrc.index, x, y);
   });
 
@@ -183,8 +201,11 @@ function moveSlot(app, index, x, y) {
 
 function slotNode(app, { index, slot, player }) {
   const g = app.game;
+  const t = g.save.tactics;
   const fit = player ? fitLabel(player, slot) : null;
   const off = !!fit && fit !== 'natural' && fit !== 'accomplished';
+  const { role, focus } = assignmentAt(t, index, slot);
+  const r = roleById(role);
 
   const node = h(`div.sq-slot${player ? '' : '.empty'}`, {
     draggable: !!player,
@@ -192,18 +213,87 @@ function slotNode(app, { index, slot, player }) {
   });
 
   // The number on the card is what he is worth in THIS position, not his own
-  // rating — a winger at left-back should look like the compromise it is.
+  // rating — a winger at left-back should look like the compromise it is. The
+  // role bonus rides on top, because the job he is given is worth something too.
   node.appendChild(player
     ? fcCard(player, g.data, {
-        slot, fit, offPosition: off, width: '84px',
-        rating: fitRating(player, slot),
+        slot, fit, offPosition: off, width: '76px',
+        rating: fitRating(player, slot) + roleBonus(player, role, slot),
         condition: player.condition,
         onClick: () => openPlayer(app, player.id),
       })
-    : fcEmpty(slot, '84px'));
+    : fcEmpty(slot, '76px'));
+
+  // What he is being asked to do, under the card the way the games print it.
+  const bonus = player ? roleBonus(player, role, slot) : 0;
+  node.appendChild(h('button.sq-role', {
+    draggable: false,
+    onclick: (e) => { e.stopPropagation(); openRole(app, index, slot, player); },
+    title: r.note,
+  },
+    h('b', r.name),
+    h('span',
+      FOCUSES[focus]?.name || 'Balanced',
+      player && Math.abs(bonus) >= 1
+        ? h('i', { class: bonus > 0 ? 'up' : 'down' },
+            `${bonus > 0 ? '+' : ''}${bonus.toFixed(1)}`)
+        : null)));
 
   wireDrag(app, node);
   return node;
+}
+
+/* -------------------------------------------------------------- the role */
+
+/**
+ * Pick what this shirt is being asked to do.
+ *
+ * The number beside each role is how much that job suits this particular
+ * player, measured against his own overall rather than against the league — it
+ * answers "is he the right shape of player for this", not "is he any good".
+ */
+function openRole(app, index, slot, player) {
+  const t = app.game.save.tactics;
+  const list = rolesFor(slot);
+
+  const body = h('div.role-pick');
+  const draw = () => {
+    const now = assignmentAt(t, index, slot);
+    clear(body);
+    for (const r of list) {
+      const b = player ? roleBonus(player, r.id, slot) : 0;
+      body.appendChild(h(`div.role-row${now.role === r.id ? '.on' : ''}`, {
+        onclick: () => {
+          setAssignment(t, index, r.id, now.focus);
+          t.preset = null;
+          draw();
+        },
+      },
+        h('div.role-main',
+          h('b', r.name),
+          h('p.tiny.dim', r.note)),
+        player
+          ? h('span.role-fit', { class: `role-fit ${b > 0.8 ? 'good' : b < -0.8 ? 'bad' : ''}` },
+              `${b > 0 ? '+' : ''}${b.toFixed(1)}`)
+          : null));
+    }
+    const r = roleById(now.role);
+    body.appendChild(h('div.role-focus',
+      h('div.tiny.muted.up', { style: { marginBottom: '6px' } }, 'Focus'),
+      h('div', { style: { display: 'flex', gap: '5px', flexWrap: 'wrap' } },
+        r.focuses.map((fid) => h(`button.btn.sm${now.focus === fid ? '.on' : ''}`, {
+          onclick: () => { setAssignment(t, index, now.role, fid); t.preset = null; draw(); },
+        }, FOCUSES[fid]?.name || fid)))));
+  };
+  draw();
+
+  modal({
+    title: player ? `${player.name} — ${slot}` : `${slot} role`,
+    size: 'narrow',
+    body,
+    actions: [h('button.btn.pri', { onclick: () => { closeModal(); app.refresh(); } }, 'Done')],
+    onClose: () => app.refresh(),
+  });
 }
 
 /* ------------------------------------------------------- bench and rest */
@@ -381,12 +471,129 @@ function instructions(app) {
       list.map((o) => h(`button.btn.sm${t[key] === o.id ? '.on' : ''}`,
         { onclick: () => { t[key] = o.id; app.refresh(); } }, o.name))));
 
-  return panel('Team instructions',
+  const chosen = (list, key) => list.find((o) => o.id === t[key]);
+  const note = (list, key) => {
+    const o = chosen(list, key);
+    return o?.note ? h('p.tiny.dim', { style: { margin: '-6px 0 12px', lineHeight: 1.5 } },
+      o.note) : null;
+  };
+
+  return panel('Team tactics',
     h('div.panel-body',
       group('Mentality', MENTALITIES, 'mentality'),
-      group('Defensive line', PRESSING, 'pressing'),
-      group('Tempo', TEMPO, 'tempo'),
+      group('Build-Up Style', BUILD_UP, 'tempo'),
+      note(BUILD_UP, 'tempo'),
+      group('Defensive Approach', PRESSING, 'pressing'),
+      note(PRESSING, 'pressing'),
       group('Width', WIDTH, 'width')));
+}
+
+/* ------------------------------------------------------- tactical preset */
+
+/**
+ * The whole setup in one name, with what it actually asks of the side written
+ * out underneath. Changing anything by hand clears it, because a preset you
+ * have edited is not that preset any more.
+ */
+function presetPanel(app) {
+  const t = app.game.save.tactics;
+  const cur = presetById(t.preset);
+  const idx = cur ? PRESETS.indexOf(cur) : -1;
+
+  const step = (d) => () => {
+    const next = PRESETS[(((idx < 0 ? 0 : idx + d) % PRESETS.length) + PRESETS.length)
+                         % PRESETS.length];
+    applyPreset(t, next.id);
+    const avail = app.game.mySquad().filter((p) => p.available !== false);
+    t.lineup = autoPickXI(avail, t.formation);
+    t.bench = autoPickBench(avail, t.lineup);
+    toast(`${next.name} — the assistant has picked a side for it.`);
+    app.refresh();
+  };
+
+  return panel('Tactical preset',
+    h('div.panel-body',
+      h('div.preset-head',
+        h('button.btn.sm.icon', { onclick: step(-1), title: 'Previous preset' }, '‹'),
+        h('div.preset-name', cur ? cur.name : 'Custom'),
+        h('button.btn.sm.icon', { onclick: step(1), title: 'Next preset' }, '›')),
+      h('p.tiny.dim', { style: { lineHeight: 1.6, minHeight: '54px' } },
+        cur ? cur.note
+            : 'Your own setup. Pick a preset to replace it, or keep building this one.'),
+      h('button.btn.sm', { style: { width: '100%' }, onclick: () => openPresets(app) },
+        'View all presets')));
+}
+
+function openPresets(app) {
+  const t = app.game.save.tactics;
+  modal({
+    title: 'Tactical presets',
+    size: 'wide',
+    body: h('div.preset-grid',
+      PRESETS.map((p) => h(`div.preset-card${t.preset === p.id ? '.on' : ''}`, {
+        onclick: () => {
+          applyPreset(t, p.id);
+          const avail = app.game.mySquad().filter((q) => q.available !== false);
+          t.lineup = autoPickXI(avail, t.formation);
+          t.bench = autoPickBench(avail, t.lineup);
+          closeModal();
+          toast(`${p.name} applied.`);
+          app.refresh();
+        },
+      },
+        h('div.preset-card-top', h('b', p.name), h('span.chip.tiny', p.formation)),
+        h('p.tiny.dim', p.note),
+        h('div.preset-tags',
+          h('span', MENTALITIES.find((m) => m.id === p.mentality)?.name),
+          h('span', BUILD_UP.find((b) => b.id === p.tempo)?.name),
+          h('span', PRESSING.find((q) => q.id === p.pressing)?.name))))),
+    actions: [h('button.btn', { onclick: () => closeModal() }, 'Close')],
+  });
+}
+
+/* ------------------------------------------------- team tactical analysis */
+
+/** The six-sided read on what the side has been set up to do. */
+function analysisPanel(app, slots) {
+  const t = app.game.save.tactics;
+  const v = radar(t, slots, {
+    mentality: mentalityOf(t), buildUp: buildUpOf(t), defApproach: pressingOf(t),
+  });
+
+  const R = 46, cx = 60, cy = 58;
+  const pt = (i, r) => {
+    const a = (Math.PI * 2 * i) / RADAR_AXES.length - Math.PI / 2;
+    return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+  };
+  const ring = (f) => RADAR_AXES.map((_, i) => pt(i, R * f).map((n) => n.toFixed(1)).join(','))
+    .join(' ');
+  const shape = RADAR_AXES.map((ax, i) => pt(i, R * v[ax.id]).map((n) => n.toFixed(1)).join(','))
+    .join(' ');
+
+  const svg = h('div.radar');
+  svg.innerHTML = `
+    <svg viewBox="0 0 120 116" width="120" height="116" aria-hidden="true">
+      <polygon points="${ring(1)}" class="r-grid"/>
+      <polygon points="${ring(0.66)}" class="r-grid"/>
+      <polygon points="${ring(0.33)}" class="r-grid"/>
+      ${RADAR_AXES.map((_, i) => {
+        const [x, y] = pt(i, R);
+        return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" class="r-grid"/>`;
+      }).join('')}
+      <polygon points="${shape}" class="r-shape"/>
+      ${RADAR_AXES.map((ax, i) => {
+        const [x, y] = pt(i, R + 10);
+        return `<text x="${x.toFixed(1)}" y="${(y + 3).toFixed(1)}" class="r-label">${ax.label}</text>`;
+      }).join('')}
+    </svg>`;
+
+  return panel('Team tactical analysis',
+    h('div.panel-body',
+      h('div.radar-wrap', svg,
+        h('div.radar-key',
+          RADAR_AXES.map((ax) => h('div.radar-row',
+            h('span', ax.name),
+            h('i', { style: { width: `${Math.round(v[ax.id] * 100)}%` } })))))));
 }
 
 function setPieces(app, squad) {
