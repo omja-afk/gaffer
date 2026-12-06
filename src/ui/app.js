@@ -4,6 +4,7 @@ import { h, icon, mount, clear } from '../core/dom.js';
 import { money, fmtDate, ordinal } from '../core/fmt.js';
 import { crest, toast, modal, closeModal } from './components.js';
 import { saveGame, getSettings } from '../game/save.js';
+import { maybeSync } from '../game/cloudsync.js';
 import { positionOf } from '../game/season.js';
 
 import { renderHub } from './screens/hub.js';
@@ -196,6 +197,8 @@ export class App {
     if (!getSettings().autoSave) return;
     const r = saveGame(this.game);
     if (!r.ok) toast(r.error, 'bad');
+    // Throttled inside; a career is too big to push on every advanced day.
+    maybeSync(this.game);
   }
 
   /* -------------------------------------------------------- end states */

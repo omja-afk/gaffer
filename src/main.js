@@ -4,6 +4,7 @@ import { $ } from './core/dom.js';
 import { loadEdition } from './core/data.js';
 import { Game } from './game/world.js';
 import { loadSave, saveGame } from './game/save.js';
+import { watchForExit } from './game/cloudsync.js';
 import { App } from './ui/app.js';
 import { renderSetup } from './ui/screens/setup.js';
 import { toast } from './ui/components.js';
@@ -62,6 +63,7 @@ function launch(game, data) {
   window.addEventListener('beforeunload', () => {
     try { saveGame(game); } catch {}
   });
+  watchForExit(game);
 }
 
 const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 16)));

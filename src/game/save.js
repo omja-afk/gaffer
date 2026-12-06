@@ -1,7 +1,8 @@
 /* Save slots in local storage, plus export/import so a career can move machines.
  *
- * Saves live in the browser only. Nothing is uploaded anywhere, which also means
- * clearing site data clears your careers — hence the export button. */
+ * This is the only store the game itself reads: cloud saves (src/core/cloud.js)
+ * are a mirror of it, and downloading one writes it here first so that loading a
+ * cloud career and loading a local one are the same code path. */
 
 const KEY = 'gaffer.saves.v3';
 const LAST = 'gaffer.last';
@@ -85,15 +86,38 @@ export function exportSave(game) {
 export async function importSave(file) {
   const text = await file.text();
   const data = JSON.parse(text);
+  return writeSave(data);
+}
+
+/**
+ * Put a save object straight into the local slots — used by file import and by
+ * cloud downloads. `meta` fills in the list labels the save itself doesn't carry.
+ */
+export function writeSave(data, meta = {}) {
   if (!data || !data.manager || !data.edition) throw new Error('That is not a GAFFER save file.');
   data.id = data.id || `sv_${Date.now().toString(36)}`;
   const ix = readIndex();
   ix[data.id] = {
-    id: data.id, edition: data.edition, club: '—', manager: data.manager.name,
-    season: '—', day: data.day, updatedAt: Date.now(), data,
+    id: data.id,
+    edition: data.edition,
+    club: meta.club || ix[data.id]?.club || '—',
+    manager: data.manager.name,
+    season: meta.season || ix[data.id]?.season || '—',
+    day: data.day,
+    updatedAt: Date.now(),
+    summary: meta.summary || '',
+    data,
   };
   writeIndex(ix);
   return data.id;
+}
+
+/** The list-row metadata for one local save, without expanding the career itself. */
+export function saveMeta(id) {
+  const e = readIndex()[id];
+  if (!e) return null;
+  const { data, ...meta } = e;
+  return meta;
 }
 
 /* ---------------------------------------------------------------- settings */
@@ -104,6 +128,7 @@ const DEFAULTS = {
   commentarySpeed: 'normal',
   autoSave: true,
   confirmAdvance: true,
+  cloudSync: true,       // mirror the career to Supabase, if one is connected
 };
 
 export function getSettings() {

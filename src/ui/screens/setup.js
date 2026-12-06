@@ -6,6 +6,8 @@ import { crest, starRow, toast } from '../components.js';
 import { EDITIONS, loadEdition } from '../../core/data.js';
 import { listSaves, loadSave, deleteSave, importSave } from '../../game/save.js';
 import { DIFFICULTIES } from '../../game/world.js';
+import { cloudMenuPanel } from './cloud.js';
+import * as cloud from '../../core/cloud.js';
 
 /**
  * Renders the setup flow into `root`.
@@ -38,6 +40,11 @@ function screen(s, draw, cb) {
 
     s.step === 0 && saves.length ? continuePanel(saves, cb, s, draw) : null,
 
+    // Worth showing even with no local careers — a machine you have never played
+    // on is exactly the case cloud saves exist for.
+    s.step === 0 && cloud.isConfigured()
+      ? cloudMenuPanel({ onLoad: cb.onLoad, redraw: draw }) : null,
+
     h('div.steps',
       step('Edition', 0, s), step('League', 1, s), step('Club', 2, s), step('Manager', 3, s)),
 
@@ -55,7 +62,8 @@ function screen(s, draw, cb) {
     h('p.tiny.muted', { style: { textAlign: 'center', marginTop: '40px', lineHeight: 1.7 } },
       'An unofficial fan project. Squad data from EA\'s public FC 27 ratings database '
       + 'and a 2017 FIFA 18 dataset. Not affiliated with EA Sports or FIFA. '
-      + 'Careers are saved in this browser only.')));
+      + 'Careers are saved in this browser, and in your own Supabase project if you '
+      + 'connect one in Options.')));
 }
 
 const step = (label, n, s) =>

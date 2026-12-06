@@ -34,8 +34,29 @@ rail on the left.
   touchline changes while it plays. Or skip straight to the result.
 - **Board** — objectives, confidence, finances, trophies, career history.
 
-Careers save to your browser. Nothing is uploaded anywhere, so **Options → Export to
-file** is the only way to move a career between machines.
+Careers save to your browser. To move one between machines, either **Options →
+Export to file**, or connect a Supabase project for cloud saves (below).
+
+## Cloud saves
+
+Optional, and off until you connect a project of your own — there are no
+credentials in this repo.
+
+1. Make a free project at [supabase.com](https://supabase.com).
+2. Run [`supabase/schema.sql`](supabase/schema.sql) in its SQL editor. It creates
+   one table and the row-level security policy that keeps each account's careers
+   to itself.
+3. In the game, **Options → Cloud saves**, paste the Project URL and the anon
+   public key from the project's Settings → API, and create an account.
+
+After that the career you are playing is mirrored up as you play — throttled to
+one upload every couple of minutes, plus one when you leave the tab — and every
+career on the account is listed on the main menu, so a machine that has never run
+the game can pick one up.
+
+The anon key is meant to be public; it is what every Supabase browser app ships.
+What keeps a career private is the policy, not the key. Saves go up gzipped: a
+real mid-season career is ~340 KB of JSON and ~50 KB on the wire.
 
 ## Running it locally
 
@@ -90,10 +111,12 @@ keep using the data files they already have.
 
 ## Checking it
 
-Three harnesses, no framework:
+Four harnesses, no framework:
 
 ```bash
+npm run check:all                        # all of the below
 npm run check:syntax                     # every module parses
+node tools/cloud_check.mjs               # cloud saves against a stand-in Supabase
 node tools/sim_check.mjs fc27 2000       # match engine against football's real rates
 node tools/season_check.mjs fc27 liverpool 2
 ```
@@ -104,6 +127,10 @@ real football; it prints `ok` or `OFF` per metric. `season_check` plays whole
 seasons and asserts the invariants that matter — every club plays the right number
 of games, goals scored equals goals conceded, points equal 3W+D, nobody develops
 implausibly, a signing actually completes, and a save survives a round trip.
+`cloud_check` stands a fake Supabase project up behind `fetch` and drives the real
+client through sign-up, sign-in, upload, download, delete and the awkward parts —
+an expired token, a 401 mid-request, a missing table, and two parallel calls that
+must not each spend the refresh token.
 
 ## Layout
 
@@ -112,7 +139,8 @@ index.html
 assets/css/game.css        the whole visual language
 src/core/                  rng, formatting, DOM helper, data loading
 src/game/                  tactics, match engine, season, transfers, progression,
-                           world (the save), persistence
+                           world (the save), persistence, cloud sync
+supabase/schema.sql        the one table and policy cloud saves need
 src/ui/                    shell, shared components, one module per screen
 tools/                     data build, badge harvest, dev server, test harnesses
 data/                      generated — the two editions

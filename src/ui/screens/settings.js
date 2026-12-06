@@ -3,8 +3,9 @@
 import { h, icon } from '../../core/dom.js';
 import { fmtDate } from '../../core/fmt.js';
 import { panel, pageHead, toast, modal, closeModal } from '../components.js';
-import { getSettings, setSetting, saveGame, exportSave, importSave, listSaves, deleteSave }
+import { getSettings, setSetting, saveGame, exportSave, listSaves, deleteSave }
   from '../../game/save.js';
+import { cloudPanel } from './cloud.js';
 
 export function renderSettings(app) {
   const g = app.game;
@@ -76,6 +77,8 @@ export function renderSettings(app) {
 
         panel('Saved careers', savesList(app)),
 
+        cloudPanel(app),
+
         panel('Where the data comes from', h('div.panel-body',
           h('p.tiny.dim', { style: { lineHeight: 1.7 } },
             'FC 27 squads and ratings come from a snapshot of EA\'s public player '
@@ -85,7 +88,8 @@ export function renderSettings(app) {
             + 'between rating, age and price in the FIFA 18 data.'),
           h('p.tiny.dim', { style: { lineHeight: 1.7, marginTop: '8px' } },
             'This is an unofficial fan project, not affiliated with or endorsed by '
-            + 'EA Sports or FIFA. Saves live in this browser only — nothing is uploaded.'))))));
+            + 'EA Sports or FIFA. Careers are saved in this browser; they only leave it '
+            + 'if you connect a Supabase project of your own above.'))))));
 }
 
 function savesList(app) {
