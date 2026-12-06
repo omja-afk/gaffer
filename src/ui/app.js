@@ -12,6 +12,7 @@ import { renderSquad } from './screens/squad.js';
 import { renderTable } from './screens/competition.js';
 import { renderCalendar } from './screens/calendar.js';
 import { renderStats } from './screens/stats.js';
+import { renderAcademy } from './screens/academy.js';
 import { renderMarket } from './screens/market.js';
 import { renderInbox } from './screens/inbox.js';
 import { renderBoard } from './screens/board.js';
@@ -27,6 +28,7 @@ const NAV = [
   { id: 'calendar', label: 'Calendar', icon: 'calendar', render: renderCalendar },
   { id: 'stats', label: 'Stats', icon: 'chart', render: renderStats },
   { id: 'market', label: 'Transfers', icon: 'transfer', render: renderMarket },
+  { id: 'academy', label: 'Academy', icon: 'train', render: renderAcademy },
   { id: 'inbox', label: 'Inbox', icon: 'mail', render: renderInbox, badge: (g) => g.unread() },
   { id: 'board', label: 'Board', icon: 'board', render: renderBoard },
   { id: 'settings', label: 'Options', icon: 'cog', render: renderSettings },

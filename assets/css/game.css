@@ -954,3 +954,31 @@ table.tbl tbody tr.me:hover { background: rgba(0,240,160,.12); }
 }
 .card-pip.y { background: var(--amber); }
 .card-pip.r { background: var(--red); color: #fff; }
+
+/* =======================================================================
+   Academy
+   ======================================================================= */
+
+/* Stars for a prospect's ability and ceiling. Half stars matter here: the
+   difference between a three and a three-and-a-half is the whole judgement. */
+/* Named apart from .stars, which already exists for club reputation and would
+   otherwise hand these its font size and spacing. */
+.starbar { display: inline-flex; gap: 2px; align-items: center; }
+.starbar i {
+  width: 11px; height: 11px; flex: none; display: block;
+  clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%,
+                     21% 91%, 32% 57%, 2% 35%, 39% 35%);
+}
+/* Not .full/.empty: `.empty` is already a global class with 34px of padding,
+   which made every unfilled star a 68px block. */
+.starbar i.s-on   { background: var(--gold); }
+.starbar i.s-half { background: linear-gradient(90deg, var(--gold) 50%, var(--panel-3) 50%); }
+.starbar i.s-off  { background: var(--panel-3); }
+
+/* The 1–5 level readout on an academy investment. */
+.lvl-bar { display: flex; gap: 4px; }
+.lvl-bar i {
+  flex: 1; height: 7px; border-radius: 2px; background: var(--panel-3);
+  border: 1px solid var(--line-soft);
+}
+.lvl-bar i.on { background: var(--acc); border-color: var(--acc); }

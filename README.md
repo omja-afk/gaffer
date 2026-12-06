@@ -29,6 +29,11 @@ rail on the left.
   sit behind it. Warns you about an illegal or daft XI.
 - **Matchday build-up** — opposition report, your side, and a team talk whose tone
   shifts the squad's morale, which the engine reads directly.
+- **Academy** — an intake each summer and scouts you send abroad, with every
+  prospect's ceiling shown as a range rather than a number: it narrows as your
+  coaches see more of him, and he leaves at twenty whether you were sure or not.
+  Facilities decide the class of player that comes through; youth coaching decides
+  how fast they grow.
 - **Stats** — your squad's season, the division's leaderboards (scorers, assists,
   ratings, man of the match, clean sheets, bookings), and how the team plays home
   against away.
@@ -129,6 +134,7 @@ npm run check:syntax                     # every module parses
 node tools/cloud_check.mjs               # cloud saves against a stand-in Supabase
 node tools/fixture_check.mjs             # the calendar is balanced and alternates
 node tools/deals_check.mjs               # loans in and out, renewals, counter-offers
+node tools/academy_check.mjs             # intake, scouting, promotion, ageing out
 node tools/sim_check.mjs fc27 2000       # match engine against football's real rates
 node tools/season_check.mjs fc27 liverpool 2
 ```

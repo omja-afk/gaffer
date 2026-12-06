@@ -32,6 +32,10 @@ import { evaluateLoan, takeLoan, buyLoanee, returnLoans, renewalTerms,
          offerRenewal, previewRenewal, counterIncoming, setListed,
          generateLoanOffers, acceptLoanOut, rejectLoanOut, loanedOut, recallLoan }
   from './deals.js';
+import { ACADEMY, academy, initAcademy, academySquad, runIntake, academyTick,
+         ageOutAcademy, promote as promoteYouth, release as releaseYouth,
+         sendScout, recallScout, upgrade as upgradeAcademy, potentialRange }
+  from './academy.js';
 
 export const SAVE_VERSION = 3;
 
@@ -83,6 +87,7 @@ export class Game {
       leagueId: league.id,
       leagueClubs,
       nextYouthId: 900000,
+      academy: initAcademy(),
       states: {},
       rosters: {},
       clubs: {},
@@ -140,6 +145,11 @@ export class Game {
 
     const g = new Game(data, save);
     g.save.rngState = rng.state();
+
+    // A career should not open with an empty academy: this is the group that came
+    // through the year before you arrived.
+    runIntake(g, rng);
+    g.save.academy.lastIntakeSeason = -1;
 
     // Pick a starting side for the user.
     g.autoSelect();
@@ -305,8 +315,13 @@ export class Game {
         const share = clamp(played[i] / maxMin, 0, 1);
         const b = this.base(+id);
         const change = weeklyDevelopment(ps, this.rng, {
-          minutesShare: share,
-          facility: 0.9 + (s.clubs[cid]?.boardConfidence ?? 0.6) * 0.2,
+          // Academy boys are not playing league football, so minutes cannot drive
+          // them; the youth coaching level does instead, which is what makes
+          // investing in it worth anything.
+          minutesShare: cid === ACADEMY ? 0.55 : share,
+          facility: cid === ACADEMY
+            ? 0.85 + (s.academy?.coaching ?? 2) * 0.11
+            : 0.9 + (s.clubs[cid]?.boardConfidence ?? 0.6) * 0.2,
           // Development happens attribute by attribute, so it needs the player's
           // own numbers and the position he is being developed as.
           base: b,
@@ -320,6 +335,7 @@ export class Game {
         }
       });
     }
+    academyTick(this, this.rng);
     this.payWages();
   }
 
@@ -674,6 +690,17 @@ export class Game {
   loanIn(playerId, offer) { return takeLoan(this, playerId, offer); }
   buyLoan(playerId) { return buyLoanee(this, playerId); }
   loanedOut() { return loanedOut(this); }
+
+  /* ----------------------------------------------------------- academy */
+
+  academy() { return academy(this); }
+  academySquad() { return academySquad(this); }
+  promoteYouth(id) { return promoteYouth(this, id); }
+  releaseYouth(id) { return releaseYouth(this, id); }
+  sendScout(region) { return sendScout(this, region); }
+  recallScout(region) { recallScout(this, region); }
+  upgradeAcademy(which) { return upgradeAcademy(this, which); }
+  potentialRange(ps) { return potentialRange(ps); }
   acceptLoanOut(offerId) { return acceptLoanOut(this, offerId); }
   rejectLoanOut(offerId) { rejectLoanOut(this, offerId); }
   recallLoan(playerId) { return recallLoan(this, playerId); }
@@ -1135,18 +1162,11 @@ export class Game {
     returnLoans(this);
     this.replenishSquads(rng);
 
-    // Academy intake.
-    const youth = generateYouth(this.club, rng, s.nextYouthId, randInt(rng, 3, 5));
-    s.nextYouthId += youth.length + 1;
-    s.youthPlayers = [...(s.youthPlayers || []), ...youth];
-    for (const y of youth) {
-      s.states[y.id] = initPlayerState(y, rng);
-      s.rosters[s.manager.clubId].push(y.id);
-    }
-    this.rebuildIndexes();
-    this.post('training', 'Academy intake',
-      `${youth.length} young players have come through from the academy. `
-      + `The pick of them looks like ${youth.slice().sort((a, b) => b.pot - a.pot)[0].name}.`);
+    // Academy: last year's group ages out, then this year's comes in. They go to
+    // the academy rather than straight into the first team — promoting them is a
+    // decision you make, not one the calendar makes for you.
+    ageOutAcademy(this);
+    runIntake(this, rng);
 
     // Fresh competitions.
     s.fixtures = buildFixtures(s.leagueClubs, rng);
