@@ -35,6 +35,7 @@ export function renderCalendar(app) {
                              gap: '16px' } },
       monthPanel(app, view),
       h('div.grid', { style: { gap: '12px' } },
+        windowPanel(app),
         nextUpPanel(app),
         monthSummary(app, view),
         keyPanel())));
@@ -158,6 +159,43 @@ function matchOn(g, day, me) {
 }
 
 /* ----------------------------------------------------------- side panels */
+
+/**
+ * The window, and how long you have.
+ *
+ * It is the clock every transfer decision is made against — "do I go back in
+ * for him" is a different question with four days left than with forty — and it
+ * was only ever a tinted block on the grid.
+ */
+function windowPanel(app) {
+  const g = app.game;
+  const cal = g.calendar;
+  const now = g.day;
+  const open = g.transferWindow();
+
+  // Either how long this window has left, or how long until the next one opens.
+  const next = (cal.transferWindows || [])
+    .filter((w) => w.from > now)
+    .sort((a, b) => a.from - b.from)[0];
+
+  const days = open ? (open.to - now) + 1 : next ? next.from - now : null;
+  const label = open ? 'Until the window shuts'
+    : next ? `Until the ${next.name.toLowerCase()} window opens`
+    : 'No window left this season';
+
+  return h('div.panel.winpanel',
+    h('h3', h('span', open ? `${open.name} window open` : 'Transfer window closed'),
+      h('div.grow'),
+      h(`span.chip.tiny${open ? '.good' : ''}`, open ? 'OPEN' : 'SHUT')),
+    h('div.panel-body', { style: { textAlign: 'center' } },
+      days == null
+        ? h('p.tiny.dim', label)
+        : h('div',
+            h('div.winpanel-n', String(days)),
+            h('div.tiny.muted.up', { style: { marginTop: '2px' } },
+              days === 1 ? 'Day' : 'Days'),
+            h('p.tiny.dim', { style: { marginTop: '8px' } }, label))));
+}
 
 function nextUpPanel(app) {
   const g = app.game;

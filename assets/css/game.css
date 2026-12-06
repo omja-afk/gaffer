@@ -1506,3 +1506,9 @@ select.input.sm { height: 27px; padding: 0 7px; font-size: 11.5px; }
   margin-top: 10px; font: 700 clamp(24px, 3.4vw, 34px)/1 var(--fd);
   color: var(--good); font-variant-numeric: tabular-nums;
 }
+
+/* How long you have in the window — the clock every transfer decision is made
+   against, which used to be nothing but a tint on the month grid. */
+.winpanel-n {
+  font: 700 46px/1 var(--fd); color: var(--acc); font-variant-numeric: tabular-nums;
+}
