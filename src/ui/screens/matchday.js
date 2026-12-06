@@ -2,8 +2,8 @@
  * touchline decisions — substitutions and a change of shape while it is happening. */
 
 import { h, icon, clear, mount } from '../../core/dom.js';
-import { crest, portrait, ovrPill, posPill, meter, modal, closeModal, toast }
-  from '../components.js';
+import { crest, portrait, ovrPill, posPill, meter, modal, closeModal, toast,
+         performanceList, performanceHeader } from '../components.js';
 import { MENTALITIES, PRESSING, FORMATIONS, fitRating } from '../../game/tactics.js';
 import { getSettings } from '../../game/save.js';
 
@@ -75,6 +75,7 @@ export function renderMatchday(app) {
 
   const drawSide = () => {
     clear(side);
+    app.matchRedraw = drawAll;
     side.appendChild(sidePanel(app, m, ui, drawAll));
   };
 
@@ -203,39 +204,58 @@ function possessionNow(m, which) {
   return Math.round((t[which] / total) * 100);
 }
 
+/**
+ * A side's squad as the games show it: the eleven, then whoever has come on,
+ * then the bench, with the position column as its own strip and the arrows
+ * marking each change. Picking a row puts that player in the card above it.
+ */
 function teamSheet(app, m, side) {
   const g = app.game;
   const isMine = side.club.id === g.save.manager.clubId;
+  const ui = app.matchUI;
+  const capId = isMine ? g.save.tactics?.captain : null;
 
-  const row = (p, onBench) => h('div', {
-    style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 14px',
-             borderBottom: '1px solid var(--line-soft)',
-             opacity: p.off ? 0.45 : 1 },
-  },
-    h('span.tiny.muted', { style: { width: '30px' } }, onBench ? 'SUB' : p.slot),
-    h('span', { style: { flex: 1, fontSize: '12.5px' } }, p.player.name),
-    p.goals ? h('span.chip.good.tiny', `${p.goals}⚽`) : null,
-    p.yellow === 1 ? h('span', { style: { color: 'var(--gold)' } }, '▮') : null,
-    p.red ? h('span', { style: { color: 'var(--red)' } }, '▮') : null,
-    !onBench ? h('div', { style: { width: '34px' } }, meter(p.stamina)) : null,
-    !onBench ? h('span.num.tiny', { style: { width: '24px', textAlign: 'right' } },
-      p.rating.toFixed(1)) : null);
+  // Starters first, then substitutes who are on, then the unused bench — which
+  // is the order the list is read in.
+  const rows = [];
+  for (const p of side.onPitch) {
+    rows.push({
+      id: p.player.id, player: p.player, pos: p.slot, name: p.player.name,
+      rating: p.rating, goals: p.goals || 0, assists: p.assists || 0,
+      yellow: p.yellow >= 1, red: !!p.red,
+      captain: p.player.id === capId,
+      minutes: p.minutes,
+      // cameOn is the minute he arrived, and starters simply do not have one.
+      onBench: p.cameOn > 0, cameOn: p.cameOn > 0, wentOff: !!p.off,
+    });
+  }
+  for (const b of side.bench) {
+    if (b.used) continue;
+    rows.push({
+      id: b.player.id, player: b.player, pos: b.player.pos, name: b.player.name,
+      rating: null, goals: 0, assists: 0, onBench: true,
+    });
+  }
 
-  return h('div',
-    h('div', side.onPitch.filter((p) => !p.off).map((p) => row(p, false))),
-    h('div.tiny.muted.up', { style: { padding: '10px 14px 4px' } },
-      `Bench · ${side.subsLeft} change${side.subsLeft === 1 ? '' : 's'} left`),
-    h('div', side.bench.filter((b) => !b.used).map((b) => row({
-      player: b.player, slot: b.player.pos, rating: 6, goals: 0, stamina: b.condition ?? 1,
-    }, true))),
+  if (ui.sheetSel == null || !rows.some((r) => r.id === ui.sheetSel)) {
+    ui.sheetSel = rows[0]?.id ?? null;
+  }
+  const sel = rows.find((r) => r.id === ui.sheetSel);
+
+  return h('div.md-sheet',
+    performanceHeader(sel?.player, sel, g.data),
+    performanceList(rows, {
+      selectedId: ui.sheetSel,
+      onSelect: (r) => { ui.sheetSel = r.id; app.matchRedraw?.(); },
+    }),
     isMine && !m.state.finished
       ? h('div', { style: { padding: '12px 14px' } },
           h('button.btn.pri', { style: { width: '100%' },
-            onclick: () => openSubs(app, m) }, icon('swap'), 'Make a substitution'))
+            onclick: () => openSubs(app, m) }, icon('swap'), 'Make a Substitution'))
       : null);
 }
 
-/* -------------------------------------------------------------- footer */
+/* ------------------------------------------------------------- controls */
 
 function footControls(app, m, ui, ctl) {
   const g = app.game;
@@ -453,21 +473,44 @@ function showFullTime(app, res, m) {
   const motm = res.motm ? g.base(res.motm.id) : null;
 
   const ratingTable = (side, label) => {
-    const lines = res.players[side].slice().sort((a, b) => b.rating - a.rating);
-    return h('div',
-      h('div.tiny.muted.up', { style: { marginBottom: '6px' } }, label),
-      h('table.tbl', h('tbody', lines.map((l) => {
-        const p = g.base(l.id);
-        return h('tr',
-          h('td', { style: { width: '42px' } }, posPill(l.slot)),
-          h('td', p?.name || '—'),
-          h('td.right', { style: { width: '54px' } },
-            l.goals ? h('span.chip.good.tiny', `${l.goals} ⚽`) : ''),
-          h('td.right', { style: { width: '46px' } },
-            h('span.num', { style: { color: ratingColour(l.rating) } }, l.rating.toFixed(1))));
-      }))));
-  };
+    const lines = res.players[side];
+    const starters = lines.filter((l) => !(l.cameOn > 0));
+    const subs = lines.filter((l) => l.cameOn > 0);
+    const offIds = new Set((res.subs?.[side] || []).map((x) => x.off));
 
+    const rows = [...starters, ...subs].map((l) => ({
+      id: l.id,
+      player: g.player(l.id) || g.base(l.id),
+      pos: l.slot,
+      name: g.base(l.id)?.name || '—',
+      rating: l.rating,
+      goals: l.goals || 0,
+      assists: l.assists || 0,
+      yellow: l.yellow >= 1,
+      red: !!l.red,
+      minutes: l.minutes,
+      onBench: l.cameOn > 0,
+      cameOn: l.cameOn > 0,
+      wentOff: offIds.has(l.id),
+    }));
+
+    const state = { sel: rows[0]?.id ?? null };
+    const host = h('div');
+    const draw = () => {
+      clear(host);
+      const sel = rows.find((r) => r.id === state.sel);
+      host.append(
+        h('div.tiny.muted.up', { style: { marginBottom: '6px' } }, label),
+        h('div.panel', { style: { overflow: 'hidden' } },
+          performanceHeader(sel?.player, sel, g.data),
+          performanceList(rows, {
+            selectedId: state.sel,
+            onSelect: (r) => { state.sel = r.id; draw(); },
+          })));
+    };
+    draw();
+    return host;
+  };
   modal({
     title: 'Full time',
     size: 'wide',

@@ -372,3 +372,89 @@ export function subTabs(current, onPick, tabs) {
       { onclick: () => onPick(id) },
       label, count ? h('span.subtab-n', String(count)) : null)));
 }
+
+/* --------------------------------------------------- performance list */
+
+/** The colour a match rating is shown in: mint, peach, magenta. */
+export const matchRatingColour = (r) =>
+  (r >= 8 ? 'var(--r-elite)' : r >= 7 ? 'var(--r-great)'
+   : r >= 6.2 ? 'var(--r-good)' : 'var(--r-poor)');
+
+/**
+ * The in-match squad list: position, name, rating, goals, assists, with a
+ * highlighted row and the arrows that say who went off for whom.
+ *
+ * `rows` are {id, pos, name, rating, goals, assists, onBench, cameOn, wentOff,
+ * yellow, red, captain}. `opts.selectedId` highlights one, `opts.onSelect` is
+ * called with a row when it is clicked.
+ */
+export function performanceList(rows, opts = {}) {
+  const { selectedId = null, onSelect = null, showAssists = true } = opts;
+
+  const head = h('div.perf-head',
+    h('span.perf-pos', 'Pos'),
+    h('span.perf-name', 'Name'),
+    h('span.perf-sub'),
+    h('span.perf-mr', 'MR'),
+    h('span.perf-g', 'G'),
+    showAssists ? h('span.perf-ast', 'Ast') : null);
+
+  const body = rows.map((r) => {
+    const sel = selectedId != null && r.id === selectedId;
+    const row = h(`div.perf-row${sel ? '.on' : ''}${r.onBench ? '.bench' : ''}`,
+      h('span.perf-pos', r.pos || '—'),
+      h('span.perf-name',
+        r.captain ? h('i.perf-cap', { title: 'Captain' }) : null,
+        r.name,
+        r.yellow ? h('i.perf-booking.y', { title: 'Booked' }) : null,
+        r.red ? h('i.perf-booking.r', { title: 'Sent off' }) : null),
+      // Both arrows together is how the games mark a change: one player out,
+      // one in, on the row of each.
+      h('span.perf-sub',
+        r.wentOff ? h('i.perf-arr.off', '◀') : null,
+        r.cameOn ? h('i.perf-arr.on', '▶') : null),
+      h('span.perf-mr', { style: { color: matchRatingColour(r.rating ?? 0) } },
+        r.rating == null ? '—' : r.rating.toFixed(1)),
+      h('span.perf-g', String(r.goals ?? 0)),
+      showAssists ? h('span.perf-ast', String(r.assists ?? 0)) : null);
+    if (onSelect) {
+      row.style.cursor = 'pointer';
+      row.addEventListener('click', () => onSelect(r));
+    }
+    return row;
+  });
+
+  return h('div.perf', head, h('div.perf-body', body));
+}
+
+/**
+ * The card above that list: who is selected, his rating as a ring.
+ * `data` is the edition, for the portrait and crest.
+ */
+export function performanceHeader(player, row, data) {
+  if (!player) return h('div.perf-card.empty-card', h('span.tiny.muted', 'Select a player'));
+  const r = row?.rating ?? 0;
+  const pct = Math.max(0, Math.min(1, r / 10));
+  const C = 2 * Math.PI * 26;
+  const colour = matchRatingColour(r);
+
+  const ring = h('div.perf-ring');
+  ring.innerHTML = `
+    <svg viewBox="0 0 60 60" width="60" height="60">
+      <circle cx="30" cy="30" r="26" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="4"/>
+      <circle cx="30" cy="30" r="26" fill="none" stroke="${colour}" stroke-width="4"
+              stroke-linecap="round" stroke-dasharray="${(pct * C).toFixed(1)} ${C.toFixed(1)}"
+              transform="rotate(-90 30 30)"/>
+    </svg>`;
+  ring.appendChild(h('b', { style: { color: colour } }, r ? r.toFixed(1) : '—'));
+
+  return h('div.perf-card',
+    h('div.perf-ovr', h('b', String(player.ovr ?? '—')), h('span', 'OVR')),
+    portrait(player, 62, data),
+    h('div.perf-who',
+      h('div.perf-first', player.name.split(' ').slice(0, -1).join(' ') || ' '),
+      h('div.perf-last', player.name.split(' ').slice(-1)[0]),
+      h('div.tiny.muted', `${row?.pos || player.pos}`
+        + (row?.minutes != null ? ` · ${row.minutes}'` : ''))),
+    ring);
+}

@@ -521,6 +521,9 @@ function result(state) {
     stats: { home: h.stats, away: a.stats },
     events: state.events,
     players: { home: all(h), away: all(a) },
+    // Who went off for whom. The player lines alone cannot say it: a man who was
+    // substituted is still in onPitch, just with off set.
+    subs: { home: h.subsMade.slice(), away: a.subsMade.slice() },
     motm: motm ? { id: motm.player.id, rating: motm.rating,
                    side: h.onPitch.includes(motm) ? 'home' : 'away' } : null,
     scorers: state.events.filter((e) => e.type === 'goal')

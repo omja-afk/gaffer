@@ -1071,3 +1071,105 @@ table.tbl tbody tr.me:hover { background: rgba(243,175,156,.13); }
 .sub-off { color: var(--r-poor); font-weight: 600; font-size: 13px; }
 .sub-on  { color: var(--good);   font-weight: 600; font-size: 13px; }
 .sub-arrow { color: var(--ink-3); font-size: 15px; }
+
+/* =======================================================================
+   Performance list — the in-match squad list
+   ======================================================================= */
+
+.perf { display: flex; flex-direction: column; min-height: 0; }
+
+/* One grid template shared by the header and every row, so the columns line up
+   without the header having to know anything about the rows. */
+.perf-head, .perf-row {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) 34px 46px 30px 34px;
+  align-items: center;
+}
+.perf-head {
+  padding: 0 12px 7px 0; border-bottom: 1px solid var(--line);
+}
+.perf-head span {
+  font-family: var(--fd); font-size: 10.5px; letter-spacing: .14em;
+  text-transform: uppercase; color: var(--ink-3);
+}
+.perf-head .perf-mr, .perf-head .perf-g, .perf-head .perf-ast { text-align: right; }
+.perf-head .perf-pos { padding-left: 12px; }
+
+.perf-body { overflow-y: auto; min-height: 0; }
+.perf-row {
+  padding: 0 12px 0 0; min-height: 40px;
+  border-bottom: 1px solid var(--line-soft);
+  transition: background .12s;
+}
+.perf-row:hover { background: rgba(255,255,255,.035); }
+/* The selected row runs the full width, position cell included, the way the
+   reference does it. */
+.perf-row.on { background: var(--hi); }
+.perf-row.on .perf-pos,
+.perf-row.on .perf-name,
+.perf-row.on .perf-g,
+.perf-row.on .perf-ast { color: #2a1410; }
+.perf-row.on .perf-mr { color: #2a1410 !important; }
+
+.perf-pos {
+  font-family: var(--fd); font-size: 13px; letter-spacing: .07em; color: var(--ink);
+  background: var(--panel-2); align-self: stretch; display: flex; align-items: center;
+  padding-left: 12px;
+}
+.perf-row.on .perf-pos { background: var(--hi); }
+/* A substitute's position reads quieter than a starter's. */
+.perf-row.bench .perf-pos { color: var(--ink-3); }
+.perf-row.bench .perf-name { color: var(--ink-2); }
+
+.perf-name {
+  font-size: 13px; font-weight: 600; padding-left: 12px; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  display: flex; align-items: center; gap: 6px;
+}
+.perf-cap {
+  width: 13px; height: 13px; border-radius: 50%; flex: none;
+  background: var(--gold); box-shadow: inset 0 0 0 2px rgba(0,0,0,.35);
+}
+/* Named apart from .perf-card, which is the header above the list: one class
+   for both meant every booking rendered as a padded gradient block. */
+.perf-booking { width: 9px; height: 12px; border-radius: 1px; flex: none; }
+.perf-booking.y { background: var(--gold); }
+.perf-booking.r { background: var(--red); }
+
+.perf-sub { display: flex; align-items: center; gap: 2px; }
+.perf-arr { font-size: 11px; font-style: normal; line-height: 1; }
+.perf-arr.off { color: var(--good); }
+.perf-arr.on  { color: var(--r-poor); }
+
+.perf-mr { font-family: var(--fd); font-size: 17px; font-weight: 700; text-align: right; }
+.perf-g, .perf-ast {
+  font-family: var(--fd); font-size: 15px; text-align: right; color: var(--ink);
+}
+
+/* the card above the list ----------------------------------------------- */
+.perf-card-wrap { }
+.perf-card {
+  display: flex; align-items: center; gap: 14px; padding: 12px 14px;
+  background: linear-gradient(100deg, var(--panel-2), var(--panel));
+  border-bottom: 1px solid var(--line);
+}
+.perf-card.empty-card { justify-content: center; padding: 26px; }
+.perf-ovr { text-align: center; flex: none; }
+.perf-ovr b {
+  display: block; font-family: var(--fd); font-size: 30px; font-weight: 700; line-height: 1;
+}
+.perf-ovr span {
+  font-family: var(--fd); font-size: 9.5px; letter-spacing: .16em; color: var(--ink-3);
+}
+.perf-card .portrait { border-radius: 3px; flex: none; }
+.perf-who { flex: 1; min-width: 0; }
+.perf-first { font-size: 12.5px; color: var(--ink-2); line-height: 1.1; }
+.perf-last {
+  font-family: var(--fd); font-size: 24px; font-weight: 700; text-transform: uppercase;
+  line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.perf-ring { position: relative; width: 60px; height: 60px; flex: none; }
+.perf-ring b {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font-family: var(--fd); font-size: 19px; font-weight: 700;
+}
