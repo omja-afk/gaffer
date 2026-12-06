@@ -135,6 +135,7 @@ node tools/cloud_check.mjs               # cloud saves against a stand-in Supaba
 node tools/fixture_check.mjs             # the calendar is balanced and alternates
 node tools/deals_check.mjs               # loans in and out, renewals, counter-offers
 node tools/academy_check.mjs             # intake, scouting, promotion, ageing out
+node tools/palette_check.mjs             # contrast, surface depth, the rating ramp
 node tools/sim_check.mjs fc27 2000       # match engine against football's real rates
 node tools/season_check.mjs fc27 liverpool 2
 ```
@@ -176,6 +177,11 @@ Design notes worth knowing before changing things:
   `src/game/development.js`.
 - **Static data never changes during a save.** Everything mutable lives in the save
   and refers back by id.
+- **The palette is solved from contrast requirements, not chosen.** `tools/palette_check.mjs`
+  holds it to them: WCAG for "can you read this", CIELAB distance for "are these two
+  accents saying different things" — a luminance ratio is the wrong tool for the
+  second, since lime and cyan at the same lightness score near 1.0 and are obviously
+  different colours.
 - **Every roll goes through a seeded RNG.** A save stores its seed and draw counter,
   so you cannot reroll a bad result by refreshing.
 
