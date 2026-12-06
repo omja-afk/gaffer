@@ -1,16 +1,27 @@
-/* Inbox: board messages, transfer news, injuries, results. */
+/* The inbox: board messages, transfer business, injuries, results and the
+ * academy, with the list on the left and the message beside it.
+ *
+ * The filters are the screen's sub-tabs rather than a row of small buttons,
+ * because on a busy save the only way to find anything is to narrow by kind. */
 
 import { h, icon } from '../../core/dom.js';
 import { fmtDate } from '../../core/fmt.js';
-import { panel, pageHead } from '../components.js';
+import { panel, pageHead, statStrip, subTabs } from '../components.js';
 
 const ICONS = { board: 'board', transfer: 'transfer', injury: 'injury',
                 result: 'ball', training: 'train', news: 'doc' };
+
+const KINDS = [
+  ['board', 'Board'], ['transfer', 'Transfers'], ['injury', 'Injuries'],
+  ['result', 'Results'], ['training', 'Academy'],
+];
 
 export function renderInbox(app) {
   const g = app.game;
   const filter = app.inboxFilter || (app.inboxFilter = 'all');
   const all = g.save.inbox;
+  const unread = all.filter((m) => !m.read).length;
+
   const items = filter === 'all' ? all
     : filter === 'unread' ? all.filter((m) => !m.read)
     : all.filter((m) => m.kind === filter);
@@ -19,35 +30,52 @@ export function renderInbox(app) {
   const selected = all.find((m) => m.id === selectedId) || items[0];
   if (selected) selected.read = true;
 
-  const btn = (id, label) => h(`button.btn.sm${filter === id ? '.on' : ''}`,
-    { onclick: () => { app.inboxFilter = id; app.refresh(); } }, label);
+  const countOf = (kind) => all.filter((m) => m.kind === kind && !m.read).length;
+  const latest = all[0];
 
   return h('div',
-    pageHead('Inbox', `${all.filter((m) => !m.read).length} unread`,
-      h('div', { style: { display: 'flex', gap: '5px' } },
-        btn('all', 'All'), btn('unread', 'Unread'), btn('board', 'Board'),
-        btn('transfer', 'Transfers'), btn('injury', 'Injuries'), btn('result', 'Results')),
+    pageHead('Inbox', `${all.length} message${all.length === 1 ? '' : 's'}`,
       h('button.btn.sm', {
+        disabled: !unread,
         onclick: () => { all.forEach((m) => { m.read = true; }); app.refresh(); },
       }, 'Mark all read')),
 
-    h('div.grid.g-side',
-      h('div.panel', { style: { maxHeight: '72vh', overflowY: 'auto' } },
-        items.length ? items.map((m) => h(
-          `div.mail${m.read ? '' : '.unread'}`,
-          { style: m.id === selected?.id ? { background: 'rgba(0,240,160,.1)' } : {},
-            onclick: () => { app.inboxSel = m.id; app.refresh(); } },
-          h(`div.mail-ic.${m.kind}`, icon(ICONS[m.kind] || 'doc')),
-          h('div.mail-b', h('b', m.title),
-            h('p', m.body.length > 90 ? m.body.slice(0, 90) + '…' : m.body),
-            h('div.when', fmtDate(g.startYear, m.day, 'short')))))
-          : h('div.empty', 'Nothing here.')),
+    statStrip(
+      ['Unread', String(unread), unread ? 'var(--acc)' : 'var(--ink-3)',
+        unread ? 'waiting on you' : 'all caught up'],
+      ['From the board', String(countOf('board')),
+        countOf('board') ? 'var(--amber)' : null, 'unread'],
+      ['Transfers', String(countOf('transfer')), null, 'unread'],
+      ['Injuries', String(countOf('injury')),
+        countOf('injury') ? 'var(--red)' : null, 'unread'],
+      ['Latest', latest ? fmtDate(g.startYear, latest.day, 'short') : '—', null,
+        latest ? latest.title.slice(0, 26) : 'nothing yet']),
+
+    subTabs(filter, (id) => { app.inboxFilter = id; app.inboxSel = null; app.refresh(); },
+      [['all', 'All', all.length], ['unread', 'Unread', unread],
+       ...KINDS.map(([id, label]) => [id, label, countOf(id)])]),
+
+    h('div.grid.g-side', { style: { alignItems: 'start' } },
+      h('div.panel', { style: { maxHeight: '68vh', overflowY: 'auto' } },
+        items.length
+          ? items.map((m) => h(
+              `div.mail${m.read ? '' : '.unread'}${m.id === selected?.id ? '.on' : ''}`,
+              { onclick: () => { app.inboxSel = m.id; app.refresh(); } },
+              h(`div.mail-ic.${m.kind}`, icon(ICONS[m.kind] || 'doc')),
+              h('div.mail-b',
+                h('b', m.title),
+                h('p', m.body.length > 92 ? m.body.slice(0, 92) + '…' : m.body),
+                h('div.when', fmtDate(g.startYear, m.day, 'short')))))
+          : h('div.empty', 'Nothing of that kind.')),
 
       selected
         ? h('div.panel',
-            h('h3', h('span', selected.title), h('div.grow'),
+            h('h3',
+              h('span', { style: { color: 'var(--acc)' } },
+                icon(ICONS[selected.kind] || 'doc', 16)),
+              h('span', selected.title), h('div.grow'),
               h('span.tiny.muted', fmtDate(g.startYear, selected.day))),
             h('div.panel-body',
-              h('p', { style: { lineHeight: 1.75, fontSize: '14px' } }, selected.body)))
+              h('p', { style: { lineHeight: 1.8, fontSize: '14px' } }, selected.body)))
         : h('div.panel', h('div.empty', 'Select a message.'))));
 }

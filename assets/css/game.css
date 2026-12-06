@@ -405,7 +405,13 @@ table.tbl tbody tr.me:hover { background: rgba(0,240,160,.12); }
 /* inbox ------------------------------------------------------------------ */
 .mail { display: flex; gap: 12px; padding: 11px 14px; border-bottom: 1px solid var(--line-soft); cursor: pointer; }
 .mail:hover { background: rgba(255,255,255,.03); }
-.mail.unread { background: rgba(0,240,160,.045); }
+/* Unread is a left edge, not a wash: with the selected row also tinted, two
+   overlapping background colours were impossible to tell apart. */
+.mail { border-left: 3px solid transparent; }
+.mail.unread { border-left-color: var(--acc); }
+.mail.unread .mail-b b { color: #fff; }
+.mail.on { background: rgba(0,240,160,.11); }
+.mail.on .mail-b b { color: var(--acc); }
 .mail-ic {
   width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 3px;
   background: var(--panel-2);
@@ -982,3 +988,17 @@ table.tbl tbody tr.me:hover { background: rgba(0,240,160,.12); }
   border: 1px solid var(--line-soft);
 }
 .lvl-bar i.on { background: var(--acc); border-color: var(--acc); }
+
+/* Confidence gauge on the board screen ---------------------------------- */
+.gauge {
+  position: relative; height: 10px; border-radius: 2px; overflow: hidden;
+  background: var(--panel-3); border: 1px solid var(--line-soft);
+}
+.gauge i { display: block; height: 100%; transition: width .25s; }
+/* The line the board starts thinking about a change at — worth seeing before
+   you are under it, not after. */
+.gauge .gauge-mark {
+  position: absolute; top: -2px; bottom: -2px; width: 2px;
+  background: repeating-linear-gradient(180deg,
+    rgba(255,255,255,.75) 0 2px, transparent 2px 4px);
+}
