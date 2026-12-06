@@ -49,7 +49,7 @@ export const ATTR_GROUPS = [
 
 /* Bumped whenever tools/build_data.py changes what it writes. Without it a browser
  * that has the old data files cached keeps using them after a redeploy. */
-export const DATA_VERSION = '3';
+export const DATA_VERSION = '4';
 
 const cache = new Map();
 

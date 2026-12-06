@@ -145,7 +145,7 @@ export function applyMatchToPlayer(ps, line, rng) {
   // A good performance nudges development along. This shares the `xp` counter with
   // weeklyDevelopment, so it has to be on the same scale — a full match played well
   // is worth a fraction of a rating point's progress, not most of one.
-  ps.xp += (line.minutes / 90) * Math.max(0, line.rating - 6.6) * 0.012;
+  ps.xp += (line.minutes / 90) * Math.max(0, line.rating - 6.6) * 0.008;
 
   // Suspensions: five bookings, or a straight red.
   if (line.yellow >= 1) {
@@ -190,11 +190,19 @@ export function weeklyDevelopment(ps, rng, ctx = {}) {
   delta *= 0.8 + ps.morale * 0.4;
   if (ps.injury) delta *= 0.15;
 
-  // Decline, steepening with age: about a point and a half a season at 33, four or
-  // more by 36. A player who has stopped playing falls away faster.
+  // Ceiling on how fast anyone can improve: a little over six rating points in a
+  // season. Without it a 16-year-old with twenty points of headroom who plays every
+  // week closes most of that gap in one year.
+  delta = Math.min(delta, 0.15);
+
+  // Decline, steepening with age: around a point a season at 31, two or so at 34,
+  // three by 37. A player who has stopped playing falls away faster, and the very
+  // best manage their decline better than squad players do.
   if (age >= 30) {
     const over = age - 29;
-    delta -= 0.0022 * over * over * (0.7 + (1 - minutesShare) * 0.5);
+    const resilience = ps.ovr >= 84 ? 0.55 : ps.ovr >= 78 ? 0.75 : 1;
+    delta -= 0.009 * over * (1 + over * 0.04) * resilience
+             * (0.75 + (1 - minutesShare) * 0.45);
   }
 
   ps.xp += delta + (rng() - 0.5) * 0.02;

@@ -294,9 +294,39 @@ def lookup(curve, age, ovr, default):
     return default
 
 
-# How much a league inflates what a player there is worth and paid. FIFA 18's own
-# values already bake this in; FC 27's modelled ones need it applied explicitly.
+# How much a league inflates what a player there is worth and paid, and how rich its
+# clubs are. FIFA 18's own values already bake the first part in; FC 27's modelled
+# ones need it applied explicitly. Either way the tier also drives club budgets,
+# reputation and prize money, so BOTH editions' league names have to appear here --
+# a name that is missing silently falls back to DEFAULT_TIER, which left every
+# FIFA 18 club, Real Madrid included, on a bottom-division budget.
 LEAGUE_TIER = {
+    # --- FIFA 18 league names ---
+    "English Premier League": 1.45, "Spanish Primera División": 1.25,
+    "Italian Serie A": 1.18, "German Bundesliga": 1.18, "French Ligue 1": 1.08,
+    "Portuguese Primeira Liga": 0.92, "Holland Eredivisie": 0.9,
+    "Turkish Süper Lig": 0.8, "English Championship": 0.78,
+    "Russian Premier League": 0.78, "USA Major League Soccer": 0.72,
+    "Belgian First Division A": 0.7, "Mexican Liga MX": 0.6,
+    "Campeonato Brasileiro Série A": 0.62, "Argentinian Superliga": 0.45,
+    "Spanish Segunda División": 0.62, "German 2. Bundesliga": 0.6,
+    "Italian Serie B": 0.58, "French Ligue 2": 0.52, "English League One": 0.3,
+    "English League Two": 0.18, "German 3. Liga": 0.3, "Scottish Premiership": 0.45,
+    "Polish Ekstraklasa": 0.5, "Swedish Allsvenskan": 0.42,
+    "Norwegian Eliteserien": 0.4, "Danish Superliga": 0.58,
+    "Swiss Super League": 0.6, "Austrian Football Bundesliga": 0.5,
+    "Japanese J1 League": 0.5, "Korean K League Classic": 0.4,
+    "Chinese Super League": 0.42, "Chilian Primera División": 0.35,
+    "Colombian Primera A": 0.35, "Australian Hyundai A-League": 0.35,
+    "Greek Super League": 0.4, "Czech Republic Gambrinus Liga": 0.4,
+    "Ukrainian Premier League": 0.45, "Romanian Liga I": 0.3,
+    "South African Premier Division": 0.25, "Saudi Abdul L. Jameel League": 0.4,
+    "Republic of Ireland Airtricity League": 0.2, "Finnish Veikkausliiga": 0.22,
+    "Croatian Prva HNL": 0.3, "Hungarian Nemzeti Bajnokság I": 0.25,
+    "Turkish 1. Lig": 0.3, "Rep. of Ireland Airtricity League": 0.2,
+    "Saudi Professional League": 0.4, "Rep. Ireland Premier Division": 0.2,
+
+    # --- EA SPORTS FC 27 league names ---
     "Premier League": 1.45, "LALIGA EA SPORTS": 1.25, "Serie A Enilive": 1.18,
     "Bundesliga": 1.18, "Ligue 1 McDonald's": 1.08, "Liga Portugal": 0.92,
     "Eredivisie": 0.9, "ROSHN Saudi League": 1.0, "Trendyol Süper Lig": 0.8,
@@ -307,6 +337,7 @@ LEAGUE_TIER = {
     "CONMEBOL Sudamericana": 0.5, "LPF": 0.45, "Liga BBVA MX": 0.6,
     "EFL League One": 0.3, "EFL League Two": 0.18, "3. Liga": 0.3,
     "K League 1": 0.4, "CSL": 0.42, "Allsvenskan": 0.42, "Eliteserien": 0.4,
+    "Metropolitan Division": 0.55, "Ö. Bundesliga": 0.5, "Isuzu UTE A League": 0.35,
 }
 DEFAULT_TIER = 0.4
 
@@ -633,10 +664,31 @@ def main():
         p["wage"] = round_wage(p["wage"] or 500)
 
     print("Writing editions...")
-    write_edition("fc27", "EA SPORTS FC 27", "2026/27", fc27, badges)
-    write_edition("fifa18", "FIFA 18", "2017/18", f18, badges)
+    fc27_leagues = write_edition("fc27", "EA SPORTS FC 27", "2026/27", fc27, badges)
+    f18_leagues = write_edition("fifa18", "FIFA 18", "2017/18", f18, badges)
+
+    warn_untiered(fc27_leagues, "fc27")
+    warn_untiered(f18_leagues, "fifa18")
 
     check_calibration(fc27, f18)
+
+
+def warn_untiered(leagues, edition):
+    """A playable league with no LEAGUE_TIER entry silently gets DEFAULT_TIER.
+
+    That is how every FIFA 18 club once ended up on a bottom-division budget: the
+    tier table only had the FC 27 spellings. Loud is better than silent here.
+    """
+    missing = [l["name"] for l in leagues
+               if l["playable"] and l["name"] not in LEAGUE_TIER]
+    if not missing:
+        return
+    print(f"\n  !! {edition}: {len(missing)} playable league(s) have no LEAGUE_TIER "
+          f"entry and fell back to {DEFAULT_TIER}:")
+    for n in missing:
+        print(f"       {n!r}")
+    print("     Budgets, reputation and prize money there will be wrong. "
+          "Add them to LEAGUE_TIER.")
 
 
 def check_calibration(fc27, f18):

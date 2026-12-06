@@ -400,7 +400,18 @@ export class Game {
   buildSide(clubId, isHome, opts = {}) {
     const club = this.data.clubById.get(clubId);
     const isUser = clubId === this.save.manager.clubId;
-    const squad = this.roster(clubId).filter((p) => p.available !== false);
+    const full = this.roster(clubId);
+    let squad = full.filter((p) => p.available !== false);
+
+    // Last resort: a club short of eleven fit players still has to put out a side.
+    // Suspended players come back in before injured ones.
+    if (squad.length < 11) {
+      const extras = full
+        .filter((p) => !squad.includes(p))
+        .sort((a, b) => (a.live?.injury ? 1 : 0) - (b.live?.injury ? 1 : 0)
+                     || b.ovr - a.ovr);
+      squad = squad.concat(extras.slice(0, 11 - squad.length));
+    }
     const cs = this.save.clubs[clubId] || { formation: '4-2-3-1', boardConfidence: 0.6 };
 
     let tactics;
@@ -697,17 +708,15 @@ export class Game {
     const fromId = ps.clubId;
     const toId = s.manager.clubId;
 
-    if (s.rosters[fromId]) s.rosters[fromId] = s.rosters[fromId].filter((id) => id !== playerId);
     if (s.clubs[fromId]) s.clubs[fromId].budget += fee;
 
-    ps.clubId = toId;
+    this.movePlayer(playerId, toId);
     ps.contract = { wage: terms.wage, years: terms.years, release: terms.release || 0 };
     ps.listed = false;
     ps.unhappy = null;
     ps.morale = clamp(ps.morale + 0.12, 0, 1);
     ps.season = blankSeason();
 
-    s.rosters[toId] = [...(s.rosters[toId] || []), playerId];
     s.clubs[toId].budget -= fee;
     s.finance.spend.push({ day: s.day, kind: 'transfer', amount: fee, playerId });
 
@@ -728,12 +737,10 @@ export class Game {
     const b = this.base(off.playerId);
     if (!ps) return false;
 
-    s.rosters[s.manager.clubId] = s.rosters[s.manager.clubId].filter((id) => id !== off.playerId);
     s.clubs[s.manager.clubId].budget += off.fee;
     s.finance.income.push({ day: s.day, kind: 'transfer', amount: off.fee, playerId: off.playerId });
 
-    ps.clubId = off.fromClubId;
-    if (s.rosters[off.fromClubId]) s.rosters[off.fromClubId].push(off.playerId);
+    this.movePlayer(off.playerId, off.fromClubId);
     s.offersIn = s.offersIn.filter((o) => o.id !== offerId);
 
     this.post('transfer', `Sold: ${b?.name}`,
@@ -744,6 +751,29 @@ export class Game {
 
   rejectOffer(offerId) {
     this.save.offersIn = this.save.offersIn.filter((o) => o.id !== offerId);
+  }
+
+  /**
+   * The single way a player changes club.
+   *
+   * It removes him from every roster before adding him to the new one. Doing it
+   * any other way is how a player ends up on two squad lists at once — which is
+   * silent until he is developed, paid and picked twice.
+   */
+  movePlayer(playerId, toClubId) {
+    const s = this.save;
+    const id = +playerId;
+    for (const cid in s.rosters) {
+      const roster = s.rosters[cid];
+      const at = roster.indexOf(id);
+      if (at >= 0) roster.splice(at, 1);
+    }
+    const ps = s.states[id];
+    if (ps) ps.clubId = toClubId;
+    if (toClubId) {
+      if (!s.rosters[toClubId]) s.rosters[toClubId] = [];
+      if (!s.rosters[toClubId].includes(id)) s.rosters[toClubId].push(id);
+    }
   }
 
   /** Create live state for a player from outside the tracked division. */
@@ -789,6 +819,7 @@ export class Game {
 
   aiMarketRound() {
     const s = this.save;
+    const movedThisRound = new Set();
     const pool = [];
     for (const cid of s.leagueClubs) {
       if (cid === s.manager.clubId) continue;
@@ -811,20 +842,26 @@ export class Game {
       for (const mv of moves) {
         const ps = s.states[mv.playerId];
         if (!ps || ps.clubId === s.manager.clubId) continue;   // never take ours silently
-        const fromRoster = s.rosters[mv.from];
+        if (movedThisRound.has(mv.playerId)) continue;
+
+        // The candidate pool is built once per round, so mv.from can already be
+        // stale by the time this move is applied. The live state is the truth.
+        const fromId = ps.clubId;
+        if (!fromId || fromId === mv.to) continue;
+        const fromRoster = s.rosters[fromId];
         if (!fromRoster || fromRoster.length <= 18) continue;
-        s.rosters[mv.from] = fromRoster.filter((id) => id !== mv.playerId);
-        s.rosters[mv.to] = [...(s.rosters[mv.to] || []), mv.playerId];
-        ps.clubId = mv.to;
+
+        this.movePlayer(mv.playerId, mv.to);
+        movedThisRound.add(mv.playerId);
         ps.contract.wage = mv.wage;
         cs.budget -= mv.fee;
-        s.clubs[mv.from].budget += mv.fee;
+        if (s.clubs[fromId]) s.clubs[fromId].budget += mv.fee;
 
         const b = this.base(mv.playerId);
         if (b && ps.ovr >= 76) {
           this.post('transfer', `${b.name} on the move`,
             `${this.data.clubById.get(mv.to)?.name} have signed ${b.name} from `
-            + `${this.data.clubById.get(mv.from)?.name} for €${(mv.fee / 1e6).toFixed(1)}m.`);
+            + `${this.data.clubById.get(fromId)?.name} for €${(mv.fee / 1e6).toFixed(1)}m.`);
         }
       }
     }
@@ -950,6 +987,8 @@ export class Game {
       }
     }
 
+    this.replenishSquads(rng);
+
     // Academy intake.
     const youth = generateYouth(this.club, rng, s.nextYouthId, randInt(rng, 3, 5));
     s.nextYouthId += youth.length + 1;
@@ -1002,6 +1041,72 @@ export class Game {
     this.post('board', `${this.seasonLabel} — the brief`,
       `A new season. The board's expectation: `
       + `${s.clubs[s.manager.clubId].objective.text}.`);
+  }
+
+  /**
+   * Keep every club able to field a side.
+   *
+   * Retirements and expiring contracts drain squads every summer. AI clubs do not
+   * shop for themselves out of season, so without this they shrink year on year
+   * until a team turns up with nine players.
+   */
+  replenishSquads(rng) {
+    const s = this.save;
+    const MIN_SQUAD = 20;
+
+    // Everyone out of contract is available to everyone.
+    const freeAgents = Object.keys(s.states)
+      .map(Number)
+      .filter((id) => !s.states[id].clubId)
+      .sort((a, b) => s.states[b].ovr - s.states[a].ovr);
+
+    for (const cid of s.leagueClubs) {
+      const roster = s.rosters[cid] || (s.rosters[cid] = []);
+      if (roster.length >= MIN_SQUAD) continue;
+      const club = this.data.clubById.get(cid);
+      const isUser = cid === s.manager.clubId;
+      let signed = 0;
+
+      // Sign free agents a club of this standing could plausibly attract.
+      while (roster.length < MIN_SQUAD && freeAgents.length) {
+        const idx = freeAgents.findIndex((id) => {
+          const ps = s.states[id];
+          return ps && !ps.clubId && ps.ovr <= club.rep * 0.9 + 12;
+        });
+        if (idx < 0) break;
+        const id = freeAgents.splice(idx, 1)[0];
+        const ps = s.states[id];
+        this.movePlayer(id, cid);
+        ps.contract = {
+          wage: Math.round(ps.contract.wage * 0.95 / 500) * 500,
+          years: randInt(rng, 1, 3),
+          release: 0,
+        };
+        ps.season = blankSeason();
+        signed++;
+      }
+
+      // Still short: promote from the academy rather than leave a club unable to play.
+      if (roster.length < MIN_SQUAD) {
+        const need = MIN_SQUAD - roster.length;
+        const kids = generateYouth(club, rng, s.nextYouthId, need);
+        s.nextYouthId += kids.length + 1;
+        s.youthPlayers = [...(s.youthPlayers || []), ...kids];
+        for (const k of kids) {
+          s.states[k.id] = initPlayerState(k, rng);
+          roster.push(k.id);
+        }
+        signed += kids.length;
+      }
+
+      if (isUser && signed) {
+        this.post('transfer', 'Squad topped up',
+          `The squad had fallen below the minimum, so ${signed} player`
+          + `${signed === 1 ? ' has' : 's have'} been brought in to make up the numbers. `
+          + `You will want better than that before the season starts.`);
+      }
+    }
+    this.rebuildIndexes();
   }
 
   /* -------------------------------------------------------------- inbox */

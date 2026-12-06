@@ -90,18 +90,51 @@ for (let season = 0; season < SEASONS; season++) {
   const pos = positionOf(game.save.table, me);
 
   // The table has to add up: every club plays 2×(n−1), and goals balance.
+  // A sacking abandons the season part-way, so only check completeness when the
+  // season actually ran to the end.
   const n = game.save.leagueClubs.length;
   const expected = (n - 1) * 2;
-  const wrongPlayed = table.filter((r) => r.p !== expected);
   const gf = table.reduce((a, r) => a + r.gf, 0);
   const ga = table.reduce((a, r) => a + r.ga, 0);
-  check(!wrongPlayed.length,
-    `${wrongPlayed.length} clubs did not play ${expected} games `
-    + `(e.g. ${wrongPlayed[0]?.clubId} played ${wrongPlayed[0]?.p})`);
+  if (ended) {
+    const wrongPlayed = table.filter((r) => r.p !== expected);
+    check(!wrongPlayed.length,
+      `${wrongPlayed.length} clubs did not play ${expected} games `
+      + `(e.g. ${wrongPlayed[0]?.clubId} played ${wrongPlayed[0]?.p})`);
+  }
   check(gf === ga, `goals scored (${gf}) ≠ goals conceded (${ga})`);
   for (const r of table) {
     check(r.pts === r.w * 3 + r.d, `points wrong for ${r.clubId}`);
     check(r.w + r.d + r.l === r.p, `W/D/L ≠ played for ${r.clubId}`);
+  }
+
+  // Roster bookkeeping: a player in two squads gets developed, paid and picked
+  // twice, which is invisible until his rating does something impossible.
+  {
+    const seen = new Map();
+    for (const cid in game.save.rosters) {
+      for (const id of game.save.rosters[cid]) {
+        if (seen.has(id)) {
+          check(false, `player ${id} is in two squads: ${seen.get(id)} and ${cid}`);
+        }
+        seen.set(id, cid);
+        const ps = game.save.states[id];
+        check(!!ps, `player ${id} is in ${cid}'s squad with no state`);
+        if (ps) {
+          check(ps.clubId === cid,
+            `player ${id} sits in ${cid}'s squad but his state says ${ps.clubId}`);
+        }
+      }
+    }
+    for (const id in game.save.states) {
+      const ps = game.save.states[id];
+      if (!ps.clubId) continue;
+      const roster = game.save.rosters[ps.clubId];
+      if (roster) {
+        check(roster.includes(+id),
+          `player ${id} thinks he is at ${ps.clubId} but is not in that squad`);
+      }
+    }
   }
 
   const squad = game.mySquad();
@@ -168,8 +201,13 @@ for (let season = 0; season < SEASONS; season++) {
   for (const m of moved.slice(-4)) {
     console.log(`    ${m.d}  ${m.name.padEnd(22)} ${m.from}→${m.to} (age ${m.age})`);
   }
-  const bigJump = moved.find((m) => m.d > 4 * SEASONS + 3);
+  // weeklyDevelopment caps growth at ~6.5 a season, so anything past 7 means the
+  // cap has been bypassed rather than that a wonderkid had a good year.
+  const bigJump = moved.find((m) => m.d > 7 * SEASONS);
   check(!bigJump, `implausible growth: ${bigJump?.name} +${bigJump?.d} in ${SEASONS} season(s)`);
+  const bigDrop = moved.find((m) => m.d < -4.5 * SEASONS);
+  check(!bigDrop, `implausible decline: ${bigDrop?.name} ${bigDrop?.d} in ${SEASONS} `
+    + `season(s), finishing at ${bigDrop?.to} aged ${bigDrop?.age}`);
   check(risers.length > 0, 'nobody improved all season');
 }
 
