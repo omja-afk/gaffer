@@ -6,15 +6,19 @@
 import { h, icon } from '../../core/dom.js';
 import { money, wage, posGroup } from '../../core/fmt.js';
 import { portrait, flag, ovrPill, posPill, potPill, meter, usageMeter, statusChip,
-         dataTable, pageHead, panel, toast, statStrip, subTabs } from '../components.js';
-import { avgRating, TRAINING, trainingById } from '../../game/progress.js';
+         dataTable, pageHead, panel, toast, statStrip, subTabs, sixValues, ratingWord }
+  from '../components.js';
+import { avgRating, TRAINING, trainingById, SQUAD_ROLES, squadRoleOf, ovrBreakdown,
+         formLabel, moraleLabel, sharpnessLabel, conditionLabel } from '../../game/progress.js';
 import { openPlayer } from './player.js';
 import { pitchView } from './tactics.js';
 
 export function renderSquad(app) {
   const g = app.game;
   const squad = g.mySquad();
-  const view = app.squadView || (app.squadView = { tab: 'pitch', filter: 'all' });
+  const view = app.squadView || (app.squadView = { tab: 'pitch', hub: 'status', filter: 'all' });
+  // 'list' was what the hub used to be called; an open screen must not break.
+  if (view.tab === 'list') view.tab = 'hub';
 
   const available = squad.filter((p) => p.available !== false).length;
   const injured = squad.filter((p) => p.live?.injury).length;
@@ -40,7 +44,7 @@ export function renderSquad(app) {
         `of ${wage(g.myClubState().wageBudget)}`]),
 
     subTabs(view.tab, (id) => { view.tab = id; app.refresh(); },
-      [['pitch', 'Pitch'], ['list', 'List'], ['training', 'Training']]),
+      [['pitch', 'Squad'], ['hub', 'Squad Hub'], ['training', 'Training']]),
 
     view.tab === 'pitch' ? pitchView(app)
       : view.tab === 'training' ? trainingView(app, squad)
@@ -70,15 +74,21 @@ function listView(app, squad, view) {
   const avgAge = squad.length
     ? squad.reduce((a, p) => a + (p.live?.age ?? p.age), 0) / squad.length : 0;
 
-  const table = dataTable(filtered, columns(app), {
-    sortKey: 'ovr', sortDir: -1,
+  const hubTabs = subTabs(view.hub, (id) => { view.hub = id; app.refresh(); },
+    [['status', 'Status'], ['stats', 'Stats'], ['attributes', 'Attributes'],
+     ['financial', 'Financial']], { small: true });
+
+  const set = COLUMN_SETS[view.hub] || COLUMN_SETS.status;
+  const table = dataTable(filtered, set.columns(app, squad), {
+    sortKey: set.sort, sortDir: -1,
     onRow: (p) => openPlayer(app, p.id),
     rowClass: (p) => (g.save.tactics.lineup.includes(p.id) ? 'me' : ''),
     empty: 'No players match that filter.',
   });
 
   return h('div',
-    h('div', { style: { display: 'flex', gap: '6px', marginBottom: '12px' } },
+    hubTabs,
+    h('div', { style: { display: 'flex', gap: '6px', margin: '12px 0' } },
       filterBtn('all', 'All'), filterBtn('gk', 'GK'), filterBtn('df', 'DEF'),
       filterBtn('mf', 'MID'), filterBtn('fw', 'FWD')),
     h('div.grid.g-main',
@@ -175,48 +185,195 @@ function trainingView(app, squad) {
       academyPanel(app, squad)));
 }
 
-function columns(app) {
-  const g = app.game;
-  return [
-    { key: 'pos', label: 'Pos', width: '52px', value: (p) => p.pos,
-      render: (p) => posPill(p.pos), defaultDir: 1 },
-    { key: 'name', label: 'Player', value: (p) => p.name,
-      render: (p) => h('div', { style: { display: 'flex', alignItems: 'center', gap: '9px' } },
-        portrait(p, 28, g.data),
-        h('div', h('div', { style: { fontWeight: 600 } }, p.name),
-          h('div.tiny.muted', { style: { display: 'flex', alignItems: 'center', gap: '5px' } },
-            flag(p.nat, g.data, 14), `${p.live?.age ?? p.age}`,
-            (p.alt || []).length ? ` · ${p.alt.join(' ')}` : ''))),
-      defaultDir: 1 },
-    { key: 'ovr', label: 'OVR', width: '56px', align: 'center',
-      value: (p) => p.ovr, render: (p) => ovrPill(p.ovr) },
-    { key: 'pot', label: 'POT', width: '48px', align: 'center',
-      value: (p) => p.live?.pot ?? p.pot,
-      render: (p) => h('span.num', { style: { color: 'var(--ink-2)' } },
-        String(p.live?.pot ?? p.pot)) },
-    { key: 'cond', label: 'Fit', width: '62px',
-      value: (p) => p.live?.fitness ?? 1,
-      render: (p) => meter(p.live?.fitness ?? 1, 1, 0.78, 0.6) },
-    { key: 'form', label: 'Form', width: '52px', align: 'right',
-      value: (p) => p.live?.form ?? 0,
-      render: (p) => h('span.num', (p.live?.season.apps
-        ? avgRating(p.live.season).toFixed(1) : '—')) },
-    { key: 'apps', label: 'Apps', width: '48px', align: 'right',
-      value: (p) => p.live?.season.apps ?? 0,
-      render: (p) => h('span.num', String(p.live?.season.apps ?? 0)) },
-    { key: 'goals', label: 'G/A', width: '58px', align: 'right',
-      value: (p) => (p.live?.season.goals ?? 0) * 100 + (p.live?.season.assists ?? 0),
-      render: (p) => h('span.num', `${p.live?.season.goals ?? 0}/${p.live?.season.assists ?? 0}`) },
-    { key: 'wage', label: 'Wage', width: '78px', align: 'right',
-      value: (p) => p.live?.contract.wage ?? p.wage,
-      render: (p) => h('span.num.tiny', wage(p.live?.contract.wage ?? p.wage)) },
-    { key: 'value', label: 'Value', width: '82px', align: 'right',
-      value: (p) => p.live?.value ?? p.value,
-      render: (p) => h('span.num.tiny', money(p.live?.value ?? p.value)) },
-    { key: 'status', label: '', width: '110px', sortable: false,
-      render: (p) => statusChip(p) || '' },
-  ];
-}
+/* ------------------------------------------------------------ the hub */
+
+/* The squad read four ways, the way the games split it: who is available and
+ * what he has been promised, what he has done, what he is made of, and what he
+ * costs. One table, four sets of columns, because they are four questions
+ * about the same thirty men. */
+
+const nameCol = (app) => ({
+  key: 'name', label: 'Name', value: (p) => p.name,
+  render: (p) => h('div', { style: { display: 'flex', alignItems: 'center', gap: '9px' } },
+    portrait(p, 28, app.game.data),
+    h('div', h('div', { style: { fontWeight: 600 } }, p.name),
+      h('div.tiny.muted', { style: { display: 'flex', alignItems: 'center', gap: '5px' } },
+        flag(p.nat, app.game.data, 14), `${p.live?.age ?? p.age}`,
+        (p.alt || []).length ? ` \u00b7 ${p.alt.join(' ')}` : ''))),
+  defaultDir: 1,
+});
+
+const posCol = { key: 'pos', label: 'Pos', width: '52px', value: (p) => p.pos,
+                 render: (p) => posPill(p.pos), defaultDir: 1 };
+const ovrCol = { key: 'ovr', label: 'OVR', width: '56px', align: 'center',
+                 value: (p) => p.ovr, render: (p) => ovrPill(p.ovr) };
+
+/** A +2 / -1 style modifier, coloured, or a dash when it is nothing. */
+const delta = (v) => h('span.num.tiny', {
+  style: { color: v > 0 ? 'var(--good)' : v < 0 ? 'var(--r-poor)' : 'var(--ink-3)' },
+}, v > 0 ? `+${v}` : v < 0 ? String(v) : '—');
+
+const mod = (value, v) => h('div.mod', h('b', value), delta(v));
+
+const COLUMN_SETS = {
+  status: {
+    sort: 'ovr',
+    columns: (app, squad) => {
+      const avg = squad.reduce((a, p) => a + p.ovr, 0) / Math.max(1, squad.length);
+      return [
+        posCol, nameCol(app), ovrCol,
+        { key: 'eff', label: 'Today', width: '62px', align: 'center',
+          value: (p) => (p.live ? ovrBreakdown(p.live, p.ovr).effective : p.ovr),
+          render: (p) => {
+            if (!p.live) return h('span.num', String(p.ovr));
+            // A man who cannot play has no rating today, and printing one next
+            // to "Injured" invites the reader to pick him.
+            if (p.live.injury || p.live.bannedMatches > 0) {
+              return h('span.num.muted', '\u2014');
+            }
+            const b = ovrBreakdown(p.live, p.ovr);
+            return h('span.num', {
+              style: { color: b.effective >= b.base ? 'var(--good)'
+                : b.effective <= b.base - 3 ? 'var(--r-poor)' : 'var(--ink-2)' },
+            }, String(b.effective));
+          } },
+        { key: 'form', label: 'Form', width: '74px',
+          value: (p) => p.live?.form ?? 0,
+          render: (p) => (p.live
+            ? mod(formLabel(p.live), ovrBreakdown(p.live, p.ovr).form) : '') },
+        { key: 'morale', label: 'Morale', width: '80px',
+          value: (p) => p.live?.morale ?? 0,
+          render: (p) => (p.live
+            ? mod(moraleLabel(p.live), ovrBreakdown(p.live, p.ovr).morale) : '') },
+        { key: 'sharp', label: 'Match Fitness', width: '94px',
+          value: (p) => p.live?.sharpness ?? 0,
+          render: (p) => (p.live
+            ? mod(sharpnessLabel(p.live), ovrBreakdown(p.live, p.ovr).sharpness) : '') },
+        { key: 'cond', label: 'Condition', width: '104px',
+          value: (p) => p.live?.fitness ?? 1,
+          render: (p) => h('div',
+            h('div.tiny', { style: { marginBottom: '3px' } },
+              p.live ? conditionLabel(p.live) : '\u2014'),
+            meter(p.live?.fitness ?? 1, 1, 0.78, 0.6)) },
+        { key: 'role', label: 'Role', width: '128px', sortable: false,
+          render: (p) => {
+            if (!p.live) return '';
+            const cur = squadRoleOf(p.live, avg);
+            const sel = h('select.input.sm', {
+              title: cur.note,
+              onclick: (e) => e.stopPropagation(),
+              onchange: (e) => {
+                p.live.squadRole = e.target.value;
+                toast(`${p.name}: ${SQUAD_ROLES.find((r) => r.id === e.target.value).note}`);
+                app.refresh();
+              },
+            }, SQUAD_ROLES.map((r) => h('option',
+              { value: r.id, selected: cur.id === r.id }, r.name)));
+            return sel;
+          } },
+        { key: 'status', label: '', width: '96px', sortable: false,
+          render: (p) => statusChip(p) || '' },
+      ];
+    },
+  },
+
+  stats: {
+    sort: 'goals',
+    columns: (app) => [
+      posCol, nameCol(app),
+      { key: 'apps', label: 'App', width: '56px', align: 'right',
+        value: (p) => p.live?.season.apps ?? 0,
+        render: (p) => h('span.num', String(p.live?.season.apps ?? 0)) },
+      { key: 'mins', label: 'Mins', width: '62px', align: 'right',
+        value: (p) => p.live?.season.minutes ?? 0,
+        render: (p) => h('span.num.tiny', String(p.live?.season.minutes ?? 0)) },
+      { key: 'goals', label: 'Goals', width: '58px', align: 'right',
+        value: (p) => p.live?.season.goals ?? 0,
+        render: (p) => h('span.num', String(p.live?.season.goals ?? 0)) },
+      { key: 'assists', label: 'Assists', width: '64px', align: 'right',
+        value: (p) => p.live?.season.assists ?? 0,
+        render: (p) => h('span.num', String(p.live?.season.assists ?? 0)) },
+      { key: 'cs', label: 'CS', width: '48px', align: 'right',
+        value: (p) => p.live?.season.cleanSheets ?? 0,
+        render: (p) => h('span.num', String(p.live?.season.cleanSheets ?? 0)) },
+      { key: 'motm', label: 'MOTM', width: '58px', align: 'right',
+        value: (p) => p.live?.season.motm ?? 0,
+        render: (p) => h('span.num', String(p.live?.season.motm ?? 0)) },
+      { key: 'cards', label: 'Cards', width: '64px', align: 'right',
+        value: (p) => (p.live?.season.reds ?? 0) * 100 + (p.live?.season.yellows ?? 0),
+        render: (p) => h('span.num.tiny',
+          `${p.live?.season.yellows ?? 0} / ${p.live?.season.reds ?? 0}`) },
+      { key: 'avg', label: 'Avg', width: '56px', align: 'right',
+        value: (p) => (p.live?.season.apps ? avgRating(p.live.season) : 0),
+        render: (p) => h('span.num', p.live?.season.apps
+          ? avgRating(p.live.season).toFixed(2) : '\u2014') },
+    ],
+  },
+
+  attributes: {
+    sort: 'ovr',
+    columns: (app) => [
+      posCol, nameCol(app), ovrCol,
+      { key: 'pot', label: 'POT', width: '58px', align: 'center',
+        value: (p) => p.live?.pot ?? p.pot,
+        render: (p) => {
+          const pot = p.live?.pot ?? p.pot;
+          return h('span.num', {
+            style: { color: pot > p.ovr ? 'var(--good)' : 'var(--ink-3)' },
+          }, String(pot));
+        } },
+      /* Outfielders and goalkeepers are rated on different six, so the header
+         names the outfield one and each goalkeeper's row labels its own. */
+      ...['PAC', 'SHO', 'PAS', 'DRI', 'DEF', 'PHY'].map((label, i) => ({
+        key: `s${i}`, width: '54px', align: 'center', label,
+        value: (p) => sixValues(p)[i][1],
+        render: (p) => {
+          const [lab, v] = sixValues(p)[i];
+          return h('div.sixcell',
+            lab === label ? null : h('label', lab),
+            h('b', { style: { color: `var(--r-${ratingWord(v)})` } }, String(v)));
+        },
+      })),
+      { key: 'plan', label: 'Plan', width: '150px', sortable: false,
+        render: (p) => h('select.input.sm', {
+          onclick: (e) => e.stopPropagation(),
+          onchange: (e) => { if (p.live) p.live.training = e.target.value; app.refresh(); },
+        }, TRAINING.map((t) => h('option',
+          { value: t.id, selected: (p.live?.training || 'balanced') === t.id }, t.name))) },
+    ],
+  },
+
+  financial: {
+    sort: 'value',
+    columns: (app) => [
+      posCol, nameCol(app),
+      { key: 'age', label: 'Age', width: '52px', align: 'center',
+        value: (p) => p.live?.age ?? p.age,
+        render: (p) => h('span.num', String(p.live?.age ?? p.age)) },
+      { key: 'value', label: 'Value', width: '96px', align: 'right',
+        value: (p) => p.live?.value ?? p.value,
+        render: (p) => h('span.num', money(p.live?.value ?? p.value)) },
+      { key: 'wage', label: 'Wage', width: '92px', align: 'right',
+        value: (p) => p.live?.contract.wage ?? p.wage,
+        render: (p) => h('span.num', wage(p.live?.contract.wage ?? p.wage)) },
+      { key: 'contract', label: 'Contract', width: '92px', align: 'right',
+        value: (p) => p.live?.contract.years ?? 0,
+        render: (p) => {
+          const y = p.live?.contract.years ?? 0;
+          return h('span.num', { style: { color: y <= 1 ? 'var(--amber)' : 'var(--ink-2)' } },
+            `${y}y 0m`);
+        } },
+      { key: 'release', label: 'Release clause', width: '118px', align: 'right',
+        value: (p) => p.live?.contract.release ?? 0,
+        render: (p) => h('span.num.tiny', p.live?.contract.release
+          ? money(p.live.contract.release)
+          : h('span.muted', 'None')) },
+      { key: 'status', label: '', width: '96px', sortable: false,
+        render: (p) => statusChip(p) || '' },
+    ],
+  },
+};
+
 
 function academyPanel(app, squad) {
   const youngsters = squad

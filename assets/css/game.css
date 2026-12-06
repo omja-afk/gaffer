@@ -1392,3 +1392,35 @@ table.tbl tbody tr.me:hover { background: rgba(243,175,156,.13); }
 .role-fit.good { color: var(--good); }
 .role-fit.bad { color: var(--r-poor); }
 .role-focus { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+
+/* ------------------------------------------------------------ squad hub */
+
+.subtabs.sm .subtab { height: 28px; padding: 0 11px; font-size: 11px; }
+
+/* A factor's reading and what it is worth today, stacked in one cell. */
+.mod { display: flex; align-items: baseline; gap: 6px; }
+.mod > b { font: 600 12px/1.2 var(--fb); color: var(--ink); }
+.mod > .num { font-size: 11px; }
+
+.sixcell { display: grid; gap: 1px; justify-items: center; }
+.sixcell label { font-size: 8.5px; letter-spacing: .1em; color: var(--ink-3); }
+.sixcell b { font: 700 13px/1 var(--fd); font-variant-numeric: tabular-nums; }
+
+select.input.sm { height: 27px; padding: 0 7px; font-size: 11.5px; }
+
+/* The modifier row on the player profile: baseline, what each factor is worth
+   today, and what that adds up to. */
+.ovrline {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 1px; background: var(--line-soft); border: 1px solid var(--line-soft);
+  border-radius: 4px; overflow: hidden;
+}
+.ovrline > div { padding: 9px 11px; background: var(--panel-2); }
+.ovrline label {
+  display: block; font: 700 9px/1 var(--fd); letter-spacing: .14em;
+  text-transform: uppercase; color: var(--ink-3); margin-bottom: 5px;
+}
+.ovrline b { font: 600 13px/1.1 var(--fb); color: var(--ink); }
+.ovrline .num { margin-left: 6px; font-size: 12px; }
+.ovrline > div.head { background: var(--panel-3); }
+.ovrline > div.head b { font: 700 22px/1 var(--fd); }

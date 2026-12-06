@@ -118,6 +118,10 @@ export const ovrPill = (v, extra = '') =>
 
 export const posPill = (pos) => h(`div.poschip.${posGroup(pos)}`, pos);
 
+/** The five rating bands the palette is built around. */
+export const ratingWord = (v) =>
+  (v >= 85 ? 'elite' : v >= 79 ? 'great' : v >= 72 ? 'good' : v >= 64 ? 'ok' : 'poor');
+
 export function potPill(ovr, pot) {
   const gap = pot - ovr;
   if (gap <= 0) return h('span.muted.tiny', '—');
@@ -366,8 +370,8 @@ export function statStrip(...cells) {
 }
 
 /** The row of sub-tabs a screen uses to switch between its own views. */
-export function subTabs(current, onPick, tabs) {
-  return h('div.subtabs', tabs.filter(Boolean).map(([id, label, count]) =>
+export function subTabs(current, onPick, tabs, opts = {}) {
+  return h(`div.subtabs${opts.small ? '.sm' : ''}`, tabs.filter(Boolean).map(([id, label, count]) =>
     h(`button.subtab${current === id ? '.on' : ''}`,
       { onclick: () => onPick(id) },
       label, count ? h('span.subtab-n', String(count)) : null)));
@@ -457,4 +461,24 @@ export function performanceHeader(player, row, data) {
       h('div.tiny.muted', `${row?.pos || player.pos}`
         + (row?.minutes != null ? ` · ${row.minutes}'` : ''))),
     ring);
+}
+
+/* The six headline numbers every card in the games shows. Shared, because the
+   profile and the squad hub must agree about what a player's pace is. */
+export function sixValues(p) {
+  if (p.pos === 'GK') {
+    return [['DIV', p.gkDiving], ['HAN', p.gkHandling], ['KIC', p.gkKicking],
+            ['REF', p.gkReflexes],
+            ['SPD', Math.round((p.acceleration + p.sprintSpeed) / 2)],
+            ['POS', p.gkPositioning]];
+  }
+  return [
+    ['PAC', Math.round(p.acceleration * 0.45 + p.sprintSpeed * 0.55)],
+    ['SHO', Math.round(p.finishing * 0.45 + p.shotPower * 0.2
+                     + p.longShots * 0.2 + p.positioning * 0.15)],
+    ['PAS', Math.round(p.shortPass * 0.45 + p.vision * 0.3 + p.crossing * 0.25)],
+    ['DRI', Math.round(p.dribbling * 0.5 + p.ballControl * 0.35 + p.agility * 0.15)],
+    ['DEF', Math.round(p.marking * 0.35 + p.standTackle * 0.35 + p.interceptions * 0.3)],
+    ['PHY', Math.round(p.strength * 0.5 + p.stamina * 0.3 + p.aggression * 0.2)],
+  ];
 }

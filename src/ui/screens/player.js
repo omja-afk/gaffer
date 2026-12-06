@@ -5,10 +5,11 @@ import { h, icon } from '../../core/dom.js';
 import { money, wage, ovrClass, pct } from '../../core/fmt.js';
 import { ATTR_GROUPS, ATTR_LABELS } from '../../core/data.js';
 import { attrValue } from '../../game/development.js';
-import { portrait, flag, crest, ovrPill, posPill, meter, modal, closeModal, toast }
+import { portrait, flag, crest, ovrPill, posPill, meter, modal, closeModal, toast, sixValues, ratingWord }
   from '../components.js';
-import { avgRating, happiness, renewalDemand, TRAINING, contractExpiring }
-  from '../../game/progress.js';
+import { avgRating, happiness, renewalDemand, TRAINING, contractExpiring,
+         ovrBreakdown, formLabel, moraleLabel, sharpnessLabel, conditionLabel,
+         squadRoleOf, SQUAD_ROLES } from '../../game/progress.js';
 import { fitRating, fitLabel, FORMATIONS, placementOf, assignTo }
   from '../../game/tactics.js';
 
@@ -22,6 +23,7 @@ export function openPlayer(app, playerId) {
 
   const body = h('div', { style: { display: 'grid', gap: '14px' } },
     card(app, p, club),
+    ps ? modifiers(p, ps) : null,
     sixStats(p),
     h('div.grid.g2',
       h('div.panel', h('h3', 'Attributes'),
@@ -115,32 +117,43 @@ function card(app, p, club) {
           h('div.cap', 'Potential')))));
 }
 
-const ratingWord = (v) => v >= 85 ? 'elite' : v >= 79 ? 'great' : v >= 72 ? 'good' : v >= 64 ? 'ok' : 'poor';
+
+/**
+ * Why he is not his rating today.
+ *
+ * Form, morale, match fitness and condition are four separate things in a
+ * footballer and were one opaque number here. Each delta is read off the very
+ * multiplier the engine applies, so the card cannot flatter a player the
+ * simulation is quietly punishing — if it says −3 for morale, he is playing
+ * three points below himself for exactly that reason.
+ */
+function modifiers(p, ps) {
+  const b = ovrBreakdown(ps, p.ovr);
+  const cell = (label, read, v) => h('div',
+    h('label', label), h('b', read), v == null ? null : delta(v));
+
+  return h('div.ovrline',
+    h('div.head',
+      h('label', 'Overall today'),
+      h('b', { style: { color: `var(--r-${ratingWord(b.effective)})` } }, String(b.effective)),
+      h('span.num.tiny', { style: { marginLeft: '7px', color: 'var(--ink-3)' } },
+        `base ${b.base}`)),
+    cell('Form', formLabel(ps), b.form),
+    cell('Morale', moraleLabel(ps), b.morale),
+    cell('Match Fitness', sharpnessLabel(ps), b.sharpness),
+    cell('Condition', conditionLabel(ps), b.fitness));
+}
+
+const delta = (v) => h('span.num', {
+  style: { color: v > 0 ? 'var(--good)' : v < 0 ? 'var(--r-poor)' : 'var(--ink-3)' },
+}, v > 0 ? `+${v}` : v < 0 ? String(v) : '\u00b10');
 
 function sixStats(p) {
-  const gk = p.pos === 'GK';
-  const stats = gk
-    ? [['DIV', p.gkDiving], ['HAN', p.gkHandling], ['KIC', p.gkKicking],
-       ['REF', p.gkReflexes], ['SPD', Math.round((p.acceleration + p.sprintSpeed) / 2)],
-       ['POS', p.gkPositioning]]
-    : [['PAC', Math.round((p.acceleration * 0.45 + p.sprintSpeed * 0.55))],
-       ['SHO', Math.round((p.finishing * 0.45 + p.shotPower * 0.2 + p.longShots * 0.2 + p.positioning * 0.15))],
-       ['PAS', Math.round((p.shortPass * 0.45 + p.vision * 0.3 + p.crossing * 0.25))],
-       ['DRI', Math.round((p.dribbling * 0.5 + p.ballControl * 0.35 + p.agility * 0.15))],
-       ['DEF', Math.round((p.marking * 0.35 + p.standTackle * 0.35 + p.interceptions * 0.3))],
-       ['PHY', Math.round((p.strength * 0.5 + p.stamina * 0.3 + p.aggression * 0.2))]];
-
-  return h('div.six', stats.map(([label, v]) => h('div',
+  return h('div.six', sixValues(p).map(([label, v]) => h('div',
     h('label', label),
     h('b', { style: { color: `var(--r-${ratingWord(v)})` } }, String(v)))));
 }
 
-/**
- * Every attribute at its current value, with how far it has moved since the save
- * began. The movement is the point: development happens attribute by attribute,
- * so a player who has lost a yard of pace and gained a season's composure should
- * read that way on his own profile rather than as one number going down.
- */
 function attributes(p, app) {
   const ps = p.live;
   const base = app?.game?.base?.(p.id) || p;
@@ -310,7 +323,29 @@ function selectionPanel(app, p) {
       h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } },
         btn('xi', 'Put in the XI', at === 'xi'),
         btn('bench', 'Name on the bench', at === 'bench'),
-        btn('reserve', 'Leave out', at === 'reserve'))));
+        btn('reserve', 'Leave out', at === 'reserve')),
+      roleRow(app, p)));
+}
+
+/* What he has been told his place in the side is — and therefore how much
+   football he will be unhappy not to get. */
+function roleRow(app, p) {
+  const ps = p.live;
+  if (!ps) return null;
+  const squad = app.game.mySquad();
+  const avg = squad.reduce((a, q) => a + q.ovr, 0) / Math.max(1, squad.length);
+  const cur = squadRoleOf(ps, avg);
+  return h('div.field', { style: { marginTop: '12px' } },
+    h('label', 'Squad role'),
+    h('select.input', {
+      onchange: (e) => {
+        ps.squadRole = e.target.value;
+        toast(SQUAD_ROLES.find((r) => r.id === e.target.value).note);
+        app.refresh();
+      },
+    }, SQUAD_ROLES.map((r) => h('option',
+      { value: r.id, selected: cur.id === r.id }, r.name))),
+    h('p.tiny.dim', { style: { marginTop: '6px' } }, cur.note));
 }
 
 /* --------------------------------------------------------------- actions */
