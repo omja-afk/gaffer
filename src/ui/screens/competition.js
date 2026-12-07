@@ -1,3 +1,4 @@
+import { europeanTable, cupFixtures } from '../../game/europe.js';
 /* League table, cup brackets, fixtures and results. */
 
 import { h, icon } from '../../core/dom.js';
@@ -10,6 +11,11 @@ import { standings, entriesOn, cupRoundName } from '../../game/season.js';
 export function renderTable(app) {
   const g = app.game;
   const me = g.save.manager.clubId;
+  const cups=Object.values(g.save.cups).filter(c => c.europe);
+  const selected=cups.find(c => c.id===app.tableCup);
+  const tabs=h('div.subtabs',...[[null,g.league.name],...cups.map(c=>[c.id,c.name])].map(([id,label]) =>
+    h('button.subtab'+((selected?.id || null)===id ? '.on' : ''),{onclick:() => {app.tableCup=id; app.cupViewRound=null; app.refresh();}},label)));
+  if (selected) return europeanScreen(app,selected,tabs);
   const rows = standings(g.save.table);
   const size = rows.length;
 
@@ -56,7 +62,7 @@ export function renderTable(app) {
     })));
 
   return h('div',
-    pageHead(g.league.name, `${g.seasonLabel} · ${size} clubs`),
+    pageHead(g.league.name, `${g.seasonLabel} · ${size} clubs`), tabs,
 
     (() => {
       const mine = g.save.table[me];
@@ -94,6 +100,9 @@ function cupPanel(app, cup) {
   if (!cup) return null;
   const me = g.save.manager.clubId;
 
+  if (cup.europe) return panel(cup.name,h('div.panel-body',
+    h('p',cup.winner ? 'Winners · '+g.data.clubById.get(cup.winner).name : cupRoundName(cup)),
+    h('button.btn.sm',{onclick:() => {app.tableCup=cup.id;app.cupViewRound=null;app.refresh();}},'Standings & fixtures')));
   if (cup.winner) {
     const w = g.data.clubById.get(cup.winner);
     return panel(cup.name, h('div.panel-body',
@@ -139,6 +148,33 @@ function cupPanel(app, cup) {
         : h('div.muted.tiny', 'The draw has not been made yet.')));
 }
 
+function europeanScreen(app,cup,tabs) {
+  const g=app.game, club=id => g.data.clubById.get(id);
+  const groups=cup.classic ? [...new Set(Object.values(cup.groups))].sort((a,b)=>a-b) : [null];
+  const current=Math.min(cup.round,cup.roundNames.length-1);
+  const round=app.cupViewRound ?? current;
+  const fixtures=cup.results.find(r=>r.round===round)?.ties || cupFixtures(cup,round);
+  const draw = h('select',{ 'aria-label':'Competition round',onchange:e => {app.cupViewRound=Number(e.target.value);app.refresh();}},
+    cup.roundNames.map((name,i)=>h('option',{value:String(i),selected:i===round},name)));
+  const rules=cup.classic ? 'Group winners and runners-up advance. '+(cup.id==='champions' ? 'Third place enters the Europa League.' : 'Eight Champions League third-place teams join the round of 32.') :
+    '1–8 advance to the round of 16. 9–24 enter the two-leg play-offs. 25–36 are eliminated.';
+  const tables=groups.map(group => panel(group ? 'Group '+String.fromCharCode(64+group) : 'League phase standings',
+    h('div.euro-table-wrap',h('table.tbl',h('thead',h('tr',['#','Club','P','W','D','L','GD','Pts'].map(c => h('th',c)))),
+      h('tbody',europeanTable(cup,group).map((r,i) => h('tr'+(r.clubId===g.club.id ? '.me' : ''),{},
+        h('td',{class:i<(group ? 2 : 8) ? 'euro-direct' : i<(group ? (cup.id==='champions'?3:2) : 24) ? 'euro-playoff' : ''},i+1),
+        h('td',h('span.euro-team',crest(club(r.clubId),20),club(r.clubId).name)),
+        ...[r.p,r.w,r.d,r.l,r.gf-r.ga,r.pts].map(v=>h('td.num',String(v))))))))));
+  const ties=fixtures.map(t => h('div.euro-tie'+([t.home,t.away].includes(g.club.id)?'.mine':''),
+    h('small',fmtDate(g.startYear,t.day,'short')),h('span',club(t.home).name),
+    h('b',t.played ? t.homeGoals+'–'+t.awayGoals : 'v'),h('span',club(t.away).name),
+    t.aggregate ? h('small.euro-verdict',(t.neutral?'Final':'Agg. '+t.aggregate.join('–'))+
+      (t.extraTime?' · aet':'')+(t.shootout?' · pens '+t.shootout.join('–'):'')+' · '+club(t.winner).name) : null));
+  return h('div',pageHead(cup.name,g.seasonLabel),tabs,
+    h('p.euro-rules',rules),cup.winner ? h('h2','Winners · '+club(cup.winner).name) : null,
+    h('div.euro-layout',h('div.grid',tables),panel('Fixtures & results',h('div.panel-body',draw,
+      ties.length ? ties : h('p.dim','Opponents are confirmed after the preceding round.')))));
+}
+
 /* -------------------------------------------------------------- fixtures */
 
 export function renderFixtures(app, opts = {}) {
@@ -157,11 +193,11 @@ export function renderFixtures(app, opts = {}) {
         else for (const f of list) upcoming.push({ day: d, ...f, comp: g.league.name, round: e.round });
       } else if (e.type === 'cup') {
         const cup = g.save.cups[e.cup];
-        if (!cup || cup.winner || cup.round !== e.round) continue;
-        for (const t of cup.ties) {
-          if (t.played) continue;
+        if (!cup || cup.winner) continue;
+        for (const t of cupFixtures(cup,e.round)) {
+          if (t.played || (t.day!=null && t.day!==d)) continue;
           if (view === 'mine' && t.home !== me && t.away !== me) continue;
-          upcoming.push({ day: d, home: t.home, away: t.away, comp: cup.name });
+          upcoming.push({ day: d, home: t.home, away: t.away, comp: cup.name+' · '+cup.roundNames[e.round] });
         }
       }
     }

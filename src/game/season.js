@@ -233,11 +233,27 @@ export function buildCalendar(leagueRounds, cups, rng, year, friendlies = []) {
   let day = year == null ? 44 : 42 + (6 - (july + 42) % 7 + 7) % 7;
   const weekends = day;
   for (const f of friendlies) add(f.day, f);
+  const european = cups.filter(c => c.europe);
+  for (const cup of european) cup.dates.forEach((on,round) => {
+    for (const d of on) add(d,{type:'cup',cup:cup.id,round});
+  });
   let week = 0;
   const leagueDays = [];
   for (let r = 0; r < leagueRounds.length; r++) {
-    add(day, { type: 'league', round: r });
-    leagueDays.push(day);
+    let matchDay = day;
+    if (european.length && (days.has(matchDay) || matchDay <= leagueDays.at(-1))) {
+      // The full division moves together. European competitions can share a
+      // date with each other because their registered fields are disjoint.
+      const first = (leagueDays.at(-1) ?? 0) + 2;
+      let distance = 1;
+      while (days.has(matchDay) || matchDay < first) {
+        const choices = [day+distance,day-distance].filter(d => d >= first && !days.has(d));
+        if (choices.length) matchDay=choices[0];
+        distance++;
+      }
+    }
+    add(matchDay, { type: 'league', round: r });
+    leagueDays.push(matchDay);
     // Two midweek rounds squeezed in keeps a 38-game season inside the year.
     const gap = (r === 9 || r === 24) ? 4 : WEEK;
     if (year == null) day += gap;
@@ -247,10 +263,10 @@ export function buildCalendar(leagueRounds, cups, rng, year, friendlies = []) {
       else { week++; day = weekends + week * WEEK + (r % 4 === 1 ? 1 : 0); }
     }
   }
-  const seasonEnd = year == null ? day + 10 : Math.max(310, day + 10);
+  const seasonEnd = year == null ? day + 10 : Math.max(310, day + 10,...european.map(c => c.dates.at(-1)[0]+4));
 
   // Cup rounds: midweeks spread between the league's start and its last month.
-  for (const cup of cups) {
+  for (const cup of cups.filter(c => !c.europe)) {
     const slots = cup.roundNames.length;
     const first = 70, last = seasonEnd - 26;
     let previous = 0;

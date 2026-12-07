@@ -1,6 +1,7 @@
+import { continentalFields, buildEurope, recordEuropeanResult, closeEuropeanRound, cupFixtures } from './europe.js';
 import { negotiationDay } from './negotiation.js';
 import { storyTick, assessPromises, assessBoard } from './story.js';
-import { continentalFields, rivalry } from './clubdata.js';
+import { rivalry } from './clubdata.js';
 /* The save: creating a career, advancing time, and everything that happens on the
  * way. The UI reads this object and nothing else.
  *
@@ -177,7 +178,7 @@ export class Game {
 
   setupSeason(rng, ranking) {
     const s = this.save, me = s.manager.clubId;
-    s.calendarVersion = 2;
+    s.calendarVersion = 3;
     const opponents = s.leagueClubs.filter((id) => id !== me);
     const first = Math.floor(rng() * opponents.length);
     s.friendlies = [12, 26].map((day, i) => {
@@ -185,10 +186,10 @@ export class Game {
       return { day, type: 'friendly', competition: 'Pre-season friendly', home: i ? opp : me, away: i ? me : opp };
     });
     for (const field of continentalFields(this.data, s.leagueClubs, ranking)) {
-      s.cups[field.id] = buildCup(field.ids, rng, field);
+      s.cups[field.id] = buildEurope(this.data,field,rng,s.seasonNo);
       s.cups[field.id].berths = field.ids.filter((id) => s.leagueClubs.includes(id)).length;
     }
-    for (const cup of Object.values(s.cups)) drawCupRound(cup, rng);
+    drawCupRound(s.cups.domestic, rng);
     this.rebuildIndexes();
   }
 
@@ -197,6 +198,7 @@ export class Game {
     this.club = this.data.clubById.get(s.manager.clubId);
     this.league = this.data.leagueById.get(s.leagueId)
       || this.data.leagues.find((l) => l.id === s.leagueId);
+    for (const cup of Object.values(s.cups)) if (cup.europe && cup.round < cup.rounds.length) cup.rounds[cup.round] = cup.ties;
     this.calendar = buildCalendar(s.fixtures, Object.values(s.cups), makeRng(s.seed),
       s.calendarVersion ? this.startYear : null, s.friendlies);
     this.youthById = new Map((s.youthPlayers || []).map((p) => [p.id, p]));
@@ -369,10 +371,9 @@ export class Game {
       } else if (e.type === 'cup') {
         const cup = this.save.cups[e.cup];
         if (!cup || cup.winner) continue;
-        if (cup.round !== e.round) continue;
-        const tie = cup.ties.find((t) => !t.played && (t.home === me || t.away === me));
-        if (tie) return { home: tie.home, away: tie.away, type: 'cup', cup: e.cup,
-                          competition: `${cup.name} · ${cupRoundName(cup)}` };
+        const tie = cupFixtures(cup,e.round).find((t) => (t.day == null || t.day === day) && !t.played && (t.home === me || t.away === me));
+        if (tie) return { ...tie, type: 'cup', cup: e.cup,
+                          competition: `${cup.name} · ${cup.roundNames[e.round]}` };
       }
     }
     return null;
@@ -535,26 +536,27 @@ export class Game {
 
     const me = this.save.manager.clubId;
     for (const tie of cup.ties) {
-      if (tie.played) continue;
+      if (tie.played || (tie.day != null && tie.day !== this.day)) continue;
       if (tie.home === me || tie.away === me) {
         this.save.pendingMatch = {
-          home: tie.home, away: tie.away, type: 'cup', cup: cupId,
+          ...tie, type: 'cup', cup: cupId,
           competition: `${cup.name} · ${cupRoundName(cup)}`, day: this.save.day,
         };
         continue;
       }
-      const res = this.simulate(tie.home, tie.away, cup.name);
+      const res = this.simulate(tie.home, tie.away, cup.name, tie);
       this.commitResult(res, { type: 'cup', cup: cupId });
     }
-    if (!this.save.pendingMatch) this.finishCupRound(cupId);
+    this.finishCupRound(cupId);
   }
 
   finishCupRound(cupId) {
     const cup = this.save.cups[cupId];
     if (!cup || cup.winner || !cup.ties.length || cup.ties.some((t) => !t.played)) return;
     const wasAlive = cup.alive.includes(this.save.manager.clubId);
-    closeCupRound(cup);
-    if (!cup.winner && cup.alive.length > 1) drawCupRound(cup, this.rng);
+    if (cup.europe) closeEuropeanRound(cup,this.save.cups,this.rng);
+    else closeCupRound(cup);
+    if (!cup.europe && !cup.winner && cup.alive.length > 1) drawCupRound(cup, this.rng);
     const stillAlive = cup.alive.includes(this.save.manager.clubId);
 
     if (cup.winner) {
@@ -578,10 +580,10 @@ export class Game {
   }
 
   /** Build both sides and run the engine. Used for every AI fixture. */
-  simulate(homeId, awayId, competition) {
+  simulate(homeId, awayId, competition, tie = {}) {
     const home = this.buildSide(homeId, true);
     const away = this.buildSide(awayId, false);
-    return quickResult(home, away, this.rng, competition);
+    return quickResult(home, away, this.rng, competition, tie);
   }
 
   /** The side the engine plays with, for the user or an AI club. */
@@ -665,7 +667,7 @@ export class Game {
     const home = this.buildSide(pm.home, true);
     const away = this.buildSide(pm.away, false);
     return createMatch({
-      home, away, rng: this.rng, competition: pm.competition,
+      home, away, rng: this.rng, competition: pm.competition, decider:pm.decider, neutral:!!pm.neutral,
       keyMoments: getSettings().keyMoments !== false,
     });
   }
@@ -697,7 +699,8 @@ export class Game {
       applyResult(s.table, res);
     }
     if (meta.type === 'cup' && meta.cup) {
-      recordCupResult(s.cups[meta.cup], res);
+      const cup=s.cups[meta.cup];
+      if (cup.europe) recordEuropeanResult(cup,res); else recordCupResult(cup,res);
     }
 
     // Man of the match: the engine picks one every game and nothing used to
@@ -786,11 +789,11 @@ export class Game {
       const swing = meta.type === 'friendly' ? 0 : my > theirs ? 0.035 : my === theirs ? -0.004 : -0.03;
       cs.boardConfidence = clamp(cs.boardConfidence + swing, 0, 1);
       cs.fanConfidence = clamp(cs.fanConfidence + swing * 1.5, 0, 1);
-      cs.balance += Math.round(this.club.capacity * (mineHome ? 42 : 0));
+      cs.balance += Math.round(this.club.capacity * (mineHome && !meta.neutral ? 42 : 0));
 
       const verb = my > theirs ? 'beat' : my === theirs ? 'drew with' : 'lost to';
       this.post('result', `${my}–${theirs} ${my > theirs ? 'win' : my === theirs ? 'draw' : 'defeat'}`
-        + ` ${mineHome ? 'at home to' : 'away at'} ${opp?.name}`,
+        + ` ${meta.neutral ? 'against' : mineHome ? 'at home to' : 'away at'} ${opp?.name}`,
         `${this.club.name} ${verb} ${opp?.name} ${my}–${theirs} in the ${res.competition}.`
         + (res.motm ? ` ${this.base(res.motm.id)?.name} was the standout with a `
             + `${res.motm.rating.toFixed(1)} rating.` : ''));
@@ -804,8 +807,12 @@ export class Game {
     this.save.pendingMatch = null;
     const side = pm.home === this.club.id ? 'home' : 'away';
     const confidence = this.myClubState().boardConfidence;
-    this.save.lastMatchReport = { season:this.seasonLabel, day:this.day, type:pm.type, ...res };
+    this.save.lastMatchReport = { season:this.seasonLabel, day:this.day, type:pm.type, ...(pm.cup ? {cup:pm.cup} : {}), ...(pm.report ? {report:pm.report,venue:pm.venue} : {}), ...(pm.neutral ? {neutral:true,finalGround:this.save.cups[pm.cup]?.finalGround} : {}), ...(pm.decider ? {decider:pm.decider} : {}), ...res };
     this.commitResult(res, pm);
+    if (pm.decider) {
+      const tie = this.save.cups[pm.cup].ties.find(t => t.home===pm.home && t.away===pm.away);
+      this.save.lastMatchReport.qualifier = this.data.clubById.get(tie.winner).name;
+    }
     const lines = res.players[pm.home === this.club.id ? 'home' : 'away'];
     assessPromises(this, lines, true);
     assessBoard(this, res, pm.type);

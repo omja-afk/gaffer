@@ -1,8 +1,8 @@
 /* Loads an edition's static data and builds the lookups the game reads constantly.
  *
  * Static data never changes during a save — everything mutable lives in the save
- * file and refers back to these records by id. That split is what keeps a save
- * under a megabyte while ~18,000 players stay available to the transfer market.
+ * file and refers back to these records by id. Saves can retain full competition
+ * results without duplicating the transfer market or archived match reports.
  */
 
 export const EDITIONS = [
@@ -49,7 +49,7 @@ export const ATTR_GROUPS = [
 
 /* Bumped whenever tools/build_data.py changes what it writes. Without it a browser
  * that has the old data files cached keeps using them after a redeploy. */
-export const DATA_VERSION = '14';
+export const DATA_VERSION = '15';
 
 const cache = new Map();
 
@@ -73,10 +73,11 @@ export async function loadEdition(editionId, onProgress) {
 
   const base = `${DATA_BASE}${editionId}`;
   onProgress?.('Reading squads…');
-  const [meta, clubsRaw, playersRaw] = await Promise.all([
+  const [meta, clubsRaw, playersRaw, europe] = await Promise.all([
     getJSON(`${base}/meta.json`),
     getJSON(`${base}/clubs.json`),
     getJSON(`${base}/players.json`),
+    getJSON(`${base}/europe.json`),
   ]);
 
   onProgress?.('Building the world…');
@@ -118,7 +119,7 @@ export async function loadEdition(editionId, onProgress) {
   const ed = EDITIONS.find((e) => e.id === editionId);
   const data = {
     id: editionId,
-    meta,
+    meta, europe,
     edition: ed,
     startYear: ed.startYear,
     players, byId,
@@ -127,6 +128,7 @@ export async function loadEdition(editionId, onProgress) {
     nations: meta.nations || {},
     portraitBase: meta.portraitBase,
   };
+  addEuropeanVisitors(data);
   cache.set(editionId, data);
   return data;
 }
@@ -139,3 +141,26 @@ export function portraitUrl(data, playerId) {
 }
 
 export const flagUrl = (data, nation) => data.nations[nation] || null;
+
+// UEFA-only visitors stay outside the transfer market. Their names and positions
+// come from actual match sheets. The engine uses a common model rating for them.
+function addEuropeanVisitors(data) {
+  const roles = {GOALKEEPER:'GK', CENTRE_BACK:'CB', DEFENDER:'CB', DEFENSIVE_MIDFIELDER:'CDM',
+    CENTRAL_MIDFIELDER:'CM', MIDFIELDER:'CM', ATTACKING_MIDFIELDER:'CAM', STRIKER:'ST', FORWARD:'ST'};
+  for (const [id, team] of Object.entries(data.europe.teams)) {
+    if (data.clubById.has(id)) continue;
+    const club = {id, name:team.name, league:'European competition', ovr:66, rep:66,
+      colours:['#314657','#f2e7bd'], visitor:true};
+    data.clubById.set(id,club);
+    const squad = team.squad.map(([uefaId,name,role], index) => {
+      const pos = roles[role] || (role === 'FULL_BACK' ? ['LB','RB'][index % 2] :
+        role === 'WINGER' ? ['LW','RW'][index % 2] : 'CM');
+      const p = {id:-Number(uefaId), name, fullName:name, clubId:id, pos, alt:[], ovr:66, pot:66,
+        traits:[], workAtt:'Medium',workDef:'Medium',sm:3,wf:3};
+      for (const fields of ATTR_GROUPS) for (const attr of fields[1]) p[attr] = 66;
+      data.byId.set(p.id,p);
+      return p;
+    });
+    data.byClub.set(id,squad);
+  }
+}

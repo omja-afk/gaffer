@@ -102,6 +102,41 @@ async function run() {
   crowd(0); window.AudioContext = nativeAudio;
   await app.runTo(28);
   check(game.day === 26 && game.save.results.filter(r=>r.mine).length === 1 && copies === 0,'Following weeks stop for the second friendly');
+  app.go('club');
+  const honour = [...root.querySelectorAll('.club-honour')].find(el=>el.querySelector('summary').textContent.includes('European Cup'));
+  honour.querySelector('summary').click();
+  check(honour.open && honour.textContent.includes('2019') && honour.querySelector('a').hostname==='www.uefa.com','Club cabinet expands into sourced winning years');
+  app.go('table'); press(/^Champions League$/);
+  check(root.querySelectorAll('.euro-table-wrap tbody tr').length===36 && root.querySelectorAll('.euro-tie').length===18,'Champions League lists the full field and all first-matchday fixtures');
+  press(/^Conference League$/);
+  const select=root.querySelector('[aria-label="Competition round"]');
+  check([...select.options].filter(o=>o.textContent.startsWith('League phase')).length===6,'Conference League offers six matchdays');
+  select.value='5'; select.dispatchEvent(new Event('change'));
+  check(root.querySelectorAll('.euro-tie').length===18 && root.querySelector('select').value==='5','Round selection shows the drawn December fixtures');
+  while (game.save.pendingMatch?.cup!=='champions' && game.day<80) {
+    if (game.save.pendingMatch) {game.autoSelect();game.instantSimPendingMatch();}
+    game.advance();
+  }
+  check(game.save.pendingMatch?.report==='2049560','Career stops for Liverpool against Atlético on the published matchday');
+  app.go('prematch');
+  const attendance=data.europe.reports['2049560'][0].toLocaleString('en-GB');
+  check(root.textContent.includes('Reported attendance · '+attendance) && root.textContent.includes('Reported weather') && !!root.querySelector('a[href*="2049560"]'),'Pre-match shows the sourced Anfield crowd and weather');
+  game.autoSelect(); press(/^Kick off/); press(/^Sim to End$/); press(/^Simulate to full time$/); await pause(550);
+  check(document.querySelector('.modal').textContent.includes('Reported attendance · '+attendance),'European full-time screen includes the reported crowd');
+  press(/^Continue$/,document.querySelector('.modal')); press(/^Last match report$/);
+  check(document.querySelector('.modal').textContent.includes('Reported attendance · '+attendance),'Saved European match report retains its fixture evidence');
+  press(/^Close report$/);
+  const oldData=await loadEdition('fifa18'), madrid=oldData.clubs.find(c=>c.name.includes('Real Madrid') && !c.name.includes('Castilla'));
+  const old=new App(root,Game.create(oldData,{clubId:madrid.id,managerName:'Classic Manager',seed:1817}),oldData);
+  old.go('table');press(/^Champions League$/);
+  check(root.querySelectorAll('.euro-table-wrap').length===8 && root.querySelectorAll('.euro-table-wrap tbody tr').length===32,'2017 Champions League displays eight groups of four');
+  press(/^Europa League$/);
+  check(root.querySelectorAll('.euro-table-wrap').length===12 && root.textContent.includes('Round of 32'),'2017 Europa League displays twelve groups and its round of 32');
+  old.go('club');
+  const titles=[...root.querySelectorAll('.club-honour')].find(el=>el.querySelector('summary').textContent.includes('European Cup'));
+  check(titles.querySelector('strong').textContent==='12' && !titles.textContent.includes('2018'),'Classic trophy cabinet stops at the career start');
+  app.go('hub');press(/^Last match report$/);
+
 }
 try {
   await run(); output.dataset.result = 'pass'; output.textContent = 'PASS · '+log.length+' browser checks';

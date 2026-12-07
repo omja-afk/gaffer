@@ -1,3 +1,4 @@
+import { honourSources } from '../../game/matchfacts.js';
 import { clubProfile } from '../../game/clubdata.js';
 /* The club itself: who you are managing, what they are worth, and what the
  * place is actually like to work at.
@@ -33,6 +34,11 @@ export function renderClub(app) {
   const g = app.game;
   const club = g.club;
   const profile = clubProfile(g, club);
+  const continentalGround = g.data.europe.venues[g.data.europe.teams[club.id]?.venue];
+  const domestic = g.data.europe.premierLeague;
+  const homeFixture = domestic?.fixtures.find(f => f[1]===club.id);
+  const domesticGround = profile || (homeFixture && domestic.venues[homeFixture[4]]);
+  const ground = domesticGround || continentalGround;
   const cs = g.myClubState();
   const squad = g.mySquad();
   const a = academy(g);
@@ -76,7 +82,7 @@ export function renderClub(app) {
       ['Squad value', money(squadValue), null, `${squad.length} players`],
       ['Wage bill', wage(wageBill), wageBill > cs.wageBudget ? 'var(--red)' : null,
         `of ${wage(cs.wageBudget)}`],
-      ['Ground', profile?.[0] || 'Uncatalogued', null, profile?.[1] || 'Venue archive']),
+      [domesticGround || !continentalGround ? 'Ground' : 'European home venue', ground?.[0] || 'Uncatalogued', null, ground?.[1] || 'Venue archive']),
 
     h('div.cl-grid',
       /* --- the club card ------------------------------------------- */
@@ -126,7 +132,7 @@ export function renderClub(app) {
             : 'No wage bill to speak of.'))),
 
     h('div.grid.g2', panel('Club honours archive', h('div.panel-body',
-      profile?.[3] || 'Historical honours have yet to be catalogued for this club and edition.')),
+      ...clubHonours(g,club,profile))),
       panel('Manager career', h('div.panel-body', managerIdentity(g),
         g.save.history.map((y) => h('p', `${y.season} · ${y.position}/${y.size} · ${y.pts} pts`)),
         g.save.trophies.map((t) => h('p', `★ ${t.season} · ${t.name}`))))),
@@ -162,4 +168,16 @@ export function managerIdentity(g) {
   const m = g.save.manager;
   return h('div.manager-id', h('span.manager-avatar', {class: (m.avatar || 'Tracksuit').toLowerCase().replaceAll(' ','-'), title:m.avatar || 'Tracksuit'}),
     h('div',h('b',m.name), h('small', [m.nation,m.philosophy || 'Balanced',m.style].filter(Boolean).join(' · '))));
+}
+
+function clubHonours(g,club,profile) {
+  const entries=Object.entries(g.data.europe.honours[club.id] || {});
+  const rows=entries.map(([id,years]) => h('details.club-honour',
+    h('summary',h('strong',String(years.length)), ' '+honourSources[id][0]),
+    h('p',years.join(' · ')),
+    h('a.tiny',{href:honourSources[id][1],target:'_blank',rel:'noopener noreferrer'},'Source archive')));
+  const extra=profile?.[3]?.split(' · ').filter(x => /FA Cup/.test(x));
+  if (extra?.length && !entries.some(([id])=>id==='facup')) rows.push(h('p',extra.join(' · ')));
+  return rows.length ? [h('p.tiny.dim','Selected honours through '+g.data.startYear+' · expand a competition for winning years'),...rows] :
+    [h('p','Historical honours have yet to be catalogued for this club and edition.')];
 }

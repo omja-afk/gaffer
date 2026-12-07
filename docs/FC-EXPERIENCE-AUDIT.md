@@ -211,9 +211,20 @@ The screenshots follow a manager from the career menu through the post-match rep
 
 Additional captures show the [dated enquiry](career-audit/after-enquiry.jpg) and [calendar month](career-audit/after-calendar-month.jpg). Baseline transfer subviews include [shortlist](career-audit/before-shortlist.jpg), [incoming offers](career-audit/before-offers-in.jpg), [loan market](career-audit/before-loan-market.jpg) and [contracts](career-audit/before-contracts.jpg).
 
-### Scope and limitations
+### Scope at the 7 December release
 
 - UEFA competitions use edition-specific qualifiers and single-leg knockout rounds. Future qualification uses the selected division’s finishing order. A legacy save retains its original calendar until rollover.
 - The venue archive uses edition-specific facts. Other grounds and honours can be uncatalogued. Weather, attendance and referee assignments require additional data. The tactical pitch, synthesized sound and league monograms are original. Remote portraits and crests fall back locally when an image fails.
 - The creator catalogue contains 6,301 listing entries. Ten supplied videos have timestamped playback notes and nine had accessible captions. Three opening transcripts identify FC 24. Other archive entries are classified from their listings. The review does not establish mechanics in those videos. [Video inventory and access limits](career-audit/video-inventory.md)
 - The playthroughs exercised the main career workflows and representative clubs, assets and screen sizes. Large multi-season checks run in the model. The phone companion prioritises management and results. Independent scouting of every senior attribute, a full social network and the 11v11 Practice Arena remain outside this release. [Notebook limitations](FC27-NOTES.md#9-known-rough-edges)
+
+
+## European competitions and match records · 8 December 2026
+
+| Before | Released change | Browser evidence |
+|---|---|---|
+| Single-leg European cups in both editions | Modern 36-team league phases and ranked play-offs, classic groups and Europa League transfers, two-leg knockouts and neutral finals | [2026/27 standings](career-audit/europe-league-phase.jpg) · [2017/18 groups](career-audit/europe-2017-groups.jpg) |
+| Selected honours for nine current clubs | Expandable, sourced title years through the career start for 113 clubs in FC 27 and 115 in FIFA 18 | The browser checks Liverpool’s European wins and Real Madrid’s twelve European Cups at the start of 2017/18. |
+| Venue and capacity with no fixture observations | The Liverpool–Atlético match displays the published 59,870 crowd and 13 °C at Anfield before kick-off, at full time and in the saved report. | [Match report](career-audit/europe-anfield-report.jpg) |
+
+The browser suite contains 39 checks. The tournament suite plays all five competitions through their finals and validates the 636 opening fixtures. The [notebook](FC27-NOTES.md#9-known-rough-edges) describes historical coverage, weather availability, later-season allocations and the transition for existing saves.

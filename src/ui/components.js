@@ -53,7 +53,7 @@ export function portrait(player, size = 44, data = null) {
   const box = fill ? { width: '100%', height: '100%', flex: 'none', position: 'relative' }
                    : { width: size + 'px', height: size + 'px', flex: 'none', position: 'relative' };
   const fallback = () => generatedPortrait(player, size);
-  if (!s.portraits || !data?.portraitBase || player?.youth) return fallback();
+  if (!s.portraits || !data?.portraitBase || player?.youth || player?.id < 0) return fallback();
 
   const wrap = h('div', { style: box });
   wrap.appendChild(fallback());

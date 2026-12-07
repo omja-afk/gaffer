@@ -1,3 +1,4 @@
+import { venueBand } from './venue.js';
 import { matchConsequences } from './report.js';
 import { pressRoom } from './press.js';
 import { crowd, sound, mix, audioGesture } from '../../core/audio.js';
@@ -801,6 +802,7 @@ function showFullTime(app, res, m) {
         h('div', h('div.tiny.muted.up', 'Player of the match'),
           h('div.num', { style: { fontSize: '17px' } },
             `${motm.name} — ${res.motm.rating.toFixed(1)}`))) : null,
+      venueBand(g,g.save.lastMatchReport),
       h('div.ft-summary',
         h('div.ft-summary-head', h('span', 'MATCH FACTS'),
           leaguePosition ? h('b', `League position · ${leaguePosition}`) : h('b', res.competition)),

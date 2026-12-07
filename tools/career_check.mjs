@@ -1,3 +1,4 @@
+import { continentalFields } from '../src/game/europe.js';
 // Seeded checks for the decisions that span the calendar, match, market and save.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import { getSettings, setSetting, saveGame, loadSave } from '../src/game/save.js
 import { answerPress, assessPromises, promiseMinutes, pressQuestion, reply } from '../src/game/story.js';
 import { enquire, negotiationDay } from '../src/game/negotiation.js';
 import { buildFixtures, buildCalendar, buildCup, standings } from '../src/game/season.js';
-import { clubProfile, continentalFields } from '../src/game/clubdata.js';
+import { clubProfile } from '../src/game/clubdata.js';
 import { makeRng } from '../src/core/rng.js';
 import { pressingOf } from '../src/game/tactics.js';
 

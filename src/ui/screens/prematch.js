@@ -1,5 +1,6 @@
+import { venueBand } from './venue.js';
 import { pressRoom } from './press.js';
-import { clubProfile, rivalry } from '../../game/clubdata.js';
+import { rivalry } from '../../game/clubdata.js';
 /* The hour before kick-off: who you are playing, what they are, who you have
  * picked, and what you say to them. Nothing here is a formality — the XI is
  * still editable, and the team talk moves the squad's morale, which the match
@@ -27,7 +28,6 @@ export function renderPreMatch(app) {
   const ctx = talkContext(g);
 
   // One talk per match: once it is given it stays given.
-  const ground = clubProfile(g, home);
   const derby = rivalry(home.name, away.name);
   const given = g.save.lastTalk && g.save.lastTalk.day === g.save.day;
 
@@ -48,9 +48,7 @@ export function renderPreMatch(app) {
           h('div.tiny.muted', pm.away === me ? 'You' : tableLine(g, pm.away))),
         crest(away, 72))),
 
-    h('div.venue-band', h('b', ground?.[0] || home.name + ' · home ground'),
-      ground ? `${ground[1]} · ${ground[2].toLocaleString()} seats` : 'Venue details unavailable',
-      h('span', pm.competition)),
+    venueBand(g,pm),
     pressRoom(app,'pre',pm),
     h('div.grid', { style: { gridTemplateColumns: '1fr 1fr 1fr', gap: '14px',
                              alignItems: 'start', marginTop: '14px' } },
@@ -111,7 +109,7 @@ function oppositionReport(app, opp, ctx) {
           h('div.tiny.muted', opp?.league || ''))),
 
       row('Form', form.length ? formRun(form) : h('span.tiny.muted', 'No matches yet')),
-      row('Squad rating', String(Math.round(avg(squad.slice(0, 11).map((p) => p.ovr))))),
+      row(opp.visitor ? 'Modelled squad rating' : 'Squad rating', String(Math.round(avg(squad.slice(0, 11).map((p) => p.ovr))))),
       row('Likely shape', (g.save.clubs[opp.id]?.formation) || '4-2-3-1'),
       topName ? row('Top scorer', `${topName} (${topScorer[1]})`) : null,
 

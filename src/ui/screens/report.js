@@ -1,3 +1,4 @@
+import { venueBand } from './venue.js';
 import { h } from '../../core/dom.js';
 import { modal, closeModal, crest } from '../components.js';
 
@@ -5,6 +6,7 @@ export function matchConsequences(r) {
   const a = r?.aftermath;
   if (!a) return null;
   return h('div.panel-body', h('h3','Dressing room'),
+    r.decider ? h('p',(r.neutral ? 'Final' : 'Aggregate '+(r.homeGoals+r.decider.home)+'–'+(r.awayGoals+r.decider.away))+(r.extraTime?' · After extra time':'')+(r.shootout?' · Penalties '+r.shootout.join('–'):'')+(r.decider.awayGoals && r.homeGoals+r.decider.home===r.awayGoals+r.decider.away && !r.shootout?' · Away goals':'')+(r.qualifier?' · '+r.qualifier+(r.neutral?' win the final':' advance'):'')) : null,
     h('p',a.formation + ' · ' + a.mentality + ' mentality'),
     h('p','Board confidence change · ' + (a.boardChange > 0 ? '+' : '') + a.boardChange + ' percentage points'),
     a.injuries.length ? h('p','Medical report · ' + a.injuries.join(', ')) : null,
@@ -16,7 +18,7 @@ export function latestReportButton(app) {
   const home = g.data.clubById.get(r.homeId), away = g.data.clubById.get(r.awayId);
   return h('button.btn', {onclick: () => modal({title:'Match report',size:'wide',
     body:h('div',h('div.venue-band',crest(home,36),h('b',`${home.name} ${r.homeGoals}–${r.awayGoals} ${away.name}`),crest(away,36)),
-      h('p',r.competition+' · '+r.season),
+      h('p',r.competition+' · '+r.season), venueBand(g,r),
       h('p',`Shots ${r.stats.home.shots}–${r.stats.away.shots} · Possession ${r.stats.home.possession}%–${r.stats.away.possession}%`),
       h('p','Player of the match · '+(g.base(r.motm?.id)?.name || '—')),
       matchConsequences(r),

@@ -2212,3 +2212,16 @@ details.panel > summary { cursor:pointer; padding:12px 16px; font:600 17px var(-
 .md.match-theatre .md-body {grid-template-columns:minmax(0,1fr)}
 .md.match-theatre .md-side {display:none}
 .league-monogram {display:grid;place-items:center;width:42px;height:46px;flex:none;color:#dcf6e9;background:#1c5145;font-weight:800;border-radius:4px 4px 35% 35%}
+
+/* Competition pages and sourced match reports. */
+.euro-layout {display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start}
+.euro-rules,.fixture-observations {color:var(--ink-2);font-size:13px;line-height:1.55}
+.euro-table-wrap {overflow-x:auto}.euro-team {display:flex;align-items:center;gap:7px}
+.euro-direct {border-left:3px solid var(--good)}.euro-playoff {border-left:3px solid var(--gold)}
+.euro-tie {display:grid;grid-template-columns:44px 1fr auto 1fr;gap:8px;align-items:center;padding:9px 3px;border-bottom:1px solid var(--line-soft);font-size:13px}
+.euro-tie.mine {background:var(--panel-3)}.euro-tie small {color:var(--ink-2)}.euro-verdict {grid-column:2/-1}
+.euro-layout select {max-width:100%;margin-bottom:8px}
+.fixture-observations {display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;background:var(--panel);padding:8px 12px}
+.fixture-observations a,.club-honour a {color:var(--cyan)}
+.club-honour {padding:8px 0;border-bottom:1px solid var(--line-soft)}.club-honour summary {cursor:pointer}
+@media(max-width:850px){.euro-layout{grid-template-columns:minmax(0,1fr)}}

@@ -7,7 +7,7 @@ it up next, including me.
 Live at <https://omja-afk.github.io/gaffer/>. The FIFA 18 edition is the same
 code at <https://omja-afk.github.io/gaffer/fifa18/>.
 
-**Research status — 7 December 2026.** This notebook separates three kinds of
+**Research status — 8 December 2026.** This notebook separates three kinds of
 claim: **verified FC 27** facts from a database, page or transcript;
 **community intelligence** from creator play and commentary; and **GAFFER
 logic**, which is our own model even when it is inspired by the game. A source
@@ -38,13 +38,9 @@ exactly as it sits.
 **Static against mutable.** The edition's data never changes during a save:
 ratings, attributes, names, crests. Everything that moves — who is at which
 club, his fitness, his contract, his form — lives in the save file and refers
-back to those records by id. That split is why a save with eighteen thousand
-players in the transfer market is under a megabyte.
+back to those records by id. The three-season release checks restored the FC 27 and FIFA 18 saves from approximately 1.2 and 1.1 MiB of JSON text respectively.
 
-**Scoped simulation.** Your division is simulated player by player: every
-match, every rating, every booking. The rest of the world is a transfer market
-and a set of results. Simulating 670 clubs at full detail would cost a minute
-a week and tell you nothing you would ever read.
+**Scoped simulation.** The engine plays the selected division and its cup competitions, including the European field when the division has entrants. It records individual seasons for the managed division and makes other rated squads available to the transfer market.
 
 **Determinism.** A seeded PRNG plus `stableUnit(id, salt)` — a hash, not a
 draw — means a player's hidden numbers are the same every time they are asked
@@ -246,7 +242,13 @@ advances exactly one slot per round. The second half is mirrored *and* reversed
 so the seam cannot extend a run. Longest run now: three, over 4,280
 club-seasons.
 
-New careers schedule two July friendlies. League fixtures occupy weekends and selected midweeks. Cup ties are drawn ahead of their date. A non-power-of-two field uses byes. Domestic cups include the available division, while continental competitions use the edition-specific opening field mapped to available clubs. Later seasons reallocate that division’s mapped berths by its actual finishing order. Knockout ties are single-leg. Existing saves finish their current calendar before adopting the new structure at rollover. Reopening a settled season review cannot award its prizes twice.
+New careers schedule two July friendlies. The domestic cup draws from the selected division, with byes where needed and a single match in each round. The calendar reserves UEFA matchdays before placing league and domestic cup fixtures. Careers saved under the earlier cup format finish their current season under those rules and adopt the new tournaments at rollover. Reopening a settled season review awards its prizes once.
+
+FC 27 starts with UEFA’s 108 entrants and 396 published league-phase fixtures. All three competitions have a 36-club table. Each club plays eight opponents in the Champions League and Europa League, and six in the Conference League, split evenly between home and away. The top eight enter the round of 16. Clubs finishing ninth to 24th play two-legged ties for the other eight places. The knockout draw follows the ranking bands, with a fixed path to a single neutral final. In 2017/18 the Champions League has eight groups of four and the Europa League has twelve. Each group plays home and away. The top two advance and the eight Champions League third-place sides enter the Europa League round of 32. The group positions and national associations constrain the first knockout draw. This edition applies the historical away-goals rule.
+
+The opening draws and dates are historical inputs. The engine plays every score, including both legs, extra time and penalty shoot-outs. Club performance in the managed division sets its berths in later seasons. Teams outside the ratings database use players from published UEFA team sheets and a common model rating of 66. They appear as European opponents. Their ratings are a GAFFER assumption.
+
+Pre-match, full-time and saved match reports match observations by competition, home side, away side and civil date. The bundled UEFA records contain crowds for 491 opening fixtures and match weather for 346. The English top-flight archive adds 474 reported crowds. If an exact crowd is unavailable, the match screen can show an earlier report at the same home ground with its opponent and date. The venue capacity has its own label. Open-Meteo supplies daily city weather when an official match observation is unavailable. The bundled city series work offline. The online lookup checks the returned local date and labels forecasts, recent model estimates and historical reanalysis.
 
 The board set a season objective and their confidence moves with results,
 finances and the window. Wages, budget, instalments and sell-on obligations are
@@ -265,7 +267,7 @@ stability from how many weeks of wages are in the bank and whether the wage
 bill is inside the budget. Each one prints the line it was read from, because a
 rating nobody can trace is worse than no rating.
 
-Selected real honours and venue facts carry an edition-specific source. Other clubs display an uncatalogued archive. The career cabinet, season finishes, biggest competitive win, derby results and record signing come from the save.
+The Club screen lists 1,015 sourced title-winning years for 113 clubs in FC 27 and 930 for 115 clubs in FIFA 18. Each competition expands to its years and source. The archive includes the three UEFA competitions, the FA Cup and domestic league titles in England, Spain, Italy, France, Germany, the Netherlands, Portugal and Scotland. German and Dutch entries use the Bundesliga and Eredivisie eras respectively. Coverage stops at each edition’s July start. The manager’s own cabinet, season finishes, biggest competitive win, derby results and record signing come from the save.
 
 ### Free agents
 
@@ -318,6 +320,8 @@ those pages.
 
 The front door uses an original image of a floodlit ground viewed from the touchline. It was generated with OpenAI ImageGen for the game and exported as a 1,500-pixel JPEG. The image brief called for a realistic night stadium, grass in the foreground, no text and no branding. Career identity and interactive controls are live HTML. The team sheet gives the pitch the main column, and the inspector groups roles, instructions, defensive height and saved plans. Training, form lists and negotiations retain layouts suited to their own tasks. [Menu artwork](../assets/touchline.jpg) · [Visual audit and gallery](FC-EXPERIENCE-AUDIT.md)
 
+
+The competition screen puts the standings beside a selectable matchday or knockout leg. The same view stacks on smaller screens. The first column marks the qualification bands, and each completed deciding leg identifies the advancing club. The Club screen groups honours by competition so a long title history fits on a phone. [League phase](career-audit/europe-league-phase.jpg) · [Classic groups](career-audit/europe-2017-groups.jpg) · [European report](career-audit/europe-anfield-report.jpg)
 
 The palette is **measured, not chosen**. Thirty-three menu frames were sampled
 from FC gameplay footage and reduced to their dominant bands: grounds around
@@ -402,7 +406,8 @@ with the invariants held at the end of each.
 | Harness | What it holds |
 |---|---|
 | `career_check.mjs` | Seeded career, eligible XI, match accounting, promises kept/broken, board and media, permission, delegated transfer, dates, cash, club records, save and sound preferences. Checks calendar order and collisions across both editions. |
-| [Browser integration suite](../tools/career_browser.html) | Runs in a real browser with isolated storage and a controlled clock. 28 checks cover Advance, duplicate clicks, clipboard writes, watch pace, the embedded fullscreen fallback, half-time changes, full-time, form, visible fixture counts and a rendered crowd-audio signal. |
+| [Browser integration suite](../tools/career_browser.html) | Runs in a real browser with isolated storage and a controlled clock. 39 checks cover the modern and classic competition screens, archive cutoffs, the match report source link, the crowd and weather before and after a European fixture, Advance, duplicate clicks, clipboard writes, watch pace, the embedded fullscreen fallback, half-time changes, full-time, form, visible fixture counts and a rendered crowd-audio signal. |
+| `europe_check.mjs` | All 636 opening fixtures, five tournaments played to a winner, ranked play-offs, group restrictions, third-place transfers, both legs, neutral finals, extra time, penalties, duplicate results, archive dates, crowds and weather failure paths. Also checks the actual calendar across both editions’ divisions. |
 | `sim_check.mjs` | 16 calibration measures per edition |
 | `tactics_check.mjs` | every tactical lever moves the result, with the numbers |
 | `season_check.mjs` | season invariants, development bounds, save round-trip |
@@ -440,7 +445,15 @@ is available.
 | [FUTWIZ Career Mode](https://www.futwiz.com/fc27/career-mode/players) and [EA ratings](https://www.ea.com/games/ea-sports-fc/ratings) | Community Career database and first-party ratings scope respectively | FUTWIZ and FIFACM support Career search/schema cross-checks. EA specifies Ultimate Team launch items on its public ratings page. Potential and contracts need Career sources. Existing edition data was retained. |
 | [Liverpool honours](https://www.liverpoolfc.com/history/honours), [Anfield capacity](https://www.liverpoolfc.com/id/news/new-anfield-capacity-confirmed-ahead-2024-25), [Spurs honours](https://www.tottenhamhotspur.com/the-club/history/club-honours/), [Spurs stadium](https://www.tottenhamhotspur.com/the-stadium/local/) | Official club pages, checked 7 December | Selected honours and ground details used in the FC 27 archive. These figures do not backfill a 2017 career. |
 | [Premier League stadium guide](https://www.premierleague.com/en/news/4725666) and [champions by season](https://www.premierleague.com/en/news/58905/premier-league-explained) · The FA’s [2024](https://www.thefa.com/news/2024/may/25/manchester-united-manchester-city-fa-cup-final-20240525), [2025](https://www.thefa.com/news/2025/may/17/emirates-fa-cup-final-crystal-palace-manchester-city-report-20251705) and [2026](https://www.thefa.com/news/2026/may/16/emirates-fa-cup-final-chelsea-v-manchester-city-report-20261605) cup finals | Competition organisers | Grounds and capacities for the 20 current top-flight clubs. Villa Park uses its reduced 2026/27 capacity. Selected title counts distinguish the Premier League era from the full English top-flight record. |
-| UEFA 2026/27 [Champions League](https://www.uefa.com/uefachampionsleague/news/02a8-2171a88881a0-c70193b972c6-1000--meet-the-2026-27-champions-league-league-phase-teams/), [Europa League](https://www.uefa.com/uefaeuropaleague/news/02a8-217364fd42e6-7e49801d8daf-1000--2026-27-europa-league-who-has-qualified-for-the-league-phase/), [Conference League](https://www.uefa.com/uefaconferenceleague/news/02a8-21737138dae7-37bfb18d9aa7-1000--2026-27-conference-league-meet-the-teams/) and historic [Champions League](https://www.uefa.com/uefachampionsleague/news/0253-0d8215c58844-27620967bf38-1000--uefa-champions-league-group-stage-draw/) and [Europa League](https://www.uefa.com/uefaeuropaleague/news/023c-0e97a944a0f6-b39ac38a3488-1000--uefa-europa-league-group-stage-draw/) draws | Official opening fields | Club identities and qualifiers for each edition. GAFFER supplies its own schedule and simplified knockout format. |
+| UEFA 2026/27 [Champions League](https://www.uefa.com/uefachampionsleague/news/02a8-2171a88881a0-c70193b972c6-1000--meet-the-2026-27-champions-league-league-phase-teams/), [Europa League](https://www.uefa.com/uefaeuropaleague/news/02a8-217364fd42e6-7e49801d8daf-1000--2026-27-europa-league-who-has-qualified-for-the-league-phase/), [Conference League](https://www.uefa.com/uefaconferenceleague/news/02a8-21737138dae7-37bfb18d9aa7-1000--2026-27-conference-league-meet-the-teams/) and historic [Champions League](https://www.uefa.com/uefachampionsleague/news/0253-0d8215c58844-27620967bf38-1000--uefa-champions-league-group-stage-draw/) and [Europa League](https://www.uefa.com/uefaeuropaleague/news/023c-0e97a944a0f6-b39ac38a3488-1000--uefa-europa-league-group-stage-draw/) draws | Official opening fields | Club identities, allocation and draws for each opening season. |
+| [UEFA match register](https://match.uefa.com/v5/matches?competitionId=1&seasonYear=2027&phase=TOURNAMENT&limit=5), [2017/18 UEFA team sheet](https://www.uefa.com/newsfiles/UCL/2018/2021587_LU.pdf), [Anfield match record](https://www.uefa.com/uefachampionsleague/match/2049560/) | Competition organiser, checked 7–8 December 2026 | Season years 2018 and 2027, competition IDs 1, 14 and 2019 as applicable. Matchdays, venues, dates, attendance, match conditions, and player names and positions for additional visiting clubs. No real-world scores enter the simulation. |
+| [2026/27 UEFA knockout draw rules](https://documents.uefa.com/r/Regulations-of-the-UEFA-Champions-League-2026/27/Article-19-Draw-system-knockout-phase-Online), [2017/18 Europa League knockout field](https://www.uefa.com/uefaeuropaleague/news/023b-0e97505fb347-d7b5befa979b-1000--2017-18-uefa-europa-league-participants/) | Competition organiser | Qualification thresholds, seeding, rounds and the historical transfer from Champions League groups. |
+| [2017 club coefficients](https://kassiesa.net/uefa/data/method4/trank2017.html), [2017 national coefficients](https://kassiesa.net/uefa/data/method4/crank2017.html), [2026 club coefficients](https://kassiesa.net/uefa/data/method5/trank2026.html) | Bert Kassies’ historical calculations | Pre-season coefficients and national shares for opening entrants, used for the final standings tiebreak. |
+| [European Cup](https://www.uefa.com/uefachampionsleague/history/winners/), [UEFA Cup](https://www.uefa.com/uefaeuropaleague/history/winners/), [Conference League](https://www.uefa.com/uefaconferenceleague/history/winners/) | UEFA winners registers | Title-winning clubs and years, filtered to each edition’s start. |
+| [England](https://rsssf.org/tablese/engchamp.html), [FA Cup](https://rsssf.org/tablese/engcuphist.html), [Spain](https://rsssf.org/tabless/spanchamp.html), [Italy](https://rsssf.org/tablesi/italchamp.html) | RSSSF. James M. Ross, José Vicente Tejedor Carnicero, Tamás Kárpáti and Igor Kramarsic | Season-ending years and winners. |
+| [France](https://rsssf.org/tablesf/franchamp.html), [Germany](https://rsssf.org/tablesd/duitchamp.html), [Netherlands](https://rsssf.org/tablesn/nedchamp.html), [Portugal](https://rsssf.org/tablesp/portchamp.html), [Scotland](https://rsssf.org/tabless/scotchamp.html) | RSSSF. François Mazet, Frédéric Pauron, Karel Stokkermans, Andreas Werner, Tamás Kárpáti, Paulo Claro and James M. Ross | French professional champions, Bundesliga and Eredivisie winners, Portuguese league winners and official Scottish titles including the shared 1891 title. |
+| [ESPN match report](https://www.espn.com/soccer/match/_/gameId/480899), [English match dates](https://www.football-data.co.uk/englandm.php) | ESPN reported attendance and venue. Football-Data supplied dates for locating fixtures. | Exact English top-flight reports in the two opening seasons. |
+| [Open-Meteo historical weather](https://open-meteo.com/en/docs/historical-weather-api), [forecast documentation](https://open-meteo.com/en/docs), [geocoding](https://open-meteo.com/en/docs/geocoding-api), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Weather models and reanalysis via Open-Meteo | Bundled UK city-day weather codes and temperature ranges, plus optional online daily weather near known venues. City summaries use local dates. |
 
 ### Creator footage and catalogue
 
@@ -485,6 +498,8 @@ GAFFER's 17,849-record FC27 edition is deliberately men-only.
 
 ## 8. Where things live
 
+`src/game/europe.js` builds the competition stages and resolves qualification. `src/game/matchfacts.js` matches dated observations, and `src/ui/screens/venue.js` displays their provenance. Each edition’s `europe.json` holds the fixture draw, visitor team sheets, match reports, weather and honours.
+
 Career decisions and press triggers live in `src/game/story.js`. `src/game/clubdata.js` holds edition-specific reference data. The audio graph lives in `src/core/audio.js`. `src/ui/screens/press.js` and `report.js` render state shared by pre-match, full-time and the Hub. The production UI and test harness import the same modules. The before-and-after gallery is linked from the experience audit.
 
 
@@ -496,7 +511,7 @@ src/game/               the model: match, pitchsim, tactics, roles, progress,
 src/ui/screens/         one file per screen
 assets/css/game.css     the whole look, one file
 tools/                  build_data.py and the harnesses
-data/<edition>/         meta, clubs, players (column-oriented JSON)
+data/<edition>/         meta, clubs, players (column-oriented JSON), European and archive data
 ```
 
 `src/core/data.js` carries `DATA_VERSION`; bump it whenever `build_data.py`
@@ -513,9 +528,10 @@ redeploy.
   actual unattached list, so the names will not match the real game's.
 - Rival bids and buy-backs settle only when the simulated buyer can fund them. Outside the selected division, finances and contracts have less detail. A medical is represented by the player’s current injury record. Individual appearance payments and rights use the terms described in Section 3.
 - Ten selectable deep-simulation leagues, the 11v11 Practice Arena, licensed xTV, points-deduction campaigns and a full social network remain outside this build. GAFFER uses internal player values and inbox news.
-- Official ground details cover all 20 FC 27 Premier League clubs, with selected historical honours for nine. Other club archives explicitly identify unknowns. Gate income uses the existing financial model. Weather, live attendance, referees and kick-off times have no verified fixture feed here.
+- Stadium capacities are verified for the 20 FC 27 Premier League clubs. Other fixtures can have a sourced venue or crowd with no verified capacity. Gate income remains modelled. Match observations cover published records in the edition archive, with coverage through 7 December 2026 for the current season. Online model weather needs a known location and a date within the provider’s range. Referee appointments and kick-off times remain outside the archive.
 - PlayStyles shown as `traits` come from the existing source conversion; the
   data does not reliably distinguish every FC27 PlayStyle from PlayStyle+.
-- Continental and domestic cups share the calendar and use single-leg knockout brackets. International breaks, postponed fixtures, multiple domestic divisions within a cup, two-leg ties and the UEFA league phase are outside the model.
+- European campaigns start at the main draw. Qualifying rounds and annual recalculation of UEFA association places or club coefficients are outside the simulation. Later seasons use the edition’s national allocation and schedule pattern. Domestic cups use the managed division. International breaks and postponements are outside the calendar.
+- The honours archive covers the named competitions and eras. Unmapped historic clubs, disputed club succession and competitions outside that coverage have no inferred totals.
 - Some club colours in the source data are a club's change strip rather than
   its first choice, which is why the kit-clash rule earns its keep.

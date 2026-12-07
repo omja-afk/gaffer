@@ -8,6 +8,7 @@
  *   home win ≈ 45%  draw ≈ 25%  away win ≈ 30%   yellows/match ≈ 3.6
  */
 
+import { decisiveMargin } from './europe.js';
 import { clamp, weighted } from '../core/rng.js';
 import { teamStrength, fitRating, tempoOf, pressingOf, widthOf } from './tactics.js';
 
@@ -105,7 +106,7 @@ export function makeSide(club, xi, bench, tactics, opts = {}) {
 }
 
 /** A new live match. Call step() until state.finished. */
-export function createMatch({ home, away, rng, competition = 'League', neutral = false,
+export function createMatch({ home, away, rng, competition = 'League', neutral = false, decider,
                               keyMoments = false }) {
   home.homeAdv = neutral ? 0 : HOME_ADVANTAGE;
   away.homeAdv = 0;
@@ -118,7 +119,7 @@ export function createMatch({ home, away, rng, competition = 'League', neutral =
     events: [],
     home, away,
     competition,
-    neutral,
+    neutral, decider,
     possessionTicks: { home: 0, away: 0 },
     keyMoments,
     pendingChance: null,
@@ -154,7 +155,7 @@ export function createMatch({ home, away, rng, competition = 'League', neutral =
   };
 
   push(state, 0, 'kickoff', 'big',
-       `Kick-off at ${home.club.name}. ${home.club.name} get us under way against ${away.club.name}.`);
+       `${neutral ? 'Kick-off at the neutral venue' : 'Kick-off at '+home.club.name}. ${home.club.name} get us under way against ${away.club.name}.`);
   return m;
 }
 
@@ -228,7 +229,20 @@ function stepMinute(state, rng) {
   if (state.autoSubEnabled !== false) considerSubs(state, rng);
 
   markInterval(state);
-  if (mi >= 90) {
+  if (state.decider && (mi === 90 || mi === 120)) {
+    if (state.pendingChance) resolveChance(state,'shoot',rng);
+    if (decisiveMargin(state.decider,state.home.goals,state.away.goals)) finish(state,rng);
+    else if (mi === 90) {
+      state.extraTime = true;
+      push(state,mi,'extra-time','big','Level after 90 minutes. Extra time begins.');
+    } else {
+      state.shootout = penaltyShootout(rng);
+      state.penWinner = state.shootout[0] > state.shootout[1] ? state.home.club.id : state.away.club.id;
+      const winners = state.penWinner === state.home.club.id ? state.home : state.away;
+      push(state,mi,'shootout','big',winners.club.name+' win on penalties ('+state.shootout.join('–')+').');
+      finish(state,rng);
+    }
+  } else if (!state.decider && mi >= 90) {
     if (state.added === 0) {
       state.added = 2 + Math.floor(rng() * 4);
       push(state, 90, 'added', 'info', `${state.added} minutes added on.`);
@@ -624,6 +638,18 @@ function penaltyTaker(side) {
 
 /* -------------------------------------------------------------- finishing */
 
+function penaltyShootout(rng) {
+  const goals=[0,0], kicks=[0,0];
+  for (let round=0; ;round++) {
+    for (const team of [0,1]) {
+      kicks[team]++;
+      if (rng()<0.76) goals[team]++;
+      if (round<5 && (goals[0]>goals[1]+5-kicks[1] || goals[1]>goals[0]+5-kicks[0])) return goals;
+    }
+    if (round>=4 && goals[0]!==goals[1]) return goals;
+  }
+}
+
 function finish(state, rng) {
   /* A chance can still be waiting when the whistle goes: the shot that raised
    * it was built in this very minute. It has to be played out BEFORE the
@@ -657,7 +683,7 @@ function finish(state, rng) {
     }
   }
 
-  push(state, 90 + state.added, 'fulltime', 'big',
+  push(state, state.minute, 'fulltime', 'big',
        `Full time: ${h.club.name} ${h.goals}–${a.goals} ${a.club.name}.`);
 }
 
@@ -677,7 +703,7 @@ function result(state) {
   return {
     homeId: h.club.id, awayId: a.club.id,
     homeGoals: h.goals, awayGoals: a.goals,
-    competition: state.competition,
+    competition: state.competition, ...(state.extraTime ? {extraTime:true} : {}), ...(state.shootout ? {penWinner:state.penWinner,shootout:state.shootout} : {}),
     stats: { home: h.stats, away: a.stats },
     events: state.events,
     players: { home: all(h), away: all(a) },
@@ -749,8 +775,8 @@ const pickLine = (rng, lines) => lines[Math.floor(rng() * lines.length)];
  * Simulate a fixture without building live commentary. Used for the rest of the
  * division on every matchday — identical maths, just no event text retained.
  */
-export function quickResult(home, away, rng, competition = 'League') {
-  const m = createMatch({ home, away, rng, competition });
+export function quickResult(home, away, rng, competition = 'League', {neutral=false,decider} = {}) {
+  const m = createMatch({ home, away, rng, competition, neutral, decider });
   m.state.autoSubEnabled = true;
   const res = m.runToEnd();
   res.events = res.events.filter((e) => e.type === 'goal');
