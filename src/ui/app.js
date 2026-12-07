@@ -131,8 +131,8 @@ export class App {
         h('p.tiny.dim', { style: { marginBottom: '12px', lineHeight: 1.6 } },
           'Every day is played out as normal; it simply does not stop to show '
           + 'you any of it. Offers and enquiries will be waiting in Transfers '
-          + 'when you arrive. Only your own match, or the end of the season, '
-          + 'can interrupt a jump.'),
+          + 'when you arrive. Your matches are instant-simmed with the full '
+          + 'match engine. Only the end of the season can interrupt a jump.'),
         h('div', { style: { display: 'grid', gap: '6px' } },
           choice('The next day', fmtDate(g.startYear, g.day + 1, 'day'), g.day + 1),
           choice('End of the week', fmtDate(g.startYear, endOfWeek, 'day'), endOfWeek),
@@ -169,38 +169,35 @@ export class App {
    * asking to skip a fortnight is for. Those are not interruptions, they are
    * mail: they sit in Transfers until you look at them.
    *
-   * What remains are the two things a jump cannot run past. Your own match has
-   * to be played, and the season ending is the end of the calendar being
-   * walked. Every day is really ticked rather than skipped, which is what
-   * keeps a jump identical to pressing Advance that many times.
+   * A pending user match is resolved through the full match engine and the
+   * jump carries on. Every day is really ticked rather than skipped, which is
+   * what keeps training, development, fitness and transfers identical to
+   * pressing Advance that many times.
    */
   runTo(targetDay) {
     const g = this.game;
     let guard = 0;
-    let stopped = null;
+    let matchesSimmed = 0;
 
     while (g.day < targetDay && guard++ < 420) {
       const out = g.advance();
       if (out.seasonEnd) { this.showSeasonEnd(out.seasonEnd); return; }
-      if (out.match) { stopped = 'a match'; break; }
+      if (out.match) {
+        g.instantSimPendingMatch();
+        matchesSimmed++;
+      }
       if (g.save.sacked) { this.render(); this.showSacked(); return; }
     }
 
-    if (g.save.pendingMatch) {
-      this.screen = 'prematch';
-      this.render();
-      this.autosave();
-      toast('Stopped — there is a match to play.');
-      return;
-    }
     this.refresh();
     this.autosave();
     // Say what was waiting when you got there, rather than having stopped for it.
     const waiting = g.save.offersIn.length + (g.save.loanOffersIn || []).length;
-    toast(stopped
-      ? `Stopped on ${fmtDate(g.startYear, g.day, 'day')} — ${stopped}.`
-      : `Now ${fmtDate(g.startYear, g.day, 'day')}.`
-        + (waiting ? ` ${waiting} ${waiting === 1 ? 'deal is' : 'deals are'} waiting.` : ''));
+    toast(`Now ${fmtDate(g.startYear, g.day, 'day')}.`
+      + (matchesSimmed
+        ? ` ${matchesSimmed} ${matchesSimmed === 1 ? 'match was' : 'matches were'} instant-simmed.`
+        : '')
+      + (waiting ? ` ${waiting} ${waiting === 1 ? 'deal is' : 'deals are'} waiting.` : ''));
   }
 
   /* FC's shape: one horizontal row of tabs under the club band, not a rail. */

@@ -633,6 +633,23 @@ export class Game {
     });
   }
 
+  /**
+   * Resolve the user's pending fixture without opening Matchday.
+   *
+   * This deliberately runs the very same minute-by-minute engine as Tactical
+   * View and Sim to End. Date jumps can therefore cross fixtures without
+   * replacing them with a cheaper score generator or losing player minutes,
+   * form, injuries, suspensions and development credit.
+   */
+  instantSimPendingMatch() {
+    if (!this.save.pendingMatch) return null;
+    const match = this.createUserMatch();
+    if (!match) return null;
+    const result = match.runToEnd();
+    this.finishUserMatch(result);
+    return result;
+  }
+
   /** Record a finished match: table, player stats, finances, news. */
   commitResult(res, meta = {}) {
     const s = this.save;

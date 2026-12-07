@@ -89,10 +89,8 @@ for (let season = 0; season < SEASONS; season++) {
     const out = game.advance();
     if (out.seasonEnd) { ended = out.seasonEnd; break; }
     if (out.match) {
-      // Play the user's fixture exactly as the matchday screen would.
-      const m = game.createUserMatch();
-      const res = m.runToEnd();
-      game.finishUserMatch(res);
+      // Use the same full-engine instant simulation used by Jump to date.
+      const res = game.instantSimPendingMatch();
       matchesPlayed++;
       check(res.homeGoals >= 0 && res.awayGoals >= 0, 'negative scoreline');
       check(res.players.home.length >= 11, 'home side had fewer than 11 players');
