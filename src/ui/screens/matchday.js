@@ -29,7 +29,13 @@ export function renderMatchday(app) {
     timer: null,
     sidePanel: 'stats',
     showPitch: settings.tacticalView !== false,
+    // Watch mode: the match plays out and never stops to ask you anything.
+    // Being asked is the point of key moments for some people and an
+    // interruption for others, and that is a preference, not a setting to go
+    // hunting for in Options.
+    watchOnly: settings.watchOnly === true,
   };
+  if (ui.watchOnly) m.state.keyMoments = false;
   app.matchUI = ui;
 
   /* ------------------------------------------------------------- layout */
@@ -133,7 +139,9 @@ export function renderMatchday(app) {
 
   const drawFoot = () => {
     clear(foot);
-    foot.append(...footControls(app, m, ui, { drawAll, tick, finish }));
+    foot.append(...footControls(app, m, ui, { drawAll, drawFoot, tick, finish,
+                                              feedPitch, drawScore, drawEvents, drawSide,
+                                              chance }));
   };
 
   const drawAll = () => { drawScore(); drawEvents(); drawSide(); drawFoot(); };
@@ -438,6 +446,25 @@ function footControls(app, m, ui, ctl) {
         app.go('matchday');
       },
     }, icon('tactics'), ui.showPitch ? 'Tactical View' : 'Commentary Only'),
+    h(`button.btn${ui.watchOnly ? '.on' : ''}`, {
+      title: ui.watchOnly
+        ? 'The game plays itself out. Press again to be asked about your chances.'
+        : 'Watch it without being asked to call the big chances.',
+      onclick: () => {
+        ui.watchOnly = !ui.watchOnly;
+        setSetting('watchOnly', ui.watchOnly);
+        m.state.keyMoments = !ui.watchOnly;
+        // A chance already on screen is answered the safe way rather than
+        // left hanging when you switch to watching.
+        if (ui.watchOnly && m.pending()) {
+          const evs = m.decide('shoot');
+          ctl.feedPitch(evs); ctl.drawScore(); ctl.drawEvents(); ctl.drawSide();
+          ctl.chance.classList.remove('on');
+        }
+        ctl.drawFoot();
+        if (ui.watchOnly && !ui.playing && !m.state.finished) ui.play();
+      },
+    }, icon('play'), ui.watchOnly ? 'Watching' : 'Watch Only'),
     h('button.btn', { onclick: () => openTouchline(app, m) }, icon('whistle'), 'Touchline'),
     h(`button.btn${mine.subsLeft > 0 ? '.pri' : ''}`, {
       onclick: () => openSubs(app, m), disabled: mine.subsLeft <= 0,

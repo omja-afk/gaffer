@@ -252,6 +252,29 @@ stability from how many weeks of wages are in the bank and whether the wage
 bill is inside the budget. Each one prints the line it was read from, because a
 rating nobody can trace is worse than no rating.
 
+### Free agents
+
+Players whose contracts ran out. They were always in the save — the season
+rollover has set `clubId` to null since the beginning — and nothing ever showed
+them, so they simply disappeared from the game.
+
+They are listed now, they cost no fee, and they can be signed **with the window
+shut**, which is the whole point of them. The wage is the catch, and a lowball
+offer to anyone decent is turned down.
+
+A career also opens with a pool rather than an empty list, because a season
+starting in July follows a June in which contracts expired. Those are seeded
+from clubs *outside* your division: those clubs are a transfer market rather
+than a simulation and hold no player state at all, so a free agent is given one
+with no club attached. Taking players out of the division you manage would
+quietly change every side you play — the first version of this tried exactly
+that and released nobody, because there was nobody outside the division with a
+state to release.
+
+168 at a Premier League start, led by Modrić at 40. FIFACM lists 208 genuine
+free agents in FC 27, so the modelled pool is the right size and shape without
+being copied from anywhere.
+
 ---
 
 ## 4. The look
@@ -354,7 +377,46 @@ The harnesses run in Node against the same modules the browser loads, with a
 
 ---
 
-## 7. Where things live
+## 7. Where the FC 27 facts came from
+
+Everything in this game that claims to match FC 27 traces to one of these, and
+nothing in it was taken from memory.
+
+| Source | What it settled |
+|---|---|
+| [fut.gg/tactics](https://www.fut.gg/tactics/) | All **29 formations** with EA's own slot lists, the role names, their focuses, and the role descriptions. The pages embed the game's tactics data, so the slot order is EA's rather than a reading of a picture. |
+| [fifacm.com](https://www.fifacm.com/) | A cross-check on the ratings database and on how many free agents FC 27 actually has (208). |
+| Career-mode footage (4 videos) | The palette, measured from 33 sampled frames; the Squad Hub, Team Management, Player Profile, Calendar, Standings and club-selection layouts. |
+
+**Formations.** The named variants of one shape are different sides and are all
+present: 4-3-3 **Holding** sits a midfielder in front of the back four, 4-3-3
+**Attack** pushes one into the ten, 4-3-3 **Defend** plays two holders. Same for
+4-1-2-1-2 Narrow/Wide, 4-5-1 Attack/Flat, 4-4-2 Holding and 4-2-3-1 Wide.
+Coordinates are generated from the slot lists rather than placed by hand, so
+every back four is the same back four and a shape cannot be subtly wrong in one
+formation and right in the next. `4-4-2-d`, an id invented here before the real
+list was known, is aliased to `4-4-2 Holding` so older careers keep working.
+
+**Roles.** The scrape confirmed the names already in use — Goalkeeper, Sweeper
+Keeper, Defender, Ball-Playing Defender, Fullback, Falseback, Holding,
+Deep-Lying Playmaker, Box-To-Box, Playmaker, Shadow Striker, Advanced Forward,
+False 9, Winger, Inside Forward — and corrected three: **Ball Playing Keeper**
+was missing, and the two full-back variants are **Attacking Wingback** and
+**Inverted Wingback**, not "Wingback" and "Inverted Fullback".
+
+**Ratings.** Our top ten by overall, against FIFACM's, in order: Mbappé,
+Haaland, Courtois, Kane, Dembélé, Rodri, Olise, Pedri, Bellingham, Vitinha —
+identical. Their database holds 20,834 players to our 17,849; the difference is
+the women's game, which this does not include.
+
+What was **not** used: the free-agent and FC 27 walkthrough videos were not
+sampled frame by frame this time. Free agents were built from the game's own
+model — the contracts were already expiring — and sized against FIFACM's count
+rather than against the video.
+
+---
+
+## 8. Where things live
 
 ```
 index.html              FC 27 site        fifa18/index.html   FIFA 18 site
@@ -373,10 +435,12 @@ redeploy.
 
 ---
 
-## 8. Known rough edges
+## 9. Known rough edges
 
 - Shirt numbers are the lineup index, not real squad numbers — the ratings
   data does not carry them.
+- Free agents are modelled from expiring contracts rather than taken from EA's
+  actual unattached list, so the names will not match the real game's.
 - The transfer AI values players well but negotiates fairly simply; it will not
   hijack a deal you are close to.
 - Cup competitions are modelled as brackets with results, not as a full

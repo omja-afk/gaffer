@@ -20,7 +20,7 @@ import { assignmentAt, phaseWeights, roleBonus, defaultRole, defaultFocus } from
  * shape the engine did not read would be a lie on the screen.
  */
 export function shapeOf(tactics) {
-  const base = (FORMATIONS[tactics?.formation] || FORMATIONS['4-2-3-1']).slots;
+  const base = formationOf(tactics?.formation).slots;
   const custom = tactics?.shape;
   return Array.isArray(custom) && custom.length === base.length ? custom : base;
 }
@@ -28,7 +28,7 @@ export function shapeOf(tactics) {
 /** True when the side has been moved off its formation's default shape. */
 export const isCustomShape = (tactics) =>
   Array.isArray(tactics?.shape)
-  && tactics.shape.length === ((FORMATIONS[tactics?.formation] || FORMATIONS['4-2-3-1']).slots.length);
+  && tactics.shape.length === formationOf(tactics?.formation).slots.length;
 
 /**
  * What position a spot on the pitch is.
@@ -50,88 +50,144 @@ export function slotNameAt(x, y) {
   return y >= 82 ? 'ST' : 'CF';
 }
 
+/* Every formation EA SPORTS FC 27 ships, with the slot lists taken from the
+ * game's own tactics data rather than from memory — including the named
+ * variants of the same shape, which are different sides: a 4-3-3 Holding sits
+ * a midfielder in front of the back four, a 4-3-3 Attack pushes one into the
+ * ten, and a 4-3-3 Defend plays two holders. Twenty-nine of them.
+ *
+ * Coordinates are generated from those slot lists rather than placed by hand,
+ * so every back four is the same back four and a shape cannot be subtly wrong
+ * in one formation and right in the next. */
 export const FORMATIONS = {
-  '4-3-3': { name: '4-3-3', slots: [
-    ['GK', 50, 6], ['LB', 15, 26], ['CB', 36, 20], ['CB', 64, 20], ['RB', 85, 26],
-    ['CDM', 50, 40], ['CM', 31, 50], ['CM', 69, 50],
-    ['LW', 15, 76], ['ST', 50, 84], ['RW', 85, 76]] },
-
-  '4-2-3-1': { name: '4-2-3-1', slots: [
-    ['GK', 50, 6], ['LB', 15, 26], ['CB', 36, 20], ['CB', 64, 20], ['RB', 85, 26],
-    ['CDM', 37, 40], ['CDM', 63, 40],
-    ['LM', 16, 62], ['CAM', 50, 64], ['RM', 84, 62], ['ST', 50, 85]] },
-
-  '4-4-2': { name: '4-4-2', slots: [
-    ['GK', 50, 6], ['LB', 14, 27], ['CB', 36, 20], ['CB', 64, 20], ['RB', 86, 27],
-    ['LM', 15, 54], ['CM', 38, 50], ['CM', 62, 50], ['RM', 85, 54],
-    ['ST', 38, 83], ['ST', 62, 83]] },
-
-  '4-4-1-1': { name: '4-4-1-1', slots: [
-    ['GK', 50, 6], ['LB', 14, 27], ['CB', 36, 20], ['CB', 64, 20], ['RB', 86, 27],
-    ['LM', 15, 52], ['CM', 38, 48], ['CM', 62, 48], ['RM', 85, 52],
-    ['CAM', 50, 68], ['ST', 50, 86]] },
-
-  '4-1-2-1-2': { name: '4-1-2-1-2 (narrow)', slots: [
-    ['GK', 50, 6], ['LB', 14, 27], ['CB', 36, 20], ['CB', 64, 20], ['RB', 86, 27],
-    ['CDM', 50, 38], ['CM', 30, 54], ['CM', 70, 54], ['CAM', 50, 68],
-    ['ST', 38, 85], ['ST', 62, 85]] },
-
-  '3-5-2': { name: '3-5-2', slots: [
-    ['GK', 50, 6], ['CB', 28, 20], ['CB', 50, 18], ['CB', 72, 20],
-    ['LWB', 10, 50], ['CM', 34, 48], ['CDM', 50, 40], ['CM', 66, 48], ['RWB', 90, 50],
-    ['ST', 38, 84], ['ST', 62, 84]] },
-
-  '3-4-3': { name: '3-4-3', slots: [
-    ['GK', 50, 6], ['CB', 28, 20], ['CB', 50, 18], ['CB', 72, 20],
-    ['LWB', 11, 52], ['CM', 38, 46], ['CM', 62, 46], ['RWB', 89, 52],
-    ['LW', 18, 78], ['ST', 50, 86], ['RW', 82, 78]] },
-
-  '5-3-2': { name: '5-3-2', slots: [
-    ['GK', 50, 6], ['LWB', 10, 34], ['CB', 28, 18], ['CB', 50, 16], ['CB', 72, 18], ['RWB', 90, 34],
-    ['CM', 32, 48], ['CDM', 50, 42], ['CM', 68, 48],
-    ['ST', 38, 82], ['ST', 62, 82]] },
-
-  '4-5-1': { name: '4-5-1', slots: [
-    ['GK', 50, 6], ['LB', 14, 27], ['CB', 36, 20], ['CB', 64, 20], ['RB', 86, 27],
-    ['LM', 13, 56], ['CM', 34, 48], ['CDM', 50, 42], ['CM', 66, 48], ['RM', 87, 56],
-    ['ST', 50, 84]] },
-
-  '4-1-4-1': { name: '4-1-4-1', slots: [
-    ['GK', 50, 6], ['LB', 14, 27], ['CB', 36, 20], ['CB', 64, 20], ['RB', 86, 27],
-    ['CDM', 50, 38],
-    ['LM', 15, 58], ['CM', 38, 56], ['CM', 62, 56], ['RM', 85, 58],
-    ['ST', 50, 85]] },
-
   '4-3-1-2': { name: '4-3-1-2', slots: [
-    ['GK', 50, 6], ['LB', 14, 27], ['CB', 36, 20], ['CB', 64, 20], ['RB', 86, 27],
-    ['CM', 26, 48], ['CDM', 50, 42], ['CM', 74, 48], ['CAM', 50, 66],
-    ['ST', 38, 85], ['ST', 62, 85]] },
-
-  '4-2-2-2': { name: '4-2-2-2', slots: [
-    ['GK', 50, 6], ['LB', 14, 27], ['CB', 36, 20], ['CB', 64, 20], ['RB', 86, 27],
-    ['CDM', 37, 42], ['CDM', 63, 42], ['CAM', 24, 66], ['CAM', 76, 66],
-    ['ST', 38, 86], ['ST', 62, 86]] },
-
-  '3-4-2-1': { name: '3-4-2-1', slots: [
-    ['GK', 50, 6], ['CB', 27, 21], ['CB', 50, 18], ['CB', 73, 21],
-    ['LWB', 12, 48], ['CM', 38, 46], ['CM', 62, 46], ['RWB', 88, 48],
-    ['CAM', 34, 70], ['CAM', 66, 70], ['ST', 50, 87]] },
-
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['CM', 69, 51], ['CM', 50, 51], ['CM', 31, 51],
+    ['CAM', 50, 67], ['ST', 60, 85], ['ST', 40, 85]] },
+  '4-2-1-3': { name: '4-2-1-3', slots: [
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['CDM', 63, 39], ['CDM', 37, 39], ['CAM', 50, 67],
+    ['RW', 85, 77], ['ST', 50, 86], ['LW', 15, 77]] },
+  '4-1-2-1-2': { name: '4-1-2-1-2 Narrow', slots: [
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['CDM', 50, 39], ['CM', 62, 51], ['CM', 38, 51],
+    ['CAM', 50, 67], ['ST', 60, 85], ['ST', 40, 85]] },
+  '4-1-2-1-2-wide': { name: '4-1-2-1-2 Wide', slots: [
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['CDM', 50, 39], ['RM', 84, 52], ['LM', 16, 52],
+    ['CAM', 50, 67], ['ST', 60, 85], ['ST', 40, 85]] },
+  '4-3-3-holding': { name: '4-3-3 Holding', slots: [
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['CDM', 50, 39], ['CM', 62, 51], ['CM', 38, 51],
+    ['RW', 85, 77], ['ST', 50, 86], ['LW', 15, 77]] },
+  '4-4-1-1': { name: '4-4-1-1', slots: [
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['RM', 84, 52], ['CM', 62, 51], ['CM', 38, 51],
+    ['LM', 16, 52], ['CAM', 50, 67], ['ST', 50, 86]] },
+  '4-3-3-attack': { name: '4-3-3 Attack', slots: [
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['CM', 62, 51], ['CM', 38, 51], ['CAM', 50, 67],
+    ['RW', 85, 77], ['ST', 50, 86], ['LW', 15, 77]] },
+  '4-2-3-1-wide': { name: '4-2-3-1 Wide', slots: [
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['CDM', 63, 39], ['CDM', 37, 39], ['RM', 84, 52],
+    ['LM', 16, 52], ['CAM', 50, 67], ['ST', 50, 86]] },
+  '4-4-2': { name: '4-4-2', slots: [
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['RM', 84, 52], ['CM', 62, 51], ['CM', 38, 51],
+    ['LM', 16, 52], ['ST', 60, 85], ['ST', 40, 85]] },
   '4-3-2-1': { name: '4-3-2-1', slots: [
-    ['GK', 50, 6], ['LB', 14, 27], ['CB', 36, 20], ['CB', 64, 20], ['RB', 86, 27],
-    ['CM', 26, 48], ['CM', 50, 44], ['CM', 74, 48],
-    ['CF', 34, 72], ['CF', 66, 72], ['ST', 50, 88]] },
-
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['CM', 69, 51], ['CM', 50, 51], ['CM', 31, 51],
+    ['CAM', 62, 67], ['CAM', 38, 67], ['ST', 50, 86]] },
+  '4-2-3-1': { name: '4-2-3-1', slots: [
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['CDM', 63, 39], ['CDM', 37, 39], ['CAM', 75, 67],
+    ['CAM', 50, 67], ['CAM', 25, 67], ['ST', 50, 86]] },
+  '4-3-3-defend': { name: '4-3-3 Defend', slots: [
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['CDM', 63, 39], ['CDM', 37, 39], ['CM', 50, 51],
+    ['RW', 85, 77], ['ST', 50, 86], ['LW', 15, 77]] },
+  '4-2-2-2': { name: '4-2-2-2', slots: [
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['CDM', 63, 39], ['CDM', 37, 39], ['CAM', 62, 67],
+    ['CAM', 38, 67], ['ST', 60, 85], ['ST', 40, 85]] },
+  '4-3-3': { name: '4-3-3', slots: [
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['CM', 69, 51], ['CM', 50, 51], ['CM', 31, 51],
+    ['RW', 85, 77], ['ST', 50, 86], ['LW', 15, 77]] },
+  '4-1-4-1': { name: '4-1-4-1', slots: [
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['CDM', 50, 39], ['RM', 84, 52], ['CM', 62, 51],
+    ['CM', 38, 51], ['LM', 16, 52], ['ST', 50, 86]] },
+  '4-2-4': { name: '4-2-4', slots: [
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['CM', 62, 51], ['CM', 38, 51], ['RW', 85, 77],
+    ['ST', 60, 85], ['ST', 40, 85], ['LW', 15, 77]] },
+  '4-4-2-holding': { name: '4-4-2 Holding', slots: [
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['CDM', 63, 39], ['CDM', 37, 39], ['RM', 84, 52],
+    ['LM', 16, 52], ['ST', 60, 85], ['ST', 40, 85]] },
+  '4-1-3-2': { name: '4-1-3-2', slots: [
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['CDM', 50, 39], ['RM', 84, 52], ['CM', 50, 51],
+    ['LM', 16, 52], ['ST', 60, 85], ['ST', 40, 85]] },
+  '3-5-2': { name: '3-5-2', slots: [
+    ['GK', 50, 6], ['CB', 71, 19], ['CB', 50, 19], ['CB', 29, 19],
+    ['CDM', 63, 39], ['CDM', 37, 39], ['RWB', 84, 30], ['LWB', 16, 30],
+    ['CAM', 50, 67], ['ST', 60, 85], ['ST', 40, 85]] },
   '5-2-1-2': { name: '5-2-1-2', slots: [
-    ['GK', 50, 6], ['LWB', 10, 34], ['CB', 29, 19], ['CB', 50, 16], ['CB', 71, 19],
-    ['RWB', 90, 34], ['CM', 38, 50], ['CM', 62, 50], ['CAM', 50, 68],
-    ['ST', 38, 86], ['ST', 62, 86]] },
-
-  '4-4-2-d': { name: '4-4-2 diamond', slots: [
-    ['GK', 50, 6], ['LB', 14, 27], ['CB', 36, 20], ['CB', 64, 20], ['RB', 86, 27],
-    ['CDM', 50, 38], ['LM', 22, 54], ['RM', 78, 54], ['CAM', 50, 68],
-    ['ST', 38, 86], ['ST', 62, 86]] },
+    ['GK', 50, 6], ['RWB', 87, 26], ['CB', 71, 19], ['CB', 50, 19],
+    ['CB', 29, 19], ['LWB', 13, 26], ['CM', 62, 51], ['CM', 38, 51],
+    ['CAM', 50, 67], ['ST', 60, 85], ['ST', 40, 85]] },
+  '4-5-1-attack': { name: '4-5-1 Attack', slots: [
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['RM', 84, 52], ['CM', 50, 51], ['LM', 16, 52],
+    ['CAM', 62, 67], ['CAM', 38, 67], ['ST', 50, 86]] },
+  '4-5-1': { name: '4-5-1 Flat', slots: [
+    ['GK', 50, 6], ['RB', 87, 26], ['CB', 64, 19], ['CB', 36, 19],
+    ['LB', 13, 26], ['RM', 84, 52], ['CM', 69, 51], ['CM', 50, 51],
+    ['CM', 31, 51], ['LM', 16, 52], ['ST', 50, 86]] },
+  '3-4-1-2': { name: '3-4-1-2', slots: [
+    ['GK', 50, 6], ['CB', 71, 19], ['CB', 50, 19], ['CB', 29, 19],
+    ['RWB', 84, 30], ['CM', 62, 51], ['CM', 38, 51], ['LWB', 16, 30],
+    ['CAM', 50, 67], ['ST', 60, 85], ['ST', 40, 85]] },
+  '3-1-4-2': { name: '3-1-4-2', slots: [
+    ['GK', 50, 6], ['CB', 71, 19], ['CB', 50, 19], ['CB', 29, 19],
+    ['CDM', 50, 39], ['RWB', 84, 30], ['CM', 62, 51], ['CM', 38, 51],
+    ['LWB', 16, 30], ['ST', 60, 85], ['ST', 40, 85]] },
+  '3-4-3': { name: '3-4-3', slots: [
+    ['GK', 50, 6], ['CB', 71, 19], ['CB', 50, 19], ['CB', 29, 19],
+    ['RWB', 84, 30], ['CM', 62, 51], ['CM', 38, 51], ['LWB', 16, 30],
+    ['RW', 85, 77], ['ST', 50, 86], ['LW', 15, 77]] },
+  '5-3-2': { name: '5-3-2', slots: [
+    ['GK', 50, 6], ['RWB', 87, 26], ['CB', 71, 19], ['CB', 50, 19],
+    ['CB', 29, 19], ['LWB', 13, 26], ['CDM', 50, 39], ['CM', 62, 51],
+    ['CM', 38, 51], ['ST', 60, 85], ['ST', 40, 85]] },
+  '3-4-2-1': { name: '3-4-2-1', slots: [
+    ['GK', 50, 6], ['CB', 71, 19], ['CB', 50, 19], ['CB', 29, 19],
+    ['RWB', 84, 30], ['CM', 62, 51], ['CM', 38, 51], ['LWB', 16, 30],
+    ['CAM', 62, 67], ['CAM', 38, 67], ['ST', 50, 86]] },
+  '5-2-3': { name: '5-2-3', slots: [
+    ['GK', 50, 6], ['RWB', 87, 26], ['CB', 71, 19], ['CB', 50, 19],
+    ['CB', 29, 19], ['LWB', 13, 26], ['CM', 62, 51], ['CM', 38, 51],
+    ['RW', 85, 77], ['ST', 50, 86], ['LW', 15, 77]] },
+  '5-4-1': { name: '5-4-1', slots: [
+    ['GK', 50, 6], ['RWB', 87, 26], ['CB', 71, 19], ['CB', 50, 19],
+    ['CB', 29, 19], ['LWB', 13, 26], ['RM', 84, 52], ['CM', 62, 51],
+    ['CM', 38, 51], ['LM', 16, 52], ['ST', 50, 86]] },
 };
+
+/* Shapes that have been renamed. A career saved under the old id has to keep
+   working, so the id is translated rather than the save being migrated. */
+const FORMATION_ALIASES = { '4-4-2-d': '4-4-2-holding' };
+
+/** A formation id that certainly exists, translating anything retired. */
+export const formationId = (id) =>
+  (FORMATIONS[id] ? id : (FORMATION_ALIASES[id] && FORMATIONS[FORMATION_ALIASES[id]])
+    ? FORMATION_ALIASES[id] : '4-2-3-1');
+
+export const formationOf = (id) => FORMATIONS[formationId(id)];
 
 export const FORMATION_IDS = Object.keys(FORMATIONS);
 
@@ -352,7 +408,7 @@ const selectionScore = (p, slot) =>
  * the total. Greedy alone gets the hard slots wrong often enough to matter.
  */
 export function autoPickXI(available, formationId) {
-  const f = FORMATIONS[formationId] || FORMATIONS['4-2-3-1'];
+  const f = formationOf(formationId);
   const slotNames = f.slots.map((s) => s[0]);
   const pool = available.slice();
   const chosen = new Array(slotNames.length).fill(null);
@@ -554,7 +610,7 @@ export const PRESETS = [
     roles: { CDM: 'holding', CAM: 'playmaker', ST: 'advancedForward', LM: 'winger', RM: 'winger' },
   },
   {
-    id: 'counterPunch', name: 'Counter Punch', formation: '4-4-2-d',
+    id: 'counterPunch', name: 'Counter Punch', formation: '4-4-2-holding',
     mentality: 'defensive', pressing: 'deep', tempo: 'counter', width: 'narrow',
     note: 'Rope-a-dope. Two banks of four defend the width of the box, and the '
         + 'moment the ball turns over it goes forward in three passes.',
@@ -562,7 +618,7 @@ export const PRESETS = [
              LM: 'wideMidfielder', RM: 'wideMidfielder', ST: 'poacher' },
   },
   {
-    id: 'gegenpress', name: 'Press and Suffocate', formation: '4-3-3',
+    id: 'gegenpress', name: 'Press and Suffocate', formation: '4-3-3-attack',
     mentality: 'attacking', pressing: 'aggressive', tempo: 'short', width: 'wide',
     note: 'Win it back within six seconds, thirty yards from their goal. It asks '
         + 'for lungs more than it asks for feet, and it empties them by the hour.',
@@ -570,7 +626,7 @@ export const PRESETS = [
              ST: 'advancedForward', LB: 'wingback', RB: 'wingback', CB: 'stopper' },
   },
   {
-    id: 'possession', name: 'Keep the Ball', formation: '4-3-3',
+    id: 'possession', name: 'Keep the Ball', formation: '4-3-3-holding',
     mentality: 'balanced', pressing: 'high', tempo: 'short', width: 'wide',
     note: 'The ball does the running. Full-backs tuck in, the holding midfielder '
         + 'drops between the centre-backs, and the game is played in their half.',
@@ -627,7 +683,7 @@ export function applyPreset(tactics, presetId) {
   tactics.tempo = p.tempo;
   tactics.width = p.width;
   tactics.preset = p.id;
-  const slots = (FORMATIONS[p.formation] || FORMATIONS['4-2-3-1']).slots;
+  const slots = formationOf(p.formation).slots;
   tactics.roles = slots.map(([slot]) => {
     const role = p.roles?.[slot] || defaultRole(slot);
     return { role, focus: defaultFocus(role) };

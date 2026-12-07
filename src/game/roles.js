@@ -42,6 +42,9 @@ const ALL = [
   R('sweeperKeeper', 'Sweeper Keeper', { def: 0.94, mid: 1.5 },
     ['gkReflexes', 'gkKicking', 'gkPositioning', 'composure'], { def: -0.2, bld: 1.1, len: 0.8 },
     ['balanced', 'buildUp'], 'Comes off his line and starts the move with his feet.'),
+  R('ballPlayingKeeper', 'Ball Playing Keeper', { def: 0.97, mid: 1.7 },
+    ['gkKicking', 'gkHandling', 'composure', 'gkReflexes'], { bld: 1.5 },
+    ['buildUp', 'balanced'], 'The move starts with him. Asks a lot of his feet.'),
 
   /* centre-backs */
   R('defender', 'Defender', { def: 1 },
@@ -58,13 +61,13 @@ const ALL = [
   R('fullback', 'Fullback', { def: 1 },
     ['marking', 'standTackle', 'stamina', 'crossing'], { def: 0.3, wid: 0.4 },
     ['defend', 'balanced', 'attack'], 'Holds the flank and gets back.'),
-  R('wingback', 'Wingback', { def: 0.86, mid: 1.15, att: 1.5 },
+  R('wingback', 'Attacking Wingback', { def: 0.86, mid: 1.15, att: 1.5 },
     ['crossing', 'stamina', 'sprintSpeed', 'dribbling'], { att: 0.6, wid: 1.4, end: 1.3 },
     ['balanced', 'attack'], 'Lives on the touchline and provides the width.'),
   R('falseback', 'Falseback', { def: 0.95, mid: 1.5, att: 0.9 },
     ['shortPass', 'vision', 'composure', 'interceptions'], { bld: 1.1, wid: -0.9 },
     ['defend', 'balanced', 'buildUp'], 'Tucks inside in possession to make an extra midfielder.'),
-  R('invertedFullback', 'Inverted Fullback', { def: 1.02, mid: 1.3 },
+  R('invertedFullback', 'Inverted Wingback', { def: 1.02, mid: 1.3 },
     ['interceptions', 'shortPass', 'strength'], { def: 0.3, wid: -1.0 },
     ['defend', 'balanced'], 'Steps into midfield to screen the counter-attack.'),
 
@@ -133,7 +136,7 @@ export const roleById = (id) => BY_ID.get(id) || BY_ID.get('fullback');
 
 /** Which roles a position may be asked to play, best-known first. */
 export const ROLES_FOR = {
-  GK:  ['goalkeeper', 'sweeperKeeper'],
+  GK:  ['goalkeeper', 'sweeperKeeper', 'ballPlayingKeeper'],
   CB:  ['defender', 'stopper', 'ballPlaying'],
   LB:  ['fullback', 'wingback', 'falseback', 'invertedFullback'],
   RB:  ['fullback', 'wingback', 'falseback', 'invertedFullback'],

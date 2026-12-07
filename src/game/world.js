@@ -154,6 +154,11 @@ export class Game {
     runIntake(g, rng);
     g.save.academy.lastIntakeSeason = -1;
 
+    // Nor with an empty free-agent list. A season starting in July follows a
+    // June in which contracts ran out, so the players nobody renewed are
+    // already out there waiting.
+    g.seedFreeAgents();
+
     // Pick a starting side for the user.
     g.autoSelect();
     g.post('board', 'Welcome to the club',
@@ -210,6 +215,100 @@ export class Game {
   myClubState() { return this.save.clubs[this.save.manager.clubId]; }
 
   isTracked(clubId) { return !!this.save.rosters[clubId]; }
+
+  /* ------------------------------------------------------- free agents */
+
+  /**
+   * Everyone without a club, best first.
+   *
+   * A player whose contract ran out already has clubId null — the season
+   * rollover has done that since the beginning — and nothing in the game ever
+   * showed them to you. They were simply gone.
+   */
+  freeAgents() {
+    const out = [];
+    for (const id in this.save.states) {
+      if (this.save.states[id].clubId != null) continue;
+      const p = this.player(+id);
+      if (p) out.push(p);
+    }
+    return out.sort((a, b) => b.ovr - a.ovr);
+  }
+
+  /**
+   * The players last June left unattached.
+   *
+   * They come from outside your division. Those clubs are a transfer market
+   * rather than a simulation and carry no player state at all until somebody
+   * is signed, so a free agent is *given* a state here with no club attached —
+   * taking players out of the division you manage would quietly change every
+   * side you play, and the first version of this released nobody at all for
+   * exactly that reason.
+   *
+   * Deterministic, so reloading cannot re-roll the list.
+   */
+  seedFreeAgents(rng = this.rng) {
+    const s = this.save;
+    let released = 0;
+    for (const p of this.data.players) {
+      if (s.states[p.id]) continue;              // already in a tracked squad
+      if (this.isTracked(p.clubId)) continue;
+      // The ones a club lets go: older, or never good enough to keep.
+      const old = p.age >= 31;
+      const veteran = p.age >= 34;
+      const fringe = p.ovr <= 70;
+      if (!old && !fringe) continue;
+      const chance = (veteran ? 0.09 : old ? 0.022 : 0) + (fringe ? 0.004 : 0);
+      if (stableUnit(p.id, 73) > chance) continue;
+
+      const ps = initPlayerState(p, rng);
+      ps.clubId = null;
+      ps.contract.years = 0;
+      // A player nobody renewed will take less than he was on.
+      ps.contract.wage = Math.max(1000, Math.round(ps.contract.wage * 0.72 / 500) * 500);
+      s.states[p.id] = ps;
+      released++;
+    }
+    return released;
+  }
+
+  /**
+   * Sign a free agent. No fee, and no window: that is the whole point of them.
+   *
+   * The wage still has to fit, because signing four of them on big money is a
+   * way of wrecking a club that the game should let you see coming.
+   */
+  signFreeAgent(playerId, terms = {}) {
+    const s = this.save;
+    const me = s.manager.clubId;
+    const ps = this.state(playerId);
+    const b = this.base(playerId);
+    if (!ps || !b) return { ok: false, message: 'No such player.' };
+    if (ps.clubId != null) return { ok: false, message: `${b.name} is not a free agent.` };
+
+    const roster = s.rosters[me] || (s.rosters[me] = []);
+    if (roster.length >= 32) {
+      return { ok: false, message: 'The squad is full — 32 players is the limit.' };
+    }
+    const wage = Math.max(1000, Math.round((terms.wage ?? ps.contract.wage) / 500) * 500);
+    const years = Math.max(1, Math.min(4, Math.round(terms.years ?? 2)));
+    const cs = s.clubs[me];
+    if (this.wageBill() + wage > cs.wageBudget * 1.25) {
+      return { ok: false, message: 'That wage would take the bill well past the budget.' };
+    }
+
+    ps.clubId = me;
+    ps.contract = { wage, years, release: 0 };
+    ps.listed = false;
+    ps.loanListed = false;
+    roster.push(+playerId);
+
+    this.post('transfer', `Signed on a free: ${b.name}`,
+      `${b.name} (${ps.ovr} rated, ${ps.age}) has joined on a free transfer, `
+      + `on €${Math.round(wage / 1000)}k a week for ${years} `
+      + `${years === 1 ? 'year' : 'years'}.`);
+    return { ok: true, message: `${b.name} signs on a free.` };
+  }
 
   /* -------------------------------------------------------------- dates */
 

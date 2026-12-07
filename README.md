@@ -41,7 +41,9 @@ rail on the left.
 - **Squad** — the XI as cards on the pitch. Drag a card onto another to swap, or
   onto open grass to move the position itself: his role is read from where he
   lands, so pulling the holding midfielder forward in a 4-3-3 makes him a number
-  ten and he is rated as one. Sixteen formations, eight tactical presets, and a
+  ten and he is rated as one. All twenty-nine formations EA SPORTS FC 27 ships — the named
+  variants included, so 4-3-3 Holding, Attack and Defend are three different
+  sides — eight tactical presets, and a
   **role and focus for every shirt** — twenty-five of them, each shifting what
   that player contributes and rewarding the attributes the job leans on. Build-up
   style, defensive approach, mentality, width, set-piece takers, and a six-axis
@@ -70,6 +72,8 @@ rail on the left.
 - **Calendar** — the season as a month grid, with the transfer window tinted across
   the block and results coloured in. The flat fixture list is a tab on it.
 - **Table** — the division, the cup bracket, results.
+- **Free agents** — players out of contract, signable for nothing and with the
+  window shut. You pay only wages, and lowballing a good one gets a no.
 - **Transfers** — search all ~18,000 players, a loan market, contract renewals for
   your own squad, and a negotiating table where the selling club has a stance and a
   patience you can spend. Deals have a shape: add-ons, a sell-on share, payment over
@@ -81,7 +85,8 @@ rail on the left.
   ball on a top-down pitch, with a broadcast scoreboard, an event ticker and the
   commentary running underneath. The engine stops on your side's clear chances
   and asks what to do with them — hit it, square it, or take him on — with the
-  odds of each read from the same function it rolls against. Substitutions and
+  odds of each read from the same function it rolls against, or switch on
+  **Watch Only** and it plays itself out without asking you anything. Substitutions and
   touchline changes while it plays, or skip straight to the result.
 - **Club** — the club profile: crest, stature, trophy cabinet, what the squad is
   worth, and three standings read off the save rather than decorated — fanbase

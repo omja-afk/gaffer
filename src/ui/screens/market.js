@@ -1,8 +1,8 @@
 /* Transfers: search the whole database, shortlist targets, negotiate a deal, and
  * deal with the offers that come in for your own players. */
 
-import { h, icon } from '../../core/dom.js';
-import { money, wage, ordinal } from '../../core/fmt.js';
+import { h, icon, clear } from '../../core/dom.js';
+import { money, wage, ordinal, posGroup } from '../../core/fmt.js';
 import { portrait, flag, crest, ovrPill, posPill, dataTable, panel, pageHead,
          toast, modal, closeModal, meter, statusChip, fcCard, statStrip, subTabs }
   from '../components.js';
@@ -37,8 +37,10 @@ export function renderMarket(app) {
       (n) => n.stage !== 'done' && n.stage !== 'dead').length
     + g.save.offersIn.length + (g.save.loanOffersIn || []).length;
 
+  const freeAgents = g.freeAgents();
   const tabs = subTabs(tab, (id) => { app.marketTab = id; app.refresh(); }, [
     ['search', 'Search'],
+    ['free', 'Free agents', freeAgents.length],
     ['loans', 'Loan market'],
     ['shortlist', 'Shortlist', g.save.shortlist.length],
     ['contracts', 'Contracts', expiring],
@@ -68,11 +70,142 @@ export function renderMarket(app) {
         + 'but nobody can be signed.'))) : null,
 
     tab === 'search' ? searchTab(app)
+      : tab === 'free' ? freeAgentTab(app, freeAgents)
       : tab === 'loans' ? loansTab(app)
       : tab === 'shortlist' ? shortlistTab(app)
       : tab === 'contracts' ? contractsTab(app)
       : tab === 'offers' ? offersTab(app)
       : talksTab(app));
+}
+
+/* ----------------------------------------------------------- free agents */
+
+/**
+ * Players without a club.
+ *
+ * They were in the save from the beginning — a contract that runs out sets
+ * clubId to null — and nothing ever showed them to you, so they simply
+ * vanished from the game. They cost no fee and, unlike everybody else here,
+ * they can be signed with the window shut, which is the whole point of them.
+ */
+function freeAgentTab(app, agents) {
+  const g = app.game;
+  const view = app.faView || (app.faView = { filter: 'all' });
+
+  const filtered = view.filter === 'all' ? agents
+    : agents.filter((p) => posGroup(p.pos) === view.filter);
+
+  const counts = {
+    all: agents.length,
+    gk: agents.filter((p) => posGroup(p.pos) === 'gk').length,
+    df: agents.filter((p) => posGroup(p.pos) === 'df').length,
+    mf: agents.filter((p) => posGroup(p.pos) === 'mf').length,
+    fw: agents.filter((p) => posGroup(p.pos) === 'fw').length,
+  };
+  const filterBtn = (id, label) => h(`button.btn.sm${view.filter === id ? '.on' : ''}`,
+    { onclick: () => { view.filter = id; app.refresh(); } }, `${label} ${counts[id]}`);
+
+  const cols = [
+    { key: 'pos', label: 'Pos', width: '52px', value: (p) => p.pos,
+      render: (p) => posPill(p.pos), defaultDir: 1 },
+    { key: 'name', label: 'Name', value: (p) => p.name, defaultDir: 1,
+      render: (p) => h('div', { style: { display: 'flex', alignItems: 'center', gap: '9px' } },
+        portrait(p, 30, g.data),
+        h('div', h('div', { style: { fontWeight: 600 } }, p.name),
+          h('div.tiny.muted', { style: { display: 'flex', alignItems: 'center', gap: '5px' } },
+            flag(p.nat, g.data, 14), `${p.live.age}`,
+            (p.alt || []).length ? ` · ${p.alt.join(' ')}` : ''))) },
+    { key: 'ovr', label: 'OVR', width: '56px', align: 'center',
+      value: (p) => p.ovr, render: (p) => ovrPill(p.ovr) },
+    { key: 'pot', label: 'POT', width: '52px', align: 'center',
+      value: (p) => p.live.pot,
+      render: (p) => h('span.num', {
+        style: { color: p.live.pot > p.ovr ? 'var(--good)' : 'var(--ink-3)' },
+      }, String(p.live.pot)) },
+    { key: 'wage', label: 'Asking wage', width: '110px', align: 'right',
+      value: (p) => p.live.contract.wage,
+      render: (p) => h('span.num', wage(p.live.contract.wage)) },
+    { key: 'value', label: 'Worth', width: '96px', align: 'right',
+      value: (p) => p.live.value,
+      render: (p) => h('span.num.tiny', money(p.live.value)) },
+    { key: 'sign', label: '', width: '92px', sortable: false,
+      render: (p) => h('button.btn.sm.pri', {
+        onclick: (e) => { e.stopPropagation(); signFreeDialog(app, p); },
+      }, 'Sign') },
+  ];
+
+  return h('div',
+    h('p.tiny.dim', { style: { margin: '0 0 12px', lineHeight: 1.6 } },
+      'Out of contract and free to sign — no fee, and no window. You pay only '
+      + 'the wages, which is where the catch is.'),
+    h('div', { style: { display: 'flex', gap: '6px', marginBottom: '12px' } },
+      filterBtn('all', 'All'), filterBtn('gk', 'GK'), filterBtn('df', 'DEF'),
+      filterBtn('mf', 'MID'), filterBtn('fw', 'FWD')),
+    h('div.panel', { style: { overflow: 'hidden' } },
+      filtered.length
+        ? dataTable(filtered, cols, {
+            sortKey: 'ovr', sortDir: -1,
+            onRow: (p) => openPlayer(app, p.id),
+            empty: 'Nobody here.',
+          })
+        : h('div.empty', 'No free agents in that position.')));
+}
+
+function signFreeDialog(app, p) {
+  const g = app.game;
+  const asked = p.live.contract.wage;
+  const st = { wage: asked, years: 2 };
+
+  const body = h('div');
+  const draw = () => {
+    clear(body);
+    const after = g.wageBill() + st.wage;
+    const budget = g.myClubState().wageBudget;
+    body.append(
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: '14px',
+                          marginBottom: '14px' } },
+        portrait(p, 56, g.data), ovrPill(p.ovr),
+        h('div', h('div.num', { style: { fontSize: '16px' } }, p.name),
+          h('div.tiny.muted', `${p.pos} · ${p.live.age} · free agent`))),
+      h('div.field',
+        h('label', `Wage — he is asking ${wage(asked)}`),
+        h('input.input', { type: 'range', min: Math.round(asked * 0.6),
+          max: Math.round(asked * 1.8), step: 500, value: st.wage,
+          oninput: (e) => { st.wage = +e.target.value; draw(); } }),
+        h('div.num', { style: { marginTop: '4px' } }, wage(st.wage))),
+      h('div.field', { style: { marginTop: '10px' } },
+        h('label', 'Length'),
+        h('div', { style: { display: 'flex', gap: '5px' } },
+          [1, 2, 3, 4].map((y) => h(`button.btn.sm${st.years === y ? '.on' : ''}`,
+            { onclick: () => { st.years = y; draw(); } }, `${y}y`)))),
+      h('p.tiny', { style: { marginTop: '12px', lineHeight: 1.6,
+                             color: after > budget ? 'var(--amber)' : 'var(--ink-3)' } },
+        `Wage bill would be ${wage(after)} of ${wage(budget)}.`
+        + (st.wage < asked * 0.85 ? ' He may well say no to that.' : '')));
+  };
+  draw();
+
+  modal({
+    title: `Sign ${p.name}`,
+    size: 'narrow',
+    body,
+    actions: [
+      h('button.btn', { onclick: () => closeModal() }, 'Cancel'),
+      h('button.btn.pri', {
+        onclick: () => {
+          // Lowballing a free agent is a real risk: he has other offers.
+          const keen = st.wage >= asked * 0.85 || p.ovr < 68;
+          if (!keen) {
+            toast(`${p.name} has turned that down.`, 'bad');
+            return;
+          }
+          const r = g.signFreeAgent(p.id, { wage: st.wage, years: st.years });
+          toast(r.message, r.ok ? '' : 'bad');
+          if (r.ok) { closeModal(); app.refresh(); app.autosave(); }
+        },
+      }, 'Offer the contract'),
+    ],
+  });
 }
 
 /* ---------------------------------------------------------------- search */
