@@ -192,31 +192,27 @@ function relaxCards(el, slots, landscape) {
   const minY = (sr.height / pr.height) * 100 + 0.6;
   const pos = slots.map(([, x, y]) => (landscape ? {x:toPitch(y),y:100-toPitch(x)} : { x, y: toPitch(y) }));
 
-  for (let pass = 0; pass < 80; pass++) {
-    let moved = false;
-    for (let i = 0; i < pos.length; i++) {
-      for (let j = i + 1; j < pos.length; j++) {
-        const a = pos[i], b = pos[j];
-        const dx = b.x - a.x, dy = b.y - a.y;
-        const ox = minX - Math.abs(dx), oy = minY - Math.abs(dy);
-        if (ox <= 0 || oy <= 0) continue;
-        moved = true;
-        // Separate along whichever axis needs the smaller shove, comparing the
-        // two as fractions of what that axis needs rather than raw percent.
-        if (ox / minX < oy / minY) {
-          const push = (ox / 2 + 0.05) * (dx < 0 ? -1 : 1);
-          a.x -= push; b.x += push;
-        } else {
-          const push = (oy / 2 + 0.05) * (dy < 0 ? -1 : 1);
-          a.y -= push; b.y += push;
-        }
-      }
+  // Place each card nearest to its tactical anchor. The edges of already
+  // placed cards are also candidate centres, so a crowded back five can
+  // stagger sideways even when there is no remaining vertical space.
+  const placed = [];
+  const clampToField = (v, size) => Math.max(size / 2, Math.min(100 - size / 2, v));
+  for (const point of pos) {
+    const xs = [point.x, minX/2, 100-minX/2];
+    const ys = [point.y, minY/2, 100-minY/2];
+    for (const other of placed) {
+      xs.push(other.x - minX, other.x + minX);
+      ys.push(other.y - minY, other.y + minY);
     }
-    for (const p of pos) {
-      p.x = Math.max(minX / 2, Math.min(100 - minX / 2, p.x));
-      p.y = Math.max(minY / 2, Math.min(100 - minY / 2, p.y));
+    let best, cost = Infinity;
+    for (const candidateX of xs) for (const candidateY of ys) {
+      const x = clampToField(candidateX, minX), y = clampToField(candidateY, minY);
+      if (placed.some(p => Math.abs(p.x-x) < minX-.001 && Math.abs(p.y-y) < minY-.001)) continue;
+      const distance = ((x-point.x) * pr.width) ** 2 + ((y-point.y) * pr.height) ** 2;
+      if (distance < cost) { best = {x,y}; cost = distance; }
     }
-    if (!moved) break;
+    if (best) Object.assign(point,best);
+    placed.push(point);
   }
 
   nodes.forEach((n, i) => {

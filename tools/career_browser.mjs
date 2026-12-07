@@ -47,6 +47,13 @@ async function run() {
   const game = Game.create(data,{clubId:club.id,managerName:'Regression Manager',seed:2707});
   const app = new App(root,game,data);
   setSetting('watchOnly',true); setSetting('portraits',!!gallery); setSetting('cloudSync',false); setSetting('tacticalView',false);
+  if (gallery === 'leicester') {
+    const foxes = data.clubs.find(c => c.name === 'Leicester City');
+    const demo = Game.create(data,{clubId:foxes.id,managerName:'Leicester',seed:804});
+    const sheet = new App(root,demo,data);
+    sheet.squadView={tab:'pitch',hub:'status',filter:'all'}; sheet.go('squad');
+    await scene('leicester');
+  }
   saveGame(game);
   renderSetup(root,{onStart:()=>{},onLoad:()=>{}});
   await pause(60);
@@ -71,6 +78,12 @@ async function run() {
   const field=box('.sq-pitch');
   if(innerWidth>=1000){
     check(allCards.length===11 && allCards.every(b=>b.top>=field.top-1 && b.bottom<=field.bottom+1 && b.left>=field.left-1 && b.right<=field.right+1) && box('.bench-strip').bottom<=innerHeight,'All eleven cards and the complete bench fit inside the desktop viewport');
+    const pitchAndBench = [...root.querySelectorAll('.sheet-desk .fc')].filter(card => card.querySelector('.fc-pic'));
+    check(pitchAndBench.length >= 18 && pitchAndBench.every(card => {
+      const rect = selector => card.querySelector(selector).getBoundingClientRect();
+      const face = rect('.fc-pic'), name = rect('.fc-name'), fitness = rect('.fc-cond');
+      return card.querySelector('.meter i')?.getBoundingClientRect().width > 0 && face.height >= 46 && face.bottom <= name.top + 1 && name.bottom <= fitness.top + 1;
+    }), 'Starting and bench cards show full portraits above separate names and fitness bars');
     check(!allCards.some((a,i)=>allCards.slice(i+1).some(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>2 && Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2)),'No formation cards overlap');
   }
   await scene('team');

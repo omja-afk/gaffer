@@ -136,7 +136,7 @@ export function potPill(ovr, pot) {
 export function meter(value, max = 1, warnBelow = 0.6, badBelow = 0.4) {
   const r = Math.max(0, Math.min(1, value / max));
   const cls = r < badBelow ? 'bad' : r < warnBelow ? 'warn' : '';
-  return h('div.meter', h(`i.${cls}`, { style: { width: `${r * 100}%` } }));
+  return h('div.meter', h('i', { class:cls, style: { width: `${r * 100}%` } }));
 }
 
 /** A bar where a full bar is bad — budget consumed, wage bill against the cap. */
@@ -144,7 +144,7 @@ export function usageMeter(value, max = 1, warnAbove = 0.85, badAbove = 1) {
   const raw = max > 0 ? value / max : 0;
   const r = Math.max(0, Math.min(1, raw));
   const cls = raw >= badAbove ? 'bad' : raw >= warnAbove ? 'warn' : '';
-  return h('div.meter', h(`i.${cls}`, { style: { width: `${r * 100}%` } }));
+  return h('div.meter', h('i', { class:cls, style: { width: `${r * 100}%` } }));
 }
 
 export const starRow = (v) => {
