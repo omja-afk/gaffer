@@ -112,6 +112,15 @@ The anon key is meant to be public; it is what every Supabase browser app ships.
 What keeps a career private is the policy, not the key. Saves go up gzipped: a
 real mid-season career is ~340 KB of JSON and ~50 KB on the wire.
 
+## Staying up to date
+
+`sw.js` is a service worker, registered only on the deployed sites. GitHub
+Pages caches every file for ten minutes without revalidating, and modules are
+cached one at a time, so a returning player could end up running a mixture of
+old and new files. The worker is network-first with revalidation for
+everything, so an unchanged file costs a 304 and the cache is only a fallback
+for being offline.
+
 ## Running it locally
 
 No build step. It is plain ES modules, so any static server will do:

@@ -35,6 +35,13 @@
 
 <script>window.__GAFFER_EDITION = 'fc27';</script>
 <script type="module" src="src/main.js"></script>
+<!-- Keeps a returning player off a half-updated copy of the game; see sw.js.
+     Only on the deployed site: a worker caching during development is a trap. -->
+<script>
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
+</script>
 <noscript>
   <div style="padding:40px;font:16px system-ui;color:#e8eef5;background:#070b12">
     GAFFER needs JavaScript enabled.

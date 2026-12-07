@@ -300,6 +300,23 @@ which is the thing that makes scanning a squad possible at all.
 
 ---
 
+### Keeping the deployed game and the played game the same game
+
+GitHub Pages serves everything with `cache-control: max-age=600`, and a browser
+honours that without asking the server anything. Modules are cached one at a
+time, so for ten minutes after a release a returning player can be running
+whatever mixture of old and new files their cache happens to hold — which is
+worse than running the old version outright. It happened here, and it is how a
+fix can be live and invisible at the same time: the deployed `matchview.js` had
+the repair and the page was still loading the previous copy of that exact file.
+
+`sw.js` is a service worker that is network-first for everything, with
+revalidation, so a file that has not changed costs a 304 and no body. The cache
+is only a fallback for having no network at all. It is never cache-first for
+code; that is the whole point of it.
+
+---
+
 ## 6. Checking it
 
 ```
