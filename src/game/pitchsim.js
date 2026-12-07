@@ -199,13 +199,13 @@ const goalX = (which) => (which === 'home' ? 100 : 0);
  */
 function buildBeats(s, events, opts) {
   const out = [];
-  const shots = events.filter((e) => ['goal', 'save', 'shot-off', 'penalty'].includes(e.type));
+  const shots = events.filter((e) => ['goal', 'save', 'shot-off'].includes(e.type));
   const cards = events.filter((e) => e.type === 'card-y' || e.type === 'card-r');
   const flags = events.filter((e) => e.type === 'offside');
   const big = events.find((e) => e.type === 'kickoff' || e.type === 'halftime'
                               || e.type === 'fulltime');
 
-  if (big && big.type !== 'kickoff') {
+  if (big && big.type !== 'kickoff' && !shots.length) {
     out.push({ t: 'restart', to: { x: 50, y: 50 }, dur: 260, which: 'home' });
     out.push({ t: 'hold', dur: 340 });
     return out;
@@ -260,7 +260,11 @@ function buildBeats(s, events, opts) {
 
   for (const shot of shots) {
     // Shoot from wherever the man with the ball has arrived, not from a fixed spot.
-    const shooter = pick(mine.filter((m) => !m.keeper),
+    const which = shot.team;
+    const other = which === 'home' ? 'away' : 'home';
+    const gx = goalX(which), dir = which === 'home' ? 1 : -1;
+    const shooters = sideMen(s, which);
+    const shooter = shooters.find((p) => p.id === (shot.data?.scorer ?? shot.data?.shooter)) || pick(shooters.filter((m) => !m.keeper),
       (m) => m.x * dir + (m === carrier ? 22 : 0) + Math.random() * 10);
     out.push({ t: 'carry', man: shooter, dur: 180 });
     const keeper = sideMen(s, other).find((m) => m.keeper);
@@ -319,7 +323,7 @@ function startBeat(s, b) {
 function applyBeat(s, t) {
   const b = s.beat;
   if (!b || b.t === 'hold') return;
-  const to = b.man ? { x: b.man.x, y: b.man.y } : s.ball.to;
+  const to = b.to || b.man || s.ball.to;
   const e = b.t === 'carry' ? t : 1 - Math.pow(1 - t, 2);   // passes arrive, carries travel
   s.ball.x = lerp(s.ball.from.x, to.x, e);
   s.ball.y = lerp(s.ball.from.y, to.y, e);

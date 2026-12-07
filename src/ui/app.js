@@ -1,3 +1,4 @@
+import { sound } from '../core/audio.js';
 /* The shell: nav rail, top bar, routing, and the advance-the-day loop. */
 
 import { h, icon, mount, clear } from '../core/dom.js';
@@ -50,6 +51,14 @@ export class App {
     this.data = data;
     this.screen = 'hub';
     this.scrollMemory = {};
+    document.addEventListener('keydown', (e) => {
+      if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.target.closest('input,textarea,select,button,a,[contenteditable=true]') || document.querySelector('.modal')) return;
+      if (this.screen === 'matchday' && /^[1-3]$/.test(e.key)) {
+        this.root.querySelectorAll('.md-chance.on .md-call')[Number(e.key) - 1]?.click();
+      } else if (e.code === 'Space' && this.screen !== 'matchday' && this.screen !== 'prematch') {
+        e.preventDefault(); this.advance();
+      }
+    });
   }
 
   /* --------------------------------------------------------- rendering */
@@ -77,9 +86,9 @@ export class App {
     const hasMatch = !!g.save.pendingMatch;
 
     const label = hasMatch
-      ? (this.screen === 'prematch' ? 'Kick Off' : 'Matchday')
+      ? (this.screen === 'prematch' ? 'Play match' : 'Matchday')
       : next && next.day === g.day + 1 ? 'To Matchday'
-      : 'Advance';
+      : 'Advance · ' + fmtDate(g.startYear, g.day + 1, 'short');
 
     const stat = (cap, value, accent) => h('div.cb-stat',
       h('label', cap), h('b', { style: accent ? { color: accent } : {} }, value));
@@ -106,7 +115,7 @@ export class App {
       h('button.btn-jump', {
         onclick: () => this.askJump(), disabled: !!g.save.sacked || hasMatch,
         title: 'Advance to a date',
-      }, icon('calendar')));
+      }, icon('calendar'), 'Advance options'));
   }
 
   /** Run the days forward to a chosen point. */
@@ -129,10 +138,7 @@ export class App {
       size: 'narrow',
       body: h('div',
         h('p.tiny.dim', { style: { marginBottom: '12px', lineHeight: 1.6 } },
-          'Every day is played out as normal; it simply does not stop to show '
-          + 'you any of it. Offers and enquiries will be waiting in Transfers '
-          + 'when you arrive. Your matches are instant-simmed with the full '
-          + 'match engine. Only the end of the season can interrupt a jump.'),
+          'Training and transfer business continue each day. The calendar stops before every one of your matches.'),
         h('div', { style: { display: 'grid', gap: '6px' } },
           choice('The next day', fmtDate(g.startYear, g.day + 1, 'day'), g.day + 1),
           choice('End of the week', fmtDate(g.startYear, endOfWeek, 'day'), endOfWeek),
@@ -160,44 +166,34 @@ export class App {
     });
   }
 
-  /**
-   * Advance day by day until the target.
-   *
-   * It used to pull up the moment a club bid for one of your players or asked
-   * about a loan, which meant a jump to the end of the window routinely
-   * stopped three days in and had to be started again — the opposite of what
-   * asking to skip a fortnight is for. Those are not interruptions, they are
-   * mail: they sit in Transfers until you look at them.
-   *
-   * A pending user match is resolved through the full match engine and the
-   * jump carries on. Every day is really ticked rather than skipped, which is
-   * what keeps training, development, fitness and transfers identical to
-   * pressing Advance that many times.
-   */
-  runTo(targetDay) {
+  async runTo(targetDay) {
     const g = this.game;
-    let guard = 0;
-    let matchesSimmed = 0;
-
-    while (g.day < targetDay && guard++ < 420) {
-      const out = g.advance();
-      if (out.seasonEnd) { this.showSeasonEnd(out.seasonEnd); return; }
-      if (out.match) {
-        g.instantSimPendingMatch();
-        matchesSimmed++;
+    if (this.advancing || g.save.sacked || this.screen === 'matchday') return;
+    this.advancing = true;
+    const start = g.day;
+    const mail = g.save.inbox[0]?.id;
+    const button = this.root.querySelector('.btn-advance');
+    if (button) { button.disabled = true; button.textContent = 'Advancing…'; }
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      let out = {};
+      while (!g.save.pendingMatch && g.day < targetDay && !g.save.sacked) {
+        out = g.advance();
+        if (out.seasonEnd) break;
+        if ((g.day - start) % 7 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
       }
-      if (g.save.sacked) { this.render(); this.showSacked(); return; }
-    }
-
-    this.refresh();
-    this.autosave();
-    // Say what was waiting when you got there, rather than having stopped for it.
-    const waiting = g.save.offersIn.length + (g.save.loanOffersIn || []).length;
-    toast(`Now ${fmtDate(g.startYear, g.day, 'day')}.`
-      + (matchesSimmed
-        ? ` ${matchesSimmed} ${matchesSimmed === 1 ? 'match was' : 'matches were'} instant-simmed.`
-        : '')
-      + (waiting ? ` ${waiting} ${waiting === 1 ? 'deal is' : 'deals are'} waiting.` : ''));
+      if (out.seasonEnd) this.showSeasonEnd(out.seasonEnd);
+      else if (g.save.sacked) { this.render(); this.showSacked(); }
+      else if (g.save.pendingMatch) this.go('prematch');
+      else this.refresh();
+      this.autosave();
+      if (g.day > start) {
+        const index = g.save.inbox.findIndex((m) => m.id === mail);
+        const count = index < 0 ? g.save.inbox.length : index;
+        sound(count ? 'inbox' : 'day');
+        toast(`${fmtDate(g.startYear, g.day, 'day')} · ${count} new messages${g.save.pendingMatch ? ' · Matchday' : ''}`);
+      }
+    } finally { this.advancing = false; }
   }
 
   /* FC's shape: one horizontal row of tabs under the club band, not a rail. */
@@ -245,12 +241,14 @@ export class App {
 
   advance() {
     const g = this.game;
-    if (g.save.sacked) return;
+    if (g.save.sacked || this.advancing || performance.now() < (this.advanceAfter || 0)) return;
+    this.advanceAfter = performance.now() + 400;
 
     if (g.save.pendingMatch) {
       // The build-up first: the XI is still editable there and the team talk is
       // worth real morale, so dropping straight into kick-off would skip both.
-      this.screen = this.screen === 'prematch' ? 'matchday' : 'prematch';
+      if (this.screen === 'prematch') return this.kickoff();
+      this.screen = 'prematch';
       this.render();
       return;
     }
@@ -266,8 +264,8 @@ export class App {
           h('ul', issues.slice(0, 5).map((i) => h('li', i.text))),
           h('p.dim.tiny', 'Advance anyway and the assistant will pick for you.')),
         actions: [
-          h('button.btn', { onclick: () => { closeModal(); this.go('tactics'); } }, 'Fix selection'),
-          h('button.btn.pri', { onclick: () => { closeModal(); this.doAdvance(); } }, 'Advance anyway'),
+          h('button.btn', { onclick: () => { closeModal(); this.squadView = { tab: 'pitch' }; this.go('squad'); } }, 'Fix selection'),
+          h('button.btn.pri', { onclick: () => { closeModal(); g.autoSelect(); this.doAdvance(); } }, 'Advance anyway'),
         ],
       });
       return;
@@ -276,26 +274,21 @@ export class App {
   }
 
   doAdvance() {
-    const g = this.game;
-    const out = g.advance();
+    return this.runTo(this.game.day + 1);
+  }
 
-    if (out.seasonEnd) {
-      this.showSeasonEnd(out.seasonEnd);
-      return;
+  kickoff() {
+    if (this.screen !== 'prematch' || !this.game.save.pendingMatch) return;
+    const g = this.game;
+    if (g.lineupIssues().some((i) => i.kind === 'bad')) {
+      g.autoSelect();
+      if (g.lineupIssues().some((i) => i.kind === 'bad')) {
+        toast('Fewer than eleven eligible players. Promote or sign cover before kickoff.', 'warn');
+        this.refresh(); return;
+      }
+      toast('Assistant replaced unavailable starters.');
     }
-    if (out.match) {
-      this.screen = 'prematch';
-      this.render();
-      this.autosave();
-      return;
-    }
-    if (g.save.sacked) {
-      this.render();
-      this.showSacked();
-      return;
-    }
-    this.refresh();
-    this.autosave();
+    this.go('matchday');
   }
 
   autosave() {
@@ -313,8 +306,8 @@ export class App {
     this.render();
     modal({
       title: `${g.seasonLabel} — season over`,
-      size: 'narrow',
-      body: h('div',
+      size: 'wide', className:'season-review',
+      body: h('div', h('div.career-moment', crest(g.club,64), h('div',h('small',g.seasonLabel),h('h2',info.outcome.label))),
         h('div.hero-stats', { style: { marginBottom: '16px', justifyContent: 'space-between' } },
           h('div.hero-stat', { style: { textAlign: 'left' } },
             h('label', 'Final position'), h('b', ordinal(info.position))),

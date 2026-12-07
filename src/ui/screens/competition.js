@@ -15,7 +15,7 @@ export function renderTable(app) {
 
   const zone = (i) => {
     if (i === 0) return 'champion';
-    if (i < 4 && size >= 18) return 'continental';
+    if (i < (Object.values(g.save.cups).filter((c) => c.id !== 'domestic').reduce((n, c) => n + (c.berths || 0), 0))) return 'continental';
     if (i >= size - 3) return 'relegation';
     return '';
   };
@@ -74,7 +74,7 @@ export function renderTable(app) {
     })(),
     h('div.grid.g-main',
       h('div.panel', table),
-      h('div.grid', cupPanel(app), legend())));
+      h('div.grid', Object.values(g.save.cups).map((cup) => cupPanel(app, cup)), legend())));
 }
 
 function legend() {
@@ -88,9 +88,9 @@ function legend() {
     line('var(--red)', 'Relegation')));
 }
 
-function cupPanel(app) {
+function cupPanel(app, cup) {
   const g = app.game;
-  const cup = g.save.cups.domestic;
+
   if (!cup) return null;
   const me = g.save.manager.clubId;
 
@@ -114,14 +114,14 @@ function cupPanel(app) {
   return panel(cup.name,
     h('div.panel-body',
       h('div', { style: { marginBottom: '10px' } },
-        h('div.tiny.muted.up', 'Current round'),
+        h('div.tiny.muted.up', cup.id === 'domestic' ? 'Domestic knockout · division clubs' : 'Simplified European knockout'),
         h('div.num', { style: { fontSize: '17px' } }, cupRoundName(cup)),
         out ? h('span.chip.bad', { style: { marginTop: '6px' } }, 'Eliminated')
             : h('span.chip.good', { style: { marginTop: '6px' } }, 'Still in')),
       showing
         ? h('div', { style: { display: 'grid', gap: '5px' } },
             h('div.tiny.muted.up', { style: { marginBottom: '2px' } }, showing.label),
-            showing.ties.slice(0, 8).map((t) => {
+            showing.ties.map((t) => {
               const home = g.data.clubById.get(t.home);
               const away = g.data.clubById.get(t.away);
               const mine = t.home === me || t.away === me;
@@ -147,10 +147,11 @@ export function renderFixtures(app, opts = {}) {
   const view = app.fixView || (app.fixView = 'mine');
 
   const upcoming = [];
-  for (let d = g.day + 1; d <= g.calendar.seasonEnd && upcoming.length < 40; d++) {
+  for (let d = g.day; d <= g.calendar.seasonEnd && upcoming.length < 40; d++) {
     for (const e of entriesOn(g.calendar, d)) {
+      if (e.type === 'friendly' && g.fixtureOn(d)) upcoming.push({ ...e, comp: e.competition });
       if (e.type === 'league') {
-        const list = g.save.fixtures[e.round] || [];
+        const list = (g.save.fixtures[e.round] || []).filter((f) => d > g.day || !g.save.results.some((r) => r.day === d && r.homeId === f.home));
         const mine = list.find((f) => f.home === me || f.away === me);
         if (view === 'mine') { if (mine) upcoming.push({ day: d, ...mine, comp: g.league.name, round: e.round }); }
         else for (const f of list) upcoming.push({ day: d, ...f, comp: g.league.name, round: e.round });

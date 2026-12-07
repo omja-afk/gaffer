@@ -306,6 +306,8 @@ export function rivalInterestTick(game) {
     const appeal = clamp((ps.ovr - 68) / 24, 0, 1);
     const chance = appeal * 0.05 * Math.min(4, age / 3);
     if (stableUnit(neg.playerId * 7 + s.day, 93) > chance) continue;
+    neg.rivals ||= [];
+    neg.log ||= [];
     if (neg.rivals.length >= 2) continue;
 
     const suitor = pickSuitor(game, ps);
@@ -334,4 +336,49 @@ function pickSuitor(game, ps) {
   if (!pool.length) return null;
   const pick = Math.floor(stableUnit(ps.id + game.save.day, 17) * pool.length);
   return pool[Math.min(pool.length - 1, pick)];
+}
+
+export function enquire(game, playerId) {
+  const prev = findNegotiation(game, playerId);
+  if (prev && (prev.stage !== 'dead' || prev.deadline >= game.day)) return prev;
+  const neg = openTalks(game, playerId);
+  neg.stage = 'enquiry';
+  neg.owner = game.player(playerId).clubId;
+  neg.replyDay = game.day + 2;
+  neg.deadline = game.day + 10;
+  neg.log = [{day:game.day,who:'you',text:'Requested permission to discuss a permanent transfer.'}];
+  return neg;
+}
+
+export function negotiationDay(game) {
+  const s = game.save;
+  for (const n of s.negotiations) {
+    if (n.deadline == null || ['dead','done'].includes(n.stage)) continue;
+    const ps = game.state(n.playerId);
+    let note;
+    if (ps?.clubId !== n.owner || ps?.loan || ps?.futureMove || !game.transferWindow() || s.day > n.deadline) {
+      n.stage = 'dead';
+      note = 'The player is unavailable or the negotiation deadline has passed.';
+    } else if (n.stage === 'enquiry' && s.day >= n.replyDay) {
+      const deny = game.notForSale(n.playerId) && !ps.contract.release;
+      n.stage = deny ? 'dead' : 'club';
+      note = deny ? 'The club has refused permission to negotiate.' : 'Permission granted. The selling club will hear an offer.';
+    } else if (n.delegated && n.stage === 'club') {
+      n.delegated = false;
+      const fee = Math.min(n.ask,game.myClubState().budget);
+      note = fee > 0 ? game.negotiate(n.playerId,{fee,instalments:1}).message : 'The director has no budget for this bid.';
+    } else if (n.rivals?.length && n.stage === 'club' && s.day === n.deadline) {
+      const rival = n.rivals.at(-1), buyer = s.clubs[rival.clubId];
+      if (buyer && buyer.budget >= rival.fee && game.roster(rival.clubId).length < 32) {
+        buyer.budget -= rival.fee;
+        if (s.clubs[ps.clubId]) s.clubs[ps.clubId].budget += rival.fee;
+        game.movePlayer(ps.id,rival.clubId); n.stage = 'dead';
+        note = game.data.clubById.get(rival.clubId).name + ' completed the rival bid.';
+      }
+    }
+    if (note) {
+      n.log.push({day:s.day,who:'them',text:note});
+      game.post('transfer',game.base(n.playerId).name+' · Transfer update',note);
+    }
+  }
 }

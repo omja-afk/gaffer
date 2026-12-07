@@ -1,3 +1,4 @@
+import { promiseMinutes, activePromise } from '../../game/story.js';
 /* The player profile: the card, the six headline stats, every attribute,
  * season numbers, contract, and the actions you can take on him. */
 
@@ -43,6 +44,14 @@ export function openPlayer(app, playerId) {
     positionsPanel(app, p),
   );
 
+  if (isMine) {
+    const promise = activePromise(g,p.id);
+    body.prepend(h('div.panel', h('h3','Player conversation'), h('div.panel-body',
+      promise ? h('p', `Playing-time promise · ${promise.minutes}/90 minutes · ${promise.due - (g.save.seasonNo * 500 + g.day)} days left`)
+        : h('button.btn', { disabled: g.calendar.seasonEnd - g.day < 21, onclick: () => {
+          if (promiseMinutes(g,p.id)) { app.autosave(); openPlayer(app,p.id); }
+        } }, 'Promise 90 minutes in the next 21 days'))));
+  }
   const actions = [];
   if (isMine) {
     actions.push(h('button.btn', {

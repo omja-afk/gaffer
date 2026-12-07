@@ -1,3 +1,5 @@
+import { managerIdentity } from './club.js';
+import { latestReportButton } from './report.js';
 /* The hub: where the save opens. Next fixture, form, table snapshot, squad
  * concerns and the latest news, all in one glance. */
 
@@ -24,7 +26,7 @@ export function renderHub(app) {
         h('h2', g.club.name),
         h('div.sub', `${g.league.name} · ${g.seasonLabel} · `
           + `${fmtDate(g.startYear, g.day)}`),
-        h('div', { style: { marginTop: '9px' } }, starRow(g.club.rep))),
+        managerIdentity(g)),
       h('div.hero-stats',
         h('div.hero-stat', h('label', 'Played'), h('b', String(row?.p ?? 0))),
         h('div.hero-stat', h('label', 'Points'), h('b', String(row?.pts ?? 0))),
@@ -39,6 +41,14 @@ export function renderHub(app) {
 
   return h('div',
     hero,
+    g.save.warned ? h('section.career-moment.warning',icon('board',42), h('div',h('small','Board intervention'),h('h2','Results must improve'),h('p',g.myClubState().objective.text)),
+      h('button.btn',{onclick:() => app.go('board')},'Meet the board')) : null,
+    g.save.trophies.at(-1)?.season === g.seasonLabel ? h('section.career-moment',crest(g.club,52),h('div',h('small','Trophy cabinet'),h('h2',g.save.trophies.at(-1).name+' winners'))) : null,
+    h('div.hub-matchlead', nextFixtureCard(app,next), h('div.hub-diary',
+      h('h3','Fixture diary'), [...g.calendar.days.keys()].sort((a,b) => a-b).filter((d) => d > (next?.day ?? g.day))
+        .map((d) => ({d,f:g.fixtureOn(d)})).filter((x) => x.f).slice(0,3)
+        .map(({d,f}) => h('p',h('b',fmtDate(g.startYear,d,'short')),g.data.clubById.get(f.home === me ? f.away : f.home)?.name)),
+      latestReportButton(app))),
     managerFocus(app, next, injured),
     statStrip(
       ['Transfer budget', money(cs.budget), cs.budget <= 0 ? 'var(--red)' : 'var(--good)'],
@@ -54,7 +64,6 @@ export function renderHub(app) {
         next ? fmtDate(g.startYear, next.day, 'short') : 'season over']),
     h('div.grid.g-main',
       h('div.grid',
-        nextFixtureCard(app, next),
         miniTable(app),
         squadWatch(app)),
       h('div.grid',
@@ -269,7 +278,7 @@ function newsCard(app) {
 function topPerformers(app) {
   const g = app.game;
   const squad = g.mySquad()
-    .filter((p) => p.live?.season.apps >= 2)
+    .filter((p) => p.live?.season.apps >= 1)
     .sort((a, b) => avgRating(b.live.season) - avgRating(a.live.season))
     .slice(0, 5);
 

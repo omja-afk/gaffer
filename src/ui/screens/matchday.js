@@ -1,3 +1,6 @@
+import { matchConsequences } from './report.js';
+import { pressRoom } from './press.js';
+import { crowd, sound, mix, audioGesture } from '../../core/audio.js';
 /* Matchday: the live game. Minute-by-minute commentary, running stats, and the
  * touchline decisions — substitutions and a change of shape while it is happening. */
 
@@ -11,7 +14,7 @@ import { tacticalView } from './matchview.js';
 import { CHANCE_CALLS, callOdds as chanceOdds } from '../../game/match.js';
 import { positionOf } from '../../game/season.js';
 
-const SPEEDS = { slow: 900, normal: 420, fast: 150, instant: 0 };
+const SPEEDS = { slow: 2200, normal: 1150, fast: 470 };
 
 export function renderMatchday(app) {
   const g = app.game;
@@ -25,7 +28,7 @@ export function renderMatchday(app) {
 
   const settings = getSettings();
   const ui = {
-    speed: settings.commentarySpeed,
+    speed: SPEEDS[settings.commentarySpeed] ? settings.commentarySpeed : 'normal',
     playing: false,
     timer: null,
     sidePanel: 'stats',
@@ -64,6 +67,13 @@ export function renderMatchday(app) {
       clock),
     ticker,
     h('div.grow'),
+    h('button.btn.sm', { 'aria-pressed':String(!settings.muted), onclick:(e) => {
+      const muted = !getSettings().muted;
+      setSetting('muted',muted); audioGesture(); mix();
+      e.currentTarget.textContent = muted ? 'Sound off' : 'Sound on';
+      e.currentTarget.setAttribute('aria-pressed',String(!muted));
+    } }, settings.muted ? 'Sound off' : 'Sound on'),
+    h('button.btn.sm', { onclick: async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); } catch { toast('Fullscreen is unavailable in this browser.', 'warn'); } } }, 'Full screen'),
     h('div.md-live', h('i'), 'LIVE'));
 
   /* ---------------------------------------------------- the tactical view */
@@ -81,7 +91,13 @@ export function renderMatchday(app) {
     h('small', pm.competition.toUpperCase()),
     h('b', `${homeClub?.name}  v  ${awayClub?.name}`),
     h('span', 'KICK OFF'));
-  const view = tacticalView(sim, { ...colours, paused: () => false });
+  let recording = null;
+  const frame = () => {
+    if (!recording || recording.frames.length >= 80) return;
+    recording.frames.push({ball:{...sim.ball}, men:sim.men.map((p) => [p.x,p.y]),
+      trail:sim.state.trail.map((p) => ({...p})), flash:sim.flash && {...sim.flash}});
+  };
+  const view = tacticalView(sim, { ...colours, onFrame:frame, paused: () => !ui.playing, reducedMotion: settings.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches });
   const stage = h('div.md-stage', view.el, lower, chance, moment);
   app.matchView = view;
 
@@ -173,6 +189,12 @@ export function renderMatchday(app) {
 
   const feedPitch = (evs) => {
     if (!ui.showPitch) return;
+    recording = null;
+    const event = evs.find((e) => e.type === 'goal') || evs.find((e) => ['save','shot-off'].includes(e.type));
+    if (event && (!m.highlight?.frames.length || event.type === 'goal')) {
+      recording = {event, frames:[], players:sim.men.map((p) => ({...p}))};
+      m.highlight = recording;
+    }
     const t = m.state.possessionTicks;
     const possHome = (t.home - possBefore.home) >= (t.away - possBefore.away);
     possBefore = { ...t };
@@ -202,37 +224,68 @@ export function renderMatchday(app) {
         { style: { color: matchRatingColour(live.rating) } }, live.rating.toFixed(1)) : null);
   };
 
+  const interval = h('div.interval');
+  const mine = m.state.home.club.id === me ? m.state.home : m.state.away;
+  root.insertBefore(interval, foot);
+  function halfTime() {
+    if (m.state.minute !== 45 || ui.halfReleased || m.pending()) return false;
+    stop(); sound('whistle'); clock.textContent = 'HT · 45:00';
+    if (!interval.childElementCount) interval.append(
+      h('div', h('small', 'DRESSING ROOM · HALF-TIME'), h('h2', `${homeClub.name} ${m.state.home.goals}–${m.state.away.goals} ${awayClub.name}`),
+        h('p', `Shots ${m.state.home.stats.shots}–${m.state.away.stats.shots} · Make changes before the second half.`)),
+      h('div.interval-actions', ['Encourage', 'Demand a response'].map((label, i) => h('button.btn', {
+        onclick: () => {
+          const behind = mine.goals < (mine === m.state.home ? m.state.away : m.state.home).goals;
+          const delta = i ? (behind ? 0.065 : -0.025) : 0.035;
+          mine.morale = Math.max(0, Math.min(1, mine.morale + delta));
+          for (const p of mine.onPitch.filter((p) => !p.off)) {
+            const ps = g.state(p.player.id);
+            if (ps) ps.morale = Math.max(0, Math.min(1, ps.morale + delta));
+          }
+          for (const b of interval.querySelectorAll('.interval-actions button')) b.disabled = true;
+          toast(delta > 0 ? 'The team responded. Morale rose.' : 'The criticism unsettled the team.');
+        },
+      }, label))),
+      h('button.btn.pri', {onclick: () => {
+        ui.halfReleased = true; interval.hidden = true; sound('whistle'); play();
+      }}, 'Start second half'));
+    interval.hidden = false; drawFoot(); return true;
+  }
+  interval.hidden = true;
+  ui.togglePitch = () => {
+    ui.showPitch = !ui.showPitch; setSetting('tacticalView', ui.showPitch);
+    main.classList.toggle('no-pitch', !ui.showPitch);
+    if (ui.showPitch) view.start(); else view.stop();
+    drawFoot();
+  };
   function tick() {
+    if (halfTime()) return;
     if (m.state.finished) { stop(); finish(); return; }
     if (m.pending()) { stop(); askChance(); return; }
     const evs = m.step();
     feedPitch(evs);
+    crowd(evs.some((e) => e.type === 'goal') ? 1.5 : evs.some((e) => ['save','shot-off','penalty'].includes(e.type)) ? 0.85 : 0.32);
     clockStart = performance.now();
     drawScore();
     drawEvents();
     if (ui.sidePanel === 'stats') drawSide();
     if (m.pending()) { stop(); askChance(); return; }
-    if (m.state.finished) { stop(); finish(); }
+    if (m.state.finished) { stop(); finish(); } else halfTime();
   }
 
   function stop() {
-    ui.playing = false;
+    ui.playing = false; crowd(0);
     if (ui.timer) { clearInterval(ui.timer); ui.timer = null; }
     if (ui.frameTimer) { clearInterval(ui.frameTimer); ui.frameTimer = null; }
     drawFoot();
   }
 
   function play() {
-    if (m.state.finished) return;
+    if (m.state.finished || ui.playing || halfTime()) return;
+    if (m.pending()) { askChance(); return; }
     chance.classList.remove('on');
-    const delay = SPEEDS[ui.speed] ?? 420;
-    if (delay === 0) {
-      // Simming to the end answers any chance that is waiting rather than
-      // leaving the engine stopped mid-shot.
-      m.runToEnd();
-      drawScore(); drawEvents(); drawSide(); stop(); finish();
-      return;
-    }
+    const delay = SPEEDS[ui.speed];
+    crowd(0.32);
     ui.playing = true;
     clockStart = performance.now();
     ui.timer = setInterval(tick, delay);
@@ -278,6 +331,7 @@ export function renderMatchday(app) {
     const res = m.result();
     if (app.matchCommitted) return;
     app.matchCommitted = true;
+    sound('whistle'); crowd(0); view.stop();
     g.finishUserMatch(res);
     app.autosave();
     drawAll();
@@ -286,7 +340,7 @@ export function renderMatchday(app) {
 
   drawAll();
   // A short beat before kick-off so the screen settles.
-  setTimeout(() => { if (!m.state.finished) play(); }, 700);
+  sound('whistle'); play();
   return root;
 }
 
@@ -425,6 +479,19 @@ function footControls(app, m, ui, ctl) {
     ...SPEEDS.map(([id, label]) =>
       h(`button${ui.speed === id ? '.on' : ''}`, {
         onclick: () => {
+          if (id === 'instant') {
+            const wasPlaying = ui.playing;
+            ui.stop();
+            let confirmed = false;
+            modal({ title: 'Simulate the remaining minutes?', size: 'narrow',
+              body: h('p', 'The assistant will resolve all remaining chances and record the final result.'),
+              actions: [h('button.btn', { onclick: closeModal }, 'Keep watching'),
+                h('button.btn.pri', { onclick: () => {
+                  confirmed = true; closeModal(); m.runToEnd(); ctl.drawAll(); ctl.finish();
+                } }, 'Simulate to full time')],
+              onClose: () => { if (!confirmed && wasPlaying) ui.play(); } });
+            return;
+          }
           ui.speed = id;
           if (ui.playing) { ui.stop(); ui.play(); } else ctl.drawAll();
         },
@@ -454,22 +521,19 @@ function footControls(app, m, ui, ctl) {
   return [
     ui.playing
       ? h('button.btn', { onclick: () => ui.stop() }, 'Pause')
-      : h('button.btn.pri', { onclick: () => ui.play() }, icon('play'), 'Resume'),
-    h('button.btn', { onclick: () => ctl.tick(), disabled: ui.playing }, 'Advance a Minute'),
+      : h('button.btn.pri', { onclick: () => ui.play(), disabled: m.state.minute === 45 && !ui.halfReleased }, icon('play'), 'Resume'),
+    h('button.btn', { onclick: () => ctl.tick(), disabled: ui.playing || (m.state.minute === 45 && !ui.halfReleased) }, 'Advance a Minute'),
     speed,
     h('div', { style: { flex: 1 } }),
     h(`button.btn${ui.showPitch ? '.on' : ''}`, {
-      onclick: () => {
-        ui.showPitch = !ui.showPitch;
-        setSetting('tacticalView', ui.showPitch);
-        app.go('matchday');
-      },
+      onclick: ui.togglePitch,
     }, icon('tactics'), ui.showPitch ? 'Tactical View' : 'Commentary Only'),
     h(`button.btn${ui.watchOnly ? '.on' : ''}`, {
       title: ui.watchOnly
         ? 'The game plays itself out. Press again to be asked about your chances.'
         : 'Watch it without being asked to call the big chances.',
       onclick: () => {
+        ctl.wasChance = !!m.pending();
         ui.watchOnly = !ui.watchOnly;
         setSetting('watchOnly', ui.watchOnly);
         m.state.keyMoments = !ui.watchOnly;
@@ -481,7 +545,8 @@ function footControls(app, m, ui, ctl) {
           ctl.chance.classList.remove('on');
         }
         ctl.drawFoot();
-        if (ui.watchOnly && !ui.playing && !m.state.finished) ui.play();
+        if (ui.watchOnly && !ui.playing && !m.state.finished && !ui.halfReleased && m.state.minute === 45) ui.play();
+        else if (ui.watchOnly && !ui.playing && !m.state.finished && ctl.wasChance) ui.play();
       },
     }, icon('play'), ui.watchOnly ? 'Watching' : 'Watch Only'),
     h('button.btn', { onclick: () => openTouchline(app, m) }, icon('whistle'), 'Touchline'),
@@ -593,7 +658,7 @@ function openSubs(app, m) {
     offId = onId = null;
     if (mine.subsLeft <= 0) {
       closeModal();
-      app.matchUI.play();
+      if (wasPlaying) app.matchUI.play();
       return;
     }
     redraw();   // stay open: a double change should not mean two visits
@@ -727,6 +792,12 @@ function showFullTime(app, res, m) {
         stat('Shots', 'shots'), stat('Shots on target', 'onTarget'),
         stat('Expected goals', 'xg', (v) => Number(v).toFixed(2)),
         stat('Corners', 'corners'), stat('Fouls', 'fouls')),
+      matchConsequences(g.save.lastMatchReport),
+      pressRoom(app,'post',g.save.results.filter((r) => r.mine).at(-1)),
+      h('details.report-highlights', { open: true }, h('summary', 'Match highlights'),
+        m.state.events.filter((e) => ['goal', 'card-r', 'injury', 'penalty'].includes(e.type)).map((e) =>
+          h('p', h('b', `${e.minute}′ `), e.text)),
+        m.highlight?.frames.length > 1 ? h('button.btn', { onclick: () => replay(app, m, res) }, 'Watch highlight') : null),
       h('div.grid.g2', ratingTable('home', home?.name), ratingTable('away', away?.name))),
     actions: [
       h('button.btn.pri', {
@@ -738,6 +809,25 @@ function showFullTime(app, res, m) {
       }, 'Continue'),
     ],
   });
+}
+
+function replay(app, match, result) {
+  const {event,frames,players} = match.highlight;
+  const {home,away} = match.state;
+  let elapsed = 0;
+  const sim = {men:players.map((p) => ({...p})), state:{trail:[]}, ball:frames[0].ball,
+    tick(dt) {
+      elapsed += dt;
+      const f = frames[Math.min(frames.length - 1, Math.floor(elapsed * frames.length / 3200))];
+      this.ball = f.ball; this.flash = f.flash; this.state.trail = f.trail;
+      this.men.forEach((p,i) => { [p.x,p.y] = f.men[i]; });
+    }};
+  const view = tacticalView(sim, kits(home.club, away.club));
+  modal({title: `Highlight · ${event.minute}′`, size: 'wide',
+    body: h('div', h('div.replay-pitch', view.el), h('p', event.text)),
+    actions: [h('button.btn', {onclick: () => showFullTime(app, result, match)}, 'Back to report')],
+    onClose: () => view.stop()});
+  view.start();
 }
 
 /* Match ratings read the way the reference does: mint for a good one, peach for

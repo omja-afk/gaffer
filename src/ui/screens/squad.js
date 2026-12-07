@@ -20,7 +20,7 @@ import { placementOf, assignTo } from '../../game/tactics.js';
 export function renderSquad(app) {
   const g = app.game;
   const squad = g.mySquad();
-  const view = app.squadView || (app.squadView = { tab: 'pitch', hub: 'status', filter: 'all' });
+  const view = app.squadView || (app.squadView = { tab: window.matchMedia('(max-width:700px)').matches ? 'hub' : 'pitch', hub: 'status', filter: 'all' });
   // 'list' was what the hub used to be called; an open screen must not break.
   if (view.tab === 'list') view.tab = 'hub';
 
@@ -39,7 +39,7 @@ export function renderSquad(app) {
         [['pitch', 'Team Management'], ['hub', 'Squad Hub'],
          ['training', 'Training']])),
 
-    statStrip(
+    view.tab !== 'pitch' && statStrip(
       ['Squad', String(squad.length), squad.length < 18 ? 'var(--amber)' : null,
         `${available} available`],
       ['Best XI', String(Math.round(avgOvr)), 'var(--good)', 'average rating'],

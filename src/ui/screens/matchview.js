@@ -59,7 +59,7 @@ export function tacticalView(pitchSim, opts) {
     last = now;
     lastPaint = now;
     if (!w) { resize(); if (!w) return; }
-    if (!opts.paused?.()) pitchSim.tick(dt);
+    if (!opts.paused?.()) { pitchSim.tick(dt); opts.onFrame?.(); }
     draw(ctx, w, hgt, pitchSim, opts);
   }
 
@@ -150,7 +150,7 @@ function draw(ctx, w, h, sim, opts) {
 
   const shake = sim.state.shake || 0;
   ctx.save();
-  if (shake > 0) {
+  if (shake > 0 && !opts.reducedMotion) {
     ctx.translate((Math.random() - 0.5) * 6 * shake, (Math.random() - 0.5) * 6 * shake);
   }
 
@@ -162,6 +162,26 @@ function draw(ctx, w, h, sim, opts) {
      one thing on the pitch the eye has to be able to find instantly, and a
      four-pixel dot with a faint line behind it could be lost among
      twenty-two coloured discs. */
+  const beat = sim.state.beat;
+  if (beat && (beat.t === 'pass' || beat.t === 'shot')) {
+    const target = beat.to || beat.man;
+    if (target) {
+      const x = X(target.x), y = Y(target.y);
+      const dx = x - X(sim.ball.x), dy = y - Y(sim.ball.y);
+      if (Math.hypot(dx, dy) > 10) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(Math.atan2(dy, dx));
+        ctx.strokeStyle = beat.t === 'shot' ? '#ffdf79' : 'rgba(229,255,250,.65)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-Math.hypot(dx, dy), 0); ctx.lineTo(0, 0);
+        ctx.moveTo(-7, -4); ctx.lineTo(0, 0); ctx.lineTo(-7, 4);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
   const tr = sim.state.trail;
   if (tr.length > 1) {
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -176,7 +196,7 @@ function draw(ctx, w, h, sim, opts) {
     }
   }
 
-  const r = Math.max(6.5, Math.min(15, Math.min(pw * 0.0135, ph * 0.0215)));
+  const r = Math.max(7, Math.min(17, Math.min(pw * 0.016, ph * 0.025)));
   const holder = sim.state.holder;
 
   // Away first so the home side reads on top when they overlap — the user's own

@@ -135,7 +135,7 @@ export function createMatch({ home, away, rng, competition = 'League', neutral =
         // rather than leaving the shot unresolved. Anything still pending when
         // the match ends is played out inside finish(), while the ratings can
         // still take it.
-        if (state.pendingChance) resolveChance(state, 'shoot', rng);
+        if (state.pendingChance) { resolveChance(state, 'shoot', rng); markInterval(state); }
         stepMinute(state, rng);
       }
       return result(state);
@@ -148,6 +148,7 @@ export function createMatch({ home, away, rng, competition = 'League', neutral =
     decide(choice) {
       const before = state.events.length;
       resolveChance(state, choice, rng);
+      markInterval(state);
       return state.events.slice(before);
     },
   };
@@ -169,11 +170,7 @@ function stepMinute(state, rng) {
   state.minute++;
   const mi = state.minute;
 
-  if (mi === 46) {
-    state.half = 2;
-    push(state, 45, 'halftime', 'big',
-         `Half-time: ${state.home.club.name} ${state.home.goals}–${state.away.goals} ${state.away.club.name}.`);
-  }
+  if (mi === 46) state.half = 2;
 
   for (const side of [state.home, state.away]) {
     for (const p of side.onPitch) {
@@ -230,9 +227,7 @@ function stepMinute(state, rng) {
 
   if (state.autoSubEnabled !== false) considerSubs(state, rng);
 
-  if (mi === 45 && state.half === 1) {
-    // Nothing: the 46th tick prints half-time so stoppage sits inside the half.
-  }
+  markInterval(state);
   if (mi >= 90) {
     if (state.added === 0) {
       state.added = 2 + Math.floor(rng() * 4);
@@ -241,6 +236,13 @@ function stepMinute(state, rng) {
     if (mi >= 90 + state.added) finish(state, rng);
   }
   return state.events.slice(before);
+}
+
+function markInterval(state) {
+  if (state.minute !== 45 || state.pendingChance || state.intervalAnnounced) return;
+  state.intervalAnnounced = true;
+  push(state, 45, 'halftime', 'big',
+    `Half-time: ${state.home.club.name} ${state.home.goals}–${state.away.goals} ${state.away.club.name}.`);
 }
 
 function staminaDrain(p, side) {
@@ -332,7 +334,7 @@ function shootFrom(state, side, opp, edge, rng, shooter) {
 
   const onTargetP = clamp(0.21 + quality * 0.20, 0.17, 0.52);
   if (rng() >= onTargetP) {
-    push(state, state.minute, 'shot-off', 'shot', offTargetLine(shooter, rng), null, side);
+    push(state, state.minute, 'shot-off', 'shot', offTargetLine(shooter, rng), {shooter:shooter.player.id}, side);
     return;
   }
   side.stats.onTarget++;
@@ -344,7 +346,7 @@ function shootFrom(state, side, opp, edge, rng, shooter) {
     scoreGoal(state, side, opp, shooter, rng);
   } else {
     if (keeper) { keeper.saves++; keeper.rating += 0.16; opp.stats.saves++; }
-    push(state, state.minute, 'save', 'save', saveLine(shooter, keeper, rng), null, side);
+    push(state, state.minute, 'save', 'save', saveLine(shooter, keeper, rng), {shooter:shooter.player.id}, side);
     if (rng() < 0.33) side.stats.corners++;
   }
 }

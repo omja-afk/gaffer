@@ -26,13 +26,14 @@ export function crest(club, size = 32) {
 
   if (!s.crests || !club?.crest) return badge();
 
-  const wrap = h('div', { style: { width: size + 'px', height: size + 'px', flex: 'none' } });
+  const wrap = h('div', { style: { position:'relative', width: size + 'px', height: size + 'px', flex: 'none' } }, badge());
   const img = h('img.crest', {
     src: club.crest, width: size, height: size, alt: '', loading: 'lazy',
     referrerPolicy: 'no-referrer',
-    style: { width: size + 'px', height: size + 'px' },
+    style: { position:'absolute', inset:0, width: size + 'px', height: size + 'px', opacity:0 },
   });
-  img.addEventListener('error', () => { clear(wrap); wrap.appendChild(badge()); }, { once: true });
+  img.addEventListener('load', () => { img.style.opacity = '1'; wrap.firstChild.style.visibility = 'hidden'; });
+  img.addEventListener('error', () => img.remove(), {once:true});
   wrap.appendChild(img);
   return wrap;
 }
@@ -106,6 +107,7 @@ export function flag(nation, data, size = 18) {
       (nation || '—').slice(0, 3).toUpperCase());
   }
   return h('img.flag', {
+    onerror: (e) => e.target.replaceWith(h('span.chip.tiny', {title:nation}, (nation || '—').slice(0,3))),
     src: url, alt: nation, title: nation, loading: 'lazy', referrerPolicy: 'no-referrer',
     style: { width: size + 'px', height: Math.round(size * 0.72) + 'px' },
   });
@@ -340,6 +342,11 @@ export function fcCard(player, data, opts = {}) {
     style: width ? { '--fcw': width } : {},
     title: slot ? `${player.name} — ${fit || 'natural'} at ${slot}` : player.name,
   });
+  if (onClick) {
+    card.tabIndex = 0; card.setAttribute('role','button');
+    card.setAttribute('aria-label', `Open ${player.name}, ${slot || player.pos}, rated ${shown}`);
+    card.addEventListener('keydown', (e) => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); card.click(); } });
+  }
   if (width) card.style.setProperty('--fcw', width);
 
   const club = data?.clubById?.get(player.live?.clubId ?? player.clubId);
@@ -365,6 +372,11 @@ export function fcCard(player, data, opts = {}) {
 /** An empty position on the pitch or the bench. */
 export function fcEmpty(slot, width = null) {
   const card = h('div.fc.bronze', { style: { display: 'grid', placeItems: 'center' } });
+  if (onClick) {
+    card.tabIndex = 0; card.setAttribute('role','button');
+    card.setAttribute('aria-label', `Open ${player.name}, ${slot || player.pos}, rated ${shown}`);
+    card.addEventListener('keydown', (e) => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); card.click(); } });
+  }
   if (width) card.style.setProperty('--fcw', width);
   card.style.background = 'rgba(8,14,24,.55)';
   card.style.border = '1px dashed var(--ink-3)';

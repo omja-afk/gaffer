@@ -95,7 +95,7 @@ export function transferSplash(app, { player, from, to, fee, direction, budget, 
         crest(from, 54),
         h('span.splash-arrow', '▶'),
         crest(to, 54)),
-      h('div.splash-kind', direction === 'out' ? 'TRANSFER OUT' : 'TRANSFER IN'),
+      h('div.splash-kind', direction === 'out' ? 'TRANSFER OUT' : app.game.save.recordSigning?.id === player.id ? 'CLUB RECORD SIGNING' : 'TRANSFER IN'),
       h('div.splash-name', h('span', firstName(player)), h('b', lastName(player))),
       h('div.splash-fee', fee > 0 ? money(fee) : 'Free transfer')));
 

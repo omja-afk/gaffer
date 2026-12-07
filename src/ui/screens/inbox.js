@@ -1,3 +1,4 @@
+import { replyOptions, reply } from '../../game/story.js';
 /* The inbox: board messages, transfer business, injuries, results and the
  * academy, with the list on the left and the message beside it.
  *
@@ -6,7 +7,7 @@
 
 import { h, icon } from '../../core/dom.js';
 import { fmtDate } from '../../core/fmt.js';
-import { panel, pageHead, statStrip, subTabs } from '../components.js';
+import { panel, pageHead, statStrip, subTabs, toast } from '../components.js';
 
 const ICONS = { board: 'board', transfer: 'transfer', injury: 'injury',
                 result: 'ball', training: 'train', news: 'doc' };
@@ -27,8 +28,9 @@ export function renderInbox(app) {
     : all.filter((m) => m.kind === filter);
 
   const selectedId = app.inboxSel ?? items[0]?.id;
-  const selected = all.find((m) => m.id === selectedId) || items[0];
+  const selected = items.find((m) => m.id === selectedId) || items[0];
   if (selected) selected.read = true;
+  const choices = replyOptions(g, selected);
 
   const countOf = (kind) => all.filter((m) => m.kind === kind && !m.read).length;
   const latest = all[0];
@@ -65,7 +67,7 @@ export function renderInbox(app) {
               h('div.mail-b',
                 h('b', m.title),
                 h('p', m.body.length > 92 ? m.body.slice(0, 92) + '…' : m.body),
-                h('div.when', fmtDate(g.startYear, m.day, 'short')))))
+                h('div.when', fmtDate(g.data.startYear + (m.season ?? g.save.seasonNo), m.day, 'short')))))
           : h('div.empty', 'Nothing of that kind.')),
 
       selected
@@ -74,8 +76,17 @@ export function renderInbox(app) {
               h('span', { style: { color: 'var(--acc)' } },
                 icon(ICONS[selected.kind] || 'doc', 16)),
               h('span', selected.title), h('div.grow'),
-              h('span.tiny.muted', fmtDate(g.startYear, selected.day))),
+              h('span.tiny.muted', fmtDate(g.data.startYear + (selected.season ?? g.save.seasonNo), selected.day))),
             h('div.panel-body',
-              h('p', { style: { lineHeight: 1.8, fontSize: '14px' } }, selected.body)))
+              h('p', { style: { lineHeight: 1.8, fontSize: '14px' } }, selected.body),
+              selected.reply ? h('p.chip.good', selected.reply) : null,
+              choices.map(([id,label]) => h('button.btn', {onclick: () => {
+                if (!reply(g,selected,id)) toast('The deal could not be completed on these terms.','warn'); app.autosave(); app.refresh();
+              }},label)),
+              !choices.length && !selected.reply && selected.action ? h('p.tiny.muted','This request has closed.') : null,
+              ['transfer','training','injury','board'].includes(selected.kind) ? h('button.btn.sm', {onclick: () => {
+                if (selected.kind === 'transfer') app.marketTab = 'talks';
+                app.go(({transfer:'market',training:'academy',injury:'squad',board:'board'})[selected.kind]);
+              }}, ({transfer:'Open negotiations',training:'Open academy',injury:'Review squad',board:'Review objectives'})[selected.kind]) : null))
         : h('div.panel', h('div.empty', 'Select a message.'))));
 }

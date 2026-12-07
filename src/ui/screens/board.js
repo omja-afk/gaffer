@@ -24,6 +24,8 @@ export function renderBoard(app) {
   return h('div',
     pageHead('The board', `${g.club.name} · ${g.save.manager.name}`),
 
+    g.save.boardPledge ? panel('Board commitment',h('div.panel-body',
+      `${g.save.boardPledge.kind === 'youth' ? 'Under-22 minutes' : 'League points'} · ${g.save.boardPledge.progress}/${g.save.boardPledge.target} · ${g.save.boardPledge.status || 'due '+fmtDate(g.startYear,g.save.boardPledge.due % 500,'short')}`)) : null,
     statStrip(
       ['Board confidence', `${Math.round(cs.boardConfidence * 100)}%`,
         confColour(cs.boardConfidence), confWord(cs.boardConfidence)],

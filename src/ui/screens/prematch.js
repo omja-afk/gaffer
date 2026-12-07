@@ -1,3 +1,5 @@
+import { pressRoom } from './press.js';
+import { clubProfile, rivalry } from '../../game/clubdata.js';
 /* The hour before kick-off: who you are playing, what they are, who you have
  * picked, and what you say to them. Nothing here is a formality — the XI is
  * still editable, and the team talk moves the squad's morale, which the match
@@ -25,6 +27,8 @@ export function renderPreMatch(app) {
   const ctx = talkContext(g);
 
   // One talk per match: once it is given it stays given.
+  const ground = clubProfile(g, home);
+  const derby = rivalry(home.name, away.name);
   const given = g.save.lastTalk && g.save.lastTalk.day === g.save.day;
 
   return h('div',
@@ -35,7 +39,7 @@ export function renderPreMatch(app) {
           h('div.pm-club', home?.name),
           h('div.tiny.muted', pm.home === me ? 'You' : tableLine(g, pm.home)))),
       h('div.pm-mid',
-        h('div.pm-comp', pm.competition || g.league.name),
+        h('div.pm-comp', derby || pm.competition || g.league.name),
         h('div.pm-v', 'v'),
         h('div.tiny.muted', fmtDate(g.startYear, g.save.day, 'day'))),
       h('div.pm-side.right',
@@ -44,16 +48,30 @@ export function renderPreMatch(app) {
           h('div.tiny.muted', pm.away === me ? 'You' : tableLine(g, pm.away))),
         crest(away, 72))),
 
+    h('div.venue-band', h('b', ground?.[0] || home.name + ' · home ground'),
+      ground ? `${ground[1]} · ${ground[2].toLocaleString()} seats` : 'Venue details unavailable',
+      h('span', pm.competition)),
+    pressRoom(app,'pre',pm),
     h('div.grid', { style: { gridTemplateColumns: '1fr 1fr 1fr', gap: '14px',
                              alignItems: 'start', marginTop: '14px' } },
       oppositionReport(app, opp, ctx),
       yourSide(app),
       teamTalkPanel(app, ctx, given)),
 
+    h('details.panel', h('summary.panel-body','Team sheets and previous meetings'),
+      h('div.panel-body.grid.g2', [home,away].map((club) => {
+        const side = g.buildSide(club.id,club.id === home.id);
+        const absent = g.roster(club.id).filter((p) => !p.available && p.live);
+        return h('section',h('h3',crest(club,24), ' ' + club.name), h('p.tiny.dim', side.tactics.formation + ' · ' + (side.tactics.mentality || 'balanced')), h('p',side.onPitch.map((p) => p.player.name).join(' · ')),
+          absent.length ? h('p.tiny.dim','Unavailable · ' + absent.map((p) => p.name).join(', ')) : null);
+      })), h('div.panel-body', (() => {
+        const previous = g.save.results.filter((r) => [home.id,away.id].includes(r.homeId) && [home.id,away.id].includes(r.awayId));
+        return previous.length ? previous.slice(-3).map((r) => h('p',g.data.clubById.get(r.homeId).name + ' ' + r.hg + '–' + r.ag + ' ' + g.data.clubById.get(r.awayId).name)) : 'First meeting this season.';
+      })())),
     h('div', { style: { display: 'flex', justifyContent: 'center', marginTop: '18px' } },
       h('button.btn-advance.match', {
         style: { fontSize: '19px', padding: '14px 40px' },
-        onclick: () => { app.screen = 'matchday'; app.render(); },
+        onclick: () => app.kickoff(),
       }, given ? 'Kick off' : 'Kick off without a word', icon('play'))));
 }
 

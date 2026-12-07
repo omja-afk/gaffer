@@ -46,6 +46,7 @@ export function pitchView(app) {
       reservesPanel(app, squad, byId)),
     h('div.grid', { style: { gap: '12px' } },
       presetPanel(app),
+      planPanel(app),
       shapePanel(app, squad, strength, g.lineupIssues()),
       instructions(app),
       analysisPanel(app, slots),
@@ -324,7 +325,7 @@ function slotNode(app, { index, slot, player }) {
   node.appendChild(h('button.sq-role', {
     draggable: false,
     onclick: (e) => { e.stopPropagation(); openRole(app, index, slot, player); },
-    title: r.note,
+    title: `${player?.name || slot} · ${r.name} · ${FOCUSES[focus]?.name || focus} · ${r.note}`,
   },
     h('b', r.name),
     h('span',
@@ -581,6 +582,10 @@ function instructions(app) {
       note(BUILD_UP, 'tempo'),
       group('Defensive Approach', PRESSING, 'pressing'),
       note(PRESSING, 'pressing'),
+      h('label.field', 'Defensive line · ' + (t.lineHeight ?? 50),
+        h('input', {type:'range', min:10, max:90, step:5, value:t.lineHeight ?? 50,
+          onchange:(e) => { t.lineHeight = Number(e.target.value); app.autosave(); app.refresh(); }})),
+      h('p.tiny.dim', 'Push up to win possession earlier, leaving space behind the defence.'),
       group('Width', WIDTH, 'width')));
 }
 
@@ -714,4 +719,27 @@ function setPieces(app, squad) {
       sel('corners', 'Corners', (a, b) => b.crossing - a.crossing),
       sel('captain', 'Captain', (a, b) =>
         (b.ovr + (b.live?.age ?? 0)) - (a.ovr + (a.live?.age ?? 0)))));
+}
+
+
+function planPanel(app) {
+  const g = app.game, plans = g.save.tacticPlans ||= [];
+  const name = h('input.input', {placeholder:'Plan name', 'aria-label':'Plan name', maxlength:40});
+  const save = () => { app.autosave(); app.refresh(); };
+  return h('details.panel', h('summary','Saved tactical plans'), h('div.panel-body',
+    name, h('button.btn.sm',{onclick: () => {
+      if (!name.value.trim()) { name.focus(); return; }
+      plans.push({name:name.value.trim(),tactics:structuredClone(g.save.tactics)}); save();
+    }},'Save current setup'),
+    plans.map((plan) => h('div.plan-row',h('b',plan.name),
+      h('button.btn.sm',{onclick: () => {
+        g.save.tactics = structuredClone(plan.tactics);
+        if (g.lineupIssues().some((i)=>i.kind === 'bad')) g.autoSelect();
+        save();
+      }},'Use'), h('button.btn.sm',{onclick: () => {
+        plans.push({name:plan.name+' copy',tactics:structuredClone(plan.tactics)}); save();
+      }},'Duplicate'), h('button.btn.sm',{onclick: () => {
+        if (!name.value.trim()) { name.focus(); toast('Enter the new plan name first.'); return; }
+        plan.name=name.value.trim(); save();
+      }},'Rename')))));
 }

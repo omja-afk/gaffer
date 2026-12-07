@@ -1,3 +1,4 @@
+import { clubProfile } from '../../game/clubdata.js';
 /* The club itself: who you are managing, what they are worth, and what the
  * place is actually like to work at.
  *
@@ -31,6 +32,7 @@ function stature(club, rep) {
 export function renderClub(app) {
   const g = app.game;
   const club = g.club;
+  const profile = clubProfile(g, club);
   const cs = g.myClubState();
   const squad = g.mySquad();
   const a = academy(g);
@@ -74,7 +76,7 @@ export function renderClub(app) {
       ['Squad value', money(squadValue), null, `${squad.length} players`],
       ['Wage bill', wage(wageBill), wageBill > cs.wageBudget ? 'var(--red)' : null,
         `of ${wage(cs.wageBudget)}`],
-      ['Stadium', `${Math.round((club.capacity || 0) / 1000)}k`, null, 'capacity']),
+      ['Ground', profile?.[0] || 'Uncatalogued', null, profile?.[1] || 'Venue archive']),
 
     h('div.cl-grid',
       /* --- the club card ------------------------------------------- */
@@ -90,13 +92,14 @@ export function renderClub(app) {
 
       /* --- the facts ------------------------------------------------ */
       h('div.cl-facts',
+        h('h3','Trophies in this career'),
         h('div.cl-trophies',
           h('div.cl-trophy',
             h('b', String(leagues)),
-            h('span', 'Domestic leagues')),
+            h('span', 'League titles')),
           h('div.cl-trophy',
             h('b', String(cups)),
-            h('span', 'Domestic cups'))),
+            h('span', 'Cup trophies'))),
         h('div.cl-factgrid',
           fact('Squad rating', String(Math.round(club.ovr))),
           fact('Reputation', String(club.rep)),
@@ -104,7 +107,7 @@ export function renderClub(app) {
           fact('Transfer budget', money(cs.budget),
             cs.budget <= 0 ? 'var(--red)' : null),
           fact('Wage budget', wage(cs.wageBudget)),
-          fact('Stadium', `${(club.capacity || 0).toLocaleString()} seats`)),
+          fact('Ground capacity', profile ? profile[2].toLocaleString() : 'Unverified')),
         h('div.cl-stature',
           h('label', 'Club stature'),
           h('p', stature(club, club.rep || 60)))),
@@ -112,7 +115,7 @@ export function renderClub(app) {
       /* --- the standings ------------------------------------------- */
       h('div.cl-rail',
         standing('Fanbase devotion', fanbase,
-          `${(club.capacity || 0).toLocaleString()}-seat ground, `
+          'Modelled fanbase, '
           + `fans ${Math.round((cs.fanConfidence ?? 0.5) * 100)}% convinced.`),
         standing('Youth facilities', youth,
           `Facilities ${a.facility}/5, youth coaching ${a.coaching}/5.`),
@@ -122,6 +125,15 @@ export function renderClub(app) {
               + (wageBill > cs.wageBudget ? ', and over the wage budget.' : '.')
             : 'No wage bill to speak of.'))),
 
+    h('div.grid.g2', panel('Club honours archive', h('div.panel-body',
+      profile ? profile[3] : 'Historical honours have yet to be catalogued for this club and edition.')),
+      panel('Manager career', h('div.panel-body', managerIdentity(g),
+        g.save.history.map((y) => h('p', `${y.season} · ${y.position}/${y.size} · ${y.pts} pts`)),
+        g.save.trophies.map((t) => h('p', `★ ${t.season} · ${t.name}`))))),
+    g.save.clubRecords ? panel('Career records', h('div.panel-body',
+      g.save.clubRecords.biggestWin ? h('p','Biggest competitive win · ' + g.save.clubRecords.biggestWin.scored + '–' + g.save.clubRecords.biggestWin.conceded + ' against ' + g.save.clubRecords.biggestWin.opponent) : null,
+      g.save.recordSigning ? h('p','Record fee · ' + g.base(g.save.recordSigning.id)?.name + ' · ' + money(g.save.recordSigning.fee)) : null,
+      (g.save.clubRecords.derbies || []).slice(-5).map((r) => h('p', r.season + ' · ' + r.derby + ' · '+r.scored+'–'+r.conceded)))) : null,
     panel('The board',
       h('div.panel-body',
         h('div.grid.g2',
@@ -144,3 +156,10 @@ export function renderClub(app) {
 
 const clamp01 = (v) => Math.max(0.02, Math.min(1, v));
 const band = (v) => Math.max(0, Math.min(4, Math.floor(v * 5 - 1e-9)));
+
+
+export function managerIdentity(g) {
+  const m = g.save.manager;
+  return h('div.manager-id', h('span.manager-avatar', {class: (m.avatar || 'Tracksuit').toLowerCase().replaceAll(' ','-'), title:m.avatar || 'Tracksuit'}),
+    h('div',h('b',m.name), h('small', [m.nation,m.philosophy || 'Balanced',m.style].filter(Boolean).join(' · '))));
+}

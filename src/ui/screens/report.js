@@ -1,0 +1,27 @@
+import { h } from '../../core/dom.js';
+import { modal, closeModal, crest } from '../components.js';
+
+export function matchConsequences(r) {
+  const a = r?.aftermath;
+  if (!a) return null;
+  return h('div.panel-body', h('h3','Dressing room'),
+    h('p',a.formation + ' · ' + a.mentality + ' mentality'),
+    h('p','Board confidence change · ' + (a.boardChange > 0 ? '+' : '') + a.boardChange + ' percentage points'),
+    a.injuries.length ? h('p','Medical report · ' + a.injuries.join(', ')) : null,
+    a.tired.length ? h('p','Below 72% fitness · ' + a.tired.join(', ')) : null);
+}
+export function latestReportButton(app) {
+  const g = app.game, r = g.save.lastMatchReport;
+  if (!r) return null;
+  const home = g.data.clubById.get(r.homeId), away = g.data.clubById.get(r.awayId);
+  return h('button.btn', {onclick: () => modal({title:'Match report',size:'wide',
+    body:h('div',h('div.venue-band',crest(home,36),h('b',`${home.name} ${r.homeGoals}–${r.awayGoals} ${away.name}`),crest(away,36)),
+      h('p',r.competition+' · '+r.season),
+      h('p',`Shots ${r.stats.home.shots}–${r.stats.away.shots} · Possession ${r.stats.home.possession}%–${r.stats.away.possession}%`),
+      h('p','Player of the match · '+(g.base(r.motm?.id)?.name || '—')),
+      matchConsequences(r),
+      r.events.filter((e) => ['goal','sub','injury','card-r'].includes(e.type)).map((e) => h('p', `${e.minute}′ · ${e.text}`)),
+      h('div.grid.g2',['home','away'].map((side) => h('div',h('h3',side === 'home' ? home.name : away.name),
+        r.players[side].map((p) => h('p',`${g.base(p.id)?.name} · ${p.rating.toFixed(1)} · ${p.minutes}′`)))))),
+    actions:[h('button.btn',{onclick:closeModal},'Close report')]})}, 'Last match report');
+}

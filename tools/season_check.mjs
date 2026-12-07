@@ -54,7 +54,7 @@ if (!club) throw new Error(`no club matching "${clubQuery}"`);
 console.log(`${data.edition.label} — ${club.name} (${club.league})\n`);
 
 const game = Game.create(data, {
-  clubId: club.id, managerName: 'Test', nationality: '—', difficulty: 'normal',
+  clubId: club.id, managerName: 'Test', nationality: '—', difficulty: 'normal', seed: Number(process.argv[5] || (edition === 'fc27' ? 2707 : 1807)),
 });
 
 // Snapshot every tracked player's starting rating so development can be measured.
@@ -89,7 +89,8 @@ for (let season = 0; season < SEASONS; season++) {
     const out = game.advance();
     if (out.seasonEnd) { ended = out.seasonEnd; break; }
     if (out.match) {
-      // Use the same full-engine instant simulation used by Jump to date.
+      // Pick an eligible side, as the pre-match assistant does before kick-off.
+      game.autoSelect();
       const res = game.instantSimPendingMatch();
       matchesPlayed++;
       const nextAfter = game.nextFixture(game.day);
@@ -290,8 +291,11 @@ for (let season = 0; season < SEASONS; season++) {
 }
 
 // --- transfer smoke test ---------------------------------------------------
-// Drive a signing the way the market screen does: bid, counter, agree, terms.
+// Keep the transfer workflow independent of a completed season or dismissal.
+// Exercise it in an open registration window on a separate club save.
 {
+  const game = Game.create(data, {clubId:club.id, managerName:'Market check', nationality:'—', seed:7103});
+  check(!!game.transferWindow(), 'summer registration window did not open');
   const me = game.save.manager.clubId;
   const budget = game.myClubState().budget;
   const target = game.data.players

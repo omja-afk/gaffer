@@ -170,6 +170,7 @@ export function saveMeta(id) {
 const DEFAULTS = {
   portraits: true,       // pull official player photos from EA's ratings CDN
   crests: true,
+  muted: true, masterVolume: 65, matchVolume: 75, uiVolume: 45, reducedMotion: false,
   commentarySpeed: 'normal',
   tacticalView: true,    // the 2D pitch alongside the commentary on matchday
   keyMoments: true,      // stop on your side's clear chances and ask for a call

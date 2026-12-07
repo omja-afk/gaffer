@@ -1,3 +1,4 @@
+import { audioGesture, mix } from '../../core/audio.js';
 /* Options: save management, presentation toggles, and where the data comes from. */
 
 import { h, icon } from '../../core/dom.js';
@@ -20,8 +21,10 @@ export function renderSettings(app) {
         width: '42px', height: '24px', borderRadius: '12px', flex: 'none', position: 'relative',
         background: s[key] ? 'var(--acc)' : 'var(--panel-3)', transition: 'background .15s',
       },
-      onclick: () => { setSetting(key, !s[key]); app.refresh(); },
-      'aria-pressed': String(!!s[key]),
+      onclick: () => { setSetting(key, !s[key]); if (key === 'muted') { audioGesture(); mix(); }
+        if (key === 'reducedMotion') document.documentElement.classList.toggle('reduce-motion', !s[key]);
+        app.refresh(); },
+      'aria-pressed': String(!!s[key]), 'aria-label': label,
     }, h('span', {
       style: {
         position: 'absolute', top: '3px', left: s[key] ? '21px' : '3px',
@@ -34,14 +37,24 @@ export function renderSettings(app) {
 
   const speedSel = h('select.input', {
     onchange: (e) => { setSetting('commentarySpeed', e.target.value); app.refresh(); },
-  }, [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast'], ['instant', 'Instant result']]
+  }, [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']]
     .map(([v, l]) => h('option', { value: v, selected: s.commentarySpeed === v }, l)));
 
+  const volume = (key,label) => h('label.volume-row', label,
+    h('input', {type:'range',min:0,max:100,value:s[key],oninput:e => {setSetting(key,+e.target.value); mix();}}));
+  const frequency = (key,label) => h('label.field',label,h('select.input',{onchange:e => {
+    g.save[key] = e.target.value; app.autosave();
+  }}, ['off','normal','frequent'].map((v) => h('option',{value:v,selected:v === (g.save[key] || 'normal')},v))));
   return h('div',
     pageHead('Options', `${g.data.edition.label} · ${g.seasonLabel}`),
     h('div.grid.g2',
       h('div.grid',
+        panel('Sound', h('div.panel-body', toggle('muted','Mute sound','Stadium ambience, whistles and menu sounds.'),
+          volume('masterVolume','Master volume'), volume('matchVolume','Match volume'), volume('uiVolume','Menu volume'))),
         panel('Presentation', h('div.panel-body',
+          toggle('watchOnly','Watch-only match default','Let the assistant resolve key chances. Half-time still stops.'),
+          toggle('tacticalView','Show tactical pitch','Use the pitch alongside commentary.'),
+          toggle('reducedMotion','Reduce motion','Reduce transitions and camera movement.'),
           toggle('portraits', 'Official player photos',
             'Pulls real player portraits from EA\'s public ratings images. Players '
             + 'without one (academy youngsters, and most of the FIFA 18 squads whose '
@@ -52,6 +65,8 @@ export function renderSettings(app) {
             h('label', 'Match commentary speed'), speedSel))),
 
         panel('Gameplay', h('div.panel-body',
+          frequency('pressFrequency','Press conferences'),frequency('eventFrequency','Dressing-room events'),
+          h('p.tiny.dim','Keyboard · Space advances outside matchday. Use 1–3 for a key chance and Escape to close a dialog.'),
           toggle('autoSave', 'Save automatically',
             'Writes the career to this browser after every match and every day advanced.'),
           toggle('confirmAdvance', 'Warn about an illegal XI',
@@ -104,13 +119,14 @@ function savesList(app) {
       h('div.tiny.muted', `${s.edition} · ${s.season} · `
         + new Date(s.updatedAt).toLocaleDateString('en-GB'))),
     s.id === app.game.save.id ? h('span.chip.good', 'Current')
-      : h('button.btn.sm', { onclick: () => location.reload() }, 'Load'),
+      : h('button.btn.sm', { onclick: () => { location.assign(location.pathname + '?resume=' + encodeURIComponent(s.id)); } }, 'Load'),
     h('button.btn.sm.danger', {
       onclick: () => {
         if (s.id === app.game.save.id) { toast('That is the career you are playing.', 'warn'); return; }
-        deleteSave(s.id);
-        toast('Save deleted');
-        app.refresh();
+        modal({ title:'Delete this career?', body:h('p',`${s.manager} · ${s.club} · ${s.season}. This removes the local save.`),
+          actions:[h('button.btn',{onclick:closeModal},'Keep career'),h('button.btn.danger',{onclick:() => {
+            deleteSave(s.id); closeModal(); app.refresh();
+          }},'Delete career')] });
       },
     }, '✕'))));
 }

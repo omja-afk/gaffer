@@ -2,7 +2,7 @@
 
 import { h, icon, mount } from '../../core/dom.js';
 import { money } from '../../core/fmt.js';
-import { crest, starRow, toast } from '../components.js';
+import { crest, starRow, toast, modal, closeModal } from '../components.js';
 import { EDITIONS, loadEdition } from '../../core/data.js';
 import { editionId as pageEdition, edition, otherEdition } from '../../core/edition.js';
 import { listSaves, deleteSave, importSave } from '../../game/save.js';
@@ -20,13 +20,13 @@ export function renderSetup(root, { onStart, onLoad }) {
   const state = {
     // A save opens on the game-style front door. A first-time player can go
     // straight to club selection without having to dismiss an empty menu.
-    step: hasCareer ? 0 : 1,
+    step: 0,
     editionId: pageEdition(),
     data: null,
     leagueId: null,
     clubId: null,
     managerName: '',
-    nationality: 'England',
+    nationality: 'England', philosophy: 'Balanced', avatar: 'Tracksuit',
     difficulty: 'normal',
     loading: false,
   };
@@ -104,9 +104,8 @@ function careerEntry(saves, cb, s, draw, ed, other) {
 
   return h('div.entry',
     h('div.entry-hero',
-      h('div.entry-kicker', 'Manager Career'),
-      h('h1', 'Write the next chapter.'),
-      h('p', 'Build the side, own the window, develop the academy and live every result.'),
+      h('div.entry-kicker', ed.season),
+      h('h1', 'Manager Career'),
       h('div.entry-actions',
         latest ? h('button.entry-primary', { onclick: () => cb.onLoad(latest.id) },
           h('span.entry-num', '01'),
@@ -138,7 +137,7 @@ function careerEntry(saves, cb, s, draw, ed, other) {
             h('span', `${sv.manager} · ${sv.season}`), h('small', stamp(sv))),
           h('button.save-delete', {
             title: 'Delete career',
-            onclick: (e) => { e.stopPropagation(); deleteSave(sv.id); toast('Save deleted'); draw(); },
+            onclick: (e) => { e.stopPropagation(); modal({title:'Delete this career?', body:h('p', sv.manager + ' · ' + sv.club + '. This removes the local save.'), actions:[h('button.btn',{onclick:closeModal},'Keep career'), h('button.btn.bad',{onclick:() => { deleteSave(sv.id); closeModal(); draw(); }},'Delete career')]}); },
           }, icon('close', 15)),
           icon('next', 17)))
           : h('div.entry-empty', h('b', 'No career saves yet'),
@@ -156,11 +155,12 @@ const editionLabel = (id) => EDITIONS.find((e) => e.id === id)?.label || id;
 function leagueStep(s, draw) {
   // The edition step used to be what loaded the squads. With it gone, the first
   // screen loads them itself.
+  if (s.loadError) return h('button.btn', {onclick: () => { s.loadError = false; draw(); }}, 'Squads could not load · Retry');
   if (!s.data && !s.loading) {
     s.loading = true;
     loadEdition(s.editionId).then((d) => {
       s.data = d; s.loading = false; draw();
-    });
+    }).catch(() => { s.loadError = true; s.loading = false; draw(); });
   }
   if (!s.data) {
     return h('div.empty', h('p', 'Loading squads…'));
@@ -170,7 +170,7 @@ function leagueStep(s, draw) {
     h('h2', { style: { textAlign: 'center', fontSize: '22px', marginBottom: '16px' } },
       'Choose a division'),
     h('div.pick-list', { style: { maxWidth: '680px', margin: '0 auto' } },
-      leagues.map((l) => h(`div.pick${s.leagueId === l.id ? '.on' : ''}`, {
+      leagues.map((l) => h(`button.pick${s.leagueId === l.id ? '.on' : ''}`, {
         onclick: () => { s.leagueId = l.id; s.clubId = null; s.step = 2; draw(); },
       },
         h('div', { style: { flex: 1 } },
@@ -192,7 +192,7 @@ function clubStep(s, draw) {
     h('p.tiny.muted', { style: { textAlign: 'center', marginBottom: '16px' } },
       'A lower-rated club is the harder, slower job — and usually the better story.'),
     h('div.pick-list', { style: { maxWidth: '760px', margin: '0 auto', maxHeight: '440px' } },
-      clubs.map((c) => h(`div.pick${s.clubId === c.id ? '.on' : ''}`, {
+      clubs.map((c) => h(`button.pick${s.clubId === c.id ? '.on' : ''}`, {
         onclick: () => { s.clubId = c.id; s.step = 3; draw(); },
       },
         crest(c, 34),
@@ -237,7 +237,11 @@ function managerStep(s, draw, cb) {
     h('div.grid.g2', { style: { marginTop: '16px' } },
       h('div.panel', h('h3', 'Your details'),
         h('div.panel-body',
-          h('div.field', h('label', 'Manager name'), nameInput))),
+          h('div.field', h('label', 'Manager name'), nameInput),
+          h('label.field', 'Nationality', h('input.input', {value:s.nationality, maxlength:50, oninput:e => {s.nationality=e.target.value;}})),
+          ...[['Outfit','avatar',['Tracksuit','Suit','Touchline coat']],['Coaching philosophy','philosophy',['Balanced','Counter','Possession']]].map(([label,key,values]) =>
+            h('label.field', label, h('select.input',{onchange:e => {s[key]=e.target.value;}},
+              values.map((v) => h('option',{selected:s[key] === v},v))))))),
       h('div.panel', h('h3', 'Difficulty'),
         h('div.panel-body',
           h('div', { style: { display: 'grid', gap: '5px' } },
@@ -257,7 +261,7 @@ function managerStep(s, draw, cb) {
         onclick: () => cb.onStart({
           editionId: s.editionId, clubId: s.clubId,
           managerName: s.managerName.trim() || 'The Gaffer',
-          nationality: s.nationality, difficulty: s.difficulty,
+          nationality: s.nationality, avatar:s.avatar, philosophy:s.philosophy, difficulty: s.difficulty,
         }),
       }, icon('play'), 'Take the job')));
 }

@@ -131,17 +131,14 @@ export const positionOf = (table, clubId) =>
  * sides don't all meet in round one, then drawn at random inside their band.
  */
 export function buildCup(clubIds, rng, { name, id, legs = 1 }) {
-  // Round the field down to a power of two by giving the strongest clubs a bye.
-  let size = 1;
-  while (size * 2 <= clubIds.length) size *= 2;
-  const entrants = shuffle(rng, clubIds).slice(0, size);
-
+  const size = 2 ** Math.ceil(Math.log2(clubIds.length));
+  const entrants = shuffle(rng, clubIds);
   return {
     id, name, legs,
     round: 0,
     roundNames: roundNames(size),
     alive: entrants,
-    ties: [],
+    ties: [], byes: [],
     results: [],
     winner: null,
     eliminated: {},
@@ -162,6 +159,8 @@ function roundNames(size) {
 /** Draw the next round's ties from whoever is still alive. */
 export function drawCupRound(cup, rng) {
   const pool = shuffle(rng, cup.alive);
+  const tieCount = pool.length - 2 ** (Math.ceil(Math.log2(pool.length)) - 1);
+  cup.byes = pool.splice(tieCount * 2);
   const ties = [];
   for (let i = 0; i + 1 < pool.length; i += 2) {
     ties.push({ home: pool[i], away: pool[i + 1], played: false });
@@ -197,7 +196,9 @@ export function closeCupRound(cup) {
   if (!cup.ties.length) return false;
   if (cup.ties.some((t) => !t.played)) return false;
 
-  cup.alive = cup.ties.map((t) => t.winner).filter(Boolean);
+  cup.alive = (cup.byes || []).concat(cup.ties.map((t) => t.winner).filter(Boolean));
+  cup.byes = [];
+  cup.results.push({ round: cup.round, ties: cup.ties });
   cup.lastRound = { round: cup.round, name: cupRoundName(cup), ties: cup.ties };
   // Clearing the ties is what makes the next round get drawn. Leaving the played
   // ties in place stalls the competition: the next round finds a full, already
@@ -220,7 +221,7 @@ const WEEK = 7;
  * Day 0 is 1 July. Pre-season runs to mid-August, league rounds take the weekends,
  * and cup rounds drop onto midweeks so they never clash with a league fixture.
  */
-export function buildCalendar(leagueRounds, cups, rng) {
+export function buildCalendar(leagueRounds, cups, rng, year, friendlies = []) {
   const days = new Map();          // day -> [{type, ...}]
   const add = (day, entry) => {
     if (!days.has(day)) days.set(day, []);
@@ -228,27 +229,49 @@ export function buildCalendar(leagueRounds, cups, rng) {
   };
 
   // First league weekend: the Saturday nearest 12 August (day 42).
-  let day = 44;
+  const july = year == null ? 0 : new Date(Date.UTC(year, 6, 1)).getUTCDay();
+  let day = year == null ? 44 : 42 + (6 - (july + 42) % 7 + 7) % 7;
+  const weekends = day;
+  for (const f of friendlies) add(f.day, f);
+  let week = 0;
   const leagueDays = [];
   for (let r = 0; r < leagueRounds.length; r++) {
     add(day, { type: 'league', round: r });
     leagueDays.push(day);
     // Two midweek rounds squeezed in keeps a 38-game season inside the year.
     const gap = (r === 9 || r === 24) ? 4 : WEEK;
-    day += gap;
+    if (year == null) day += gap;
+    else {
+      const midweek = leagueRounds.length > 42 ? r % 3 === 1 : r === 9 || r === 24;
+      if (midweek && (july + day) % 7 !== 3) day = weekends + week * WEEK + 4;
+      else { week++; day = weekends + week * WEEK + (r % 4 === 1 ? 1 : 0); }
+    }
   }
-  const seasonEnd = day + 10;
+  const seasonEnd = year == null ? day + 10 : Math.max(310, day + 10);
 
   // Cup rounds: midweeks spread between the league's start and its last month.
   for (const cup of cups) {
     const slots = cup.roundNames.length;
     const first = 70, last = seasonEnd - 26;
+    let previous = 0;
     for (let r = 0; r < slots; r++) {
       let d = Math.round(first + ((last - first) * r) / Math.max(1, slots - 1));
       // Nudge off any league day, then onto a midweek.
       let guard = 0;
       while ((days.get(d) || []).length && guard++ < 10) d += 1;
+      if (year != null) {
+        // Reserve a separated midweek for the round, including other cups.
+        const target = d;
+        const possible = [];
+        for (let i = Math.max(48, previous + 2); i < seasonEnd; i++) {
+          if (![2, 3, 4].includes((july + i) % 7)) continue;
+          if (![i - 1, i, i + 1].some((j) => days.has(j))) possible.push(i);
+        }
+        possible.sort((a,b) => Math.abs(a - target) - Math.abs(b - target));
+        if (possible.length) d = possible[0];
+      }
       add(d, { type: 'cup', cup: cup.id, round: r });
+      previous = d;
     }
   }
 

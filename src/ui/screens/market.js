@@ -39,13 +39,13 @@ export function renderMarket(app) {
 
   const freeAgents = g.freeAgents();
   const tabs = subTabs(tab, (id) => { app.marketTab = id; app.refresh(); }, [
-    ['search', 'Search'],
+    ['search', 'Scouting'],
     ['free', 'Free agents', freeAgents.length],
     ['loans', 'Loan market'],
     ['shortlist', 'Shortlist', g.save.shortlist.length],
     ['contracts', 'Contracts', expiring],
     ['offers', 'Offers in', g.save.offersIn.length + (g.save.loanOffersIn || []).length],
-    ['talks', 'Negotiations', liveTalks],
+    ['talks', 'Active negotiations', liveTalks],
   ]);
 
   return h('div',
@@ -67,7 +67,7 @@ export function renderMarket(app) {
     !win ? h('div.panel', { style: { marginBottom: '14px' } },
       h('div.panel-body', h('span.chip.warn',
         'The transfer window is shut — you can scout, shortlist and renew contracts, '
-        + 'but nobody can be signed.'))) : null,
+        + 'free agents can still sign.'))) : null,
 
     tab === 'search' ? searchTab(app)
       : tab === 'free' ? freeAgentTab(app, freeAgents)
@@ -1064,11 +1064,11 @@ function negotiationData(app) {
       if (!p) return null;
       return row(p, {
         club: g.data.clubById.get(p.live?.clubId ?? p.clubId),
-        status: n.stage === 'club' ? 'Club talks' : 'Personal terms',
+        status: n.stage === 'enquiry' ? 'Awaiting permission' : n.delegated ? 'With director' : n.stage === 'club' ? 'Club talks' : 'Personal terms',
         // The ball is with you whenever they spoke last — which is every round
         // after the opening bid, and the opening message too.
         action: n.log?.[n.log.length - 1]?.who === 'them',
-        note: lastSaid(n),
+        note: (n.deadline != null ? 'Deadline '+fmtDate(g.startYear,n.deadline,'short')+' · ' : '') + lastSaid(n),
         open: () => openNegotiation(app, n.playerId),
       });
     }).filter(Boolean);

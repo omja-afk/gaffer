@@ -261,7 +261,7 @@ export function acceptLoanOut(game, offerId) {
 
   const ps = s.states[off.playerId];
   const base = game.base(off.playerId);
-  if (!ps) return { ok: false, message: 'He is no longer here.' };
+  if (!ps || ps.clubId !== game.club.id || ps.loan || ps.futureMove) return { ok: false, message: 'He is no longer available.' };
   if (game.mySquad().length <= 18) {
     return { ok: false,
       message: 'The squad is too thin to let anybody go — you would drop below 18.' };

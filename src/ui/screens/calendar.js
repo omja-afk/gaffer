@@ -15,10 +15,10 @@ const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export function renderCalendar(app) {
   const g = app.game;
-  const view = app.calView || (app.calView = { tab: 'month', month: null });
+  const view = app.calView || (app.calView = { tab: window.matchMedia('(max-width:700px)').matches ? 'list' : 'month', month: null });
 
   // Open on the month you are in, not on July.
-  if (view.month == null) view.month = monthKey(g.startYear, g.day);
+  if (!seasonMonths(g).includes(view.month)) view.month = monthKey(g.startYear, g.day);
 
   const tabs = subTabs(view.tab, (id) => { view.tab = id; app.refresh(); },
     [['month', 'Month'], ['list', 'Fixtures & results']]);
@@ -144,18 +144,8 @@ function dayCell(app, day, dayNum) {
 
 /** My club's match on a given day, league or cup, if there is one. */
 function matchOn(g, day, me) {
-  for (const e of entriesOn(g.calendar, day)) {
-    if (e.type === 'league') {
-      const f = (g.save.fixtures[e.round] || []).find((x) => x.home === me || x.away === me);
-      if (f) return { ...f, comp: g.league.name, round: e.round };
-    } else if (e.type === 'cup') {
-      const cup = g.save.cups[e.cup];
-      if (!cup || cup.winner || cup.round !== e.round) continue;
-      const t = (cup.ties || []).find((x) => !x.played && (x.home === me || x.away === me));
-      if (t) return { home: t.home, away: t.away, comp: cup.name };
-    }
-  }
-  return null;
+  const f = g.fixtureOn(day);
+  return f && { ...f, comp: f.competition };
 }
 
 /* ----------------------------------------------------------- side panels */
@@ -236,7 +226,7 @@ function monthSummary(app, view) {
     const mt = matchOn(g, d, me);
     if (!mt) continue;
     games++;
-    if (mt.comp !== g.league.name) cups++;
+    if (mt.type === 'cup') cups++;
   }
   const played = g.save.results.filter((r) => r.mine && r.day >= first && r.day < first + len);
   const w = played.filter((r) => (r.homeId === me ? r.hg > r.ag : r.ag > r.hg)).length;
@@ -245,7 +235,7 @@ function monthSummary(app, view) {
   return panel(`${MONTHS[m]} at a glance`,
     h('div.panel-body',
       line('Matches scheduled', String(games + played.length)),
-      line('Cup ties', String(cups)),
+      line('Cup ties', String(cups + played.filter((r) => r.type === 'cup' || (!r.type && r.competition !== g.league.name)).length)),
       line('Played', `${played.length}`),
       played.length ? line('Record', `${w}W ${d}D ${played.length - w - d}L`) : null,
       games >= 7

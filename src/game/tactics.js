@@ -317,7 +317,11 @@ export function defaultTactics(formation = '4-2-3-1') {
 
 const opt = (list, id) => list.find((o) => o.id === id) || list[1] || list[0];
 export const mentalityOf = (t) => opt(MENTALITIES, t.mentality);
-export const pressingOf = (t) => opt(PRESSING, t.pressing);
+export function pressingOf(t) {
+  const base = opt(PRESSING, t.pressing);
+  const depth = ((t.lineHeight ?? 50) - 50) / 50;
+  return { ...base, def: base.def - depth * 0.035, turnover: base.turnover + depth * 0.12 };
+}
 export const tempoOf = (t) => opt(BUILD_UP, BUILD_UP_LEGACY[t.tempo] || t.tempo);
 export const buildUpOf = tempoOf;
 export const widthOf = (t) => opt(WIDTH, t.width);
@@ -407,9 +411,8 @@ const selectionScore = (p, slot) =>
  * swap any two shirts, or swap a starter for someone left out, whenever it raises
  * the total. Greedy alone gets the hard slots wrong often enough to matter.
  */
-export function autoPickXI(available, formationId) {
-  const f = formationOf(formationId);
-  const slotNames = f.slots.map((s) => s[0]);
+export function autoPickXI(available, formationId, slots = formationOf(formationId).slots) {
+  const slotNames = slots.map((s) => s[0]);
   const pool = available.slice();
   const chosen = new Array(slotNames.length).fill(null);
 

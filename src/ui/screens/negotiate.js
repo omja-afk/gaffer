@@ -6,7 +6,7 @@ import { h, icon } from '../../core/dom.js';
 import { money, wage, fmtDate } from '../../core/fmt.js';
 import { crest, portrait, ovrPill, posPill, panel, pageHead, meter, toast, fcCard }
   from '../components.js';
-import { sellerStance, offerValue, cashThisSeason, findNegotiation, openTalks,
+import { sellerStance, offerValue, cashThisSeason, enquire,
          abandonTalks, ROLES } from '../../game/negotiation.js';
 import { openPlayer } from './player.js';
 import { transferSplash } from './splash.js';
@@ -17,7 +17,7 @@ export function renderNegotiate(app) {
   const p = playerId ? g.player(playerId) : null;
   if (!p) { app.go('market'); return h('div'); }
 
-  const neg = findNegotiation(g, playerId) || openTalks(g, playerId);
+  const neg = enquire(g, playerId);
   const stance = sellerStance(g, playerId);
   const seller = g.data.clubById.get(p.live?.clubId ?? p.clubId);
 
@@ -30,6 +30,8 @@ export function renderNegotiate(app) {
       targetPanel(app, p, stance, neg),
       h('div.grid', { style: { gap: '12px' } },
         transcript(app, neg),
+        neg.stage === 'enquiry' ? panel('Enquiry sent',h('div.panel-body',
+          `Reply expected ${fmtDate(g.startYear,neg.replyDay,'short')}. Advance the calendar to hear from the seller.`)) :
         neg.stage === 'club' ? feeDesk(app, p, neg, stance)
           : neg.stage === 'player' ? termsDesk(app, p, neg)
           : closedPanel(app, neg)),
@@ -138,7 +140,7 @@ function feeDesk(app, p, neg, stance) {
     h('div.panel-body',
       slider('Transfer fee', 'fee', Math.round(value * 0.2),
         Math.round(Math.max(ask * 1.5, value * 1.6)), 100000, money),
-      slider('Add-ons (appearances, goals)', 'addOns', 0,
+      slider('Bonus after 10 competitive appearances', 'addOns', 0,
         Math.round(ask * 0.45), 100000, money),
       slider('Sell-on share', 'sellOn', 0, 30, 1, (v) => `${v}%`),
 
@@ -151,7 +153,12 @@ function feeDesk(app, p, neg, stance) {
         h('div', h('div.tiny.muted.up', 'What they hear'), heardOut),
         h('div', h('div.tiny.muted.up', 'Cash this season'), cashOut)),
 
+      h('label.field','Arrival', h('select.input',{onchange:e => {st.arrival=e.target.value;}},
+        h('option',{value:'now',selected:st.arrival !== 'next'},'This window'),h('option',{value:'next',selected:st.arrival === 'next'},'Next window · reserve payment now'))),
+      h('label.field', h('input',{type:'checkbox',checked:st.loanBack,onchange:e => {st.loanBack=e.target.checked;}}),' Loan back until season end · seller covers wages'),
+      g.save.clubs[p.clubId] ? h('label.field',h('input',{type:'checkbox',checked:st.buyBack,onchange:e => {st.buyBack=e.target.checked;}}),' Seller buy-back right · 150% of fee for two seasons') : null,
       verdictOut,
+      h('button.btn',{disabled:neg.delegated,onclick:() => {neg.delegated=true; app.autosave(); app.refresh();}},neg.delegated ? 'Director instructed' : 'Delegate fee talks · up to asking price'),
 
       h('div', { style: { display: 'flex', gap: '8px', marginTop: '10px' } },
         h('button.btn.pri', {
@@ -249,6 +256,8 @@ function termsDesk(app, p, neg) {
               [[0, 'None'], [1, '1.5× value'], [2, '2.5× value']].map(([v, l]) =>
                 h('option', { value: v, selected: v === st.release }, l))))),
 
+        h('label.field','Signing bonus (€)',h('input.input',{type:'number',min:0,value:st.bonus,onchange:e => {st.bonus=Math.max(0,Math.round(+e.target.value)||0);}})),
+        line('Agent fee', money(Math.round(demand.wage * 2))),
         h('div.field', { style: { marginTop: '12px' } },
           h('label', 'The role you are promising him'),
           h('div', { style: { display: 'grid', gap: '5px' } },
@@ -272,11 +281,17 @@ function termsDesk(app, p, neg) {
             onclick: () => {
               const fromClub = g.data.clubById.get(p.live?.clubId ?? p.clubId);
               const before = g.myClubState().budget;
-              const fee = neg.structure?.fee ?? neg.ask ?? 0;
+              const fee = neg.agreedFee;
               const res = g.offerTerms(p.id, {
+                signOn:st.bonus, agentFee:Math.round(demand.wage*2),
                 wage: st.wage, years: st.years, release: releaseFor(st, p), role: st.role,
               });
               if (!res.ok) { toast(res.message, 'bad'); app.refresh(); return; }
+              app.autosave();
+              if (g.state(p.id).futureMove || g.state(p.id).loan) {
+                toast(g.state(p.id).futureMove ? 'Agreement signed. Arrival booked for the next window.' : 'Signed and loaned back until season end.');
+                app.go('market'); return;
+              }
               app.negotiatingId = null;
               app.go('squad');
               // The splash is the announcement; it should land on the squad

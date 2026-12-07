@@ -1,3 +1,5 @@
+import { audioGesture, sound } from './core/audio.js';
+import { getSettings } from './game/save.js';
 /* Entry point: boot the front end, then hand off to the game shell. */
 
 import { $ } from './core/dom.js';
@@ -9,6 +11,8 @@ import { App } from './ui/app.js';
 import { renderSetup } from './ui/screens/setup.js';
 import { toast } from './ui/components.js';
 
+document.documentElement.classList.toggle('reduce-motion', getSettings().reducedMotion);
+document.addEventListener('click', (e) => { if (e.isTrusted) { audioGesture(); if (e.target.closest('button')) sound('click'); } }, true);
 const root = $('#app');
 const boot = $('#boot');
 const bootMsg = $('.boot-msg');
@@ -17,25 +21,27 @@ const setBoot = (msg) => { if (bootMsg) bootMsg.textContent = msg; };
 const hideBoot = () => {
   if (!boot) return;
   boot.classList.add('gone');
-  setTimeout(() => boot.remove(), 420);
+  setTimeout(() => { if (boot.classList.contains('gone')) boot.remove(); }, 420);
 };
 
 async function start() {
   try {
-    renderSetup(root, {
-      onStart: async ({ editionId, clubId, managerName, nationality, difficulty }) => {
+    const callbacks = {
+      onStart: async ({ editionId, clubId, managerName, nationality, difficulty, philosophy, avatar }) => {
+        if (!boot.isConnected) document.body.append(boot);
         boot.classList.remove('gone');
         boot.style.display = '';
         setBoot('Building the world…');
         await frame();
         const data = await loadEdition(editionId, setBoot);
-        const game = Game.create(data, { clubId, managerName, nationality, difficulty });
+        const game = Game.create(data, { clubId, managerName, nationality, difficulty, philosophy, avatar });
         saveGame(game);
         launch(game, data);
       },
       onLoad: async (saveId) => {
         const save = loadSave(saveId);
         if (!save) { toast('That save could not be read.', 'bad'); return; }
+        if (!boot.isConnected) document.body.append(boot);
         boot.classList.remove('gone');
         boot.style.display = '';
         setBoot('Loading your career…');
@@ -44,7 +50,12 @@ async function start() {
         const game = new Game(data, save);
         launch(game, data);
       },
-    });
+    };
+    if (new URLSearchParams(location.search).has('resume')) {
+      const id = new URLSearchParams(location.search).get('resume');
+      history.replaceState(null, '', location.pathname);
+      if (loadSave(id)) await callbacks.onLoad(id); else renderSetup(root, callbacks);
+    } else renderSetup(root, callbacks);
     hideBoot();
   } catch (err) {
     console.error(err);
