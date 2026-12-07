@@ -1,4 +1,5 @@
 // A real DOM, the production screens, an isolated save store and a controllable match clock.
+import { audioGesture, crowd } from '../src/core/audio.js';
 import { App } from '../src/ui/app.js';
 import { Game } from '../src/game/world.js';
 import { loadEdition } from '../src/core/data.js';
@@ -29,7 +30,7 @@ async function run() {
   const club = data.clubs.find(c => c.name === 'Liverpool');
   const game = Game.create(data,{clubId:club.id,managerName:'Regression Manager',seed:2707});
   const app = new App(root,game,data);
-  setSetting('watchOnly',true); setSetting('photos',false); setSetting('tacticalView',false);
+  setSetting('watchOnly',true); setSetting('portraits',false); setSetting('cloudSync',false); setSetting('tacticalView',false);
   app.render();
   check(root.textContent.includes('Regression Manager'),'Fresh career opens on its manager and club');
   const first = root.querySelector('.btn-advance');
@@ -50,6 +51,12 @@ async function run() {
   press(/^Kick off/);
   const match = app.liveMatch, ui = app.matchUI;
   check(intervals.get(ui.timer)?.ms === 1150,'Normal match pace is 1,150 ms per minute');
+  // Exercise the embedded browser's alternative to native fullscreen deterministically.
+  const nativeFullscreen = document.documentElement.requestFullscreen;
+  document.documentElement.requestFullscreen = async () => { throw Error('Unavailable in embed'); };
+  press(/^Full screen$/); await pause(0);
+  check(!!root.querySelector('.match-theatre'), 'Embedded fullscreen expands the tactical pitch');
+  press(/^Exit full screen$/); document.documentElement.requestFullscreen = nativeFullscreen;
   intervals.get(ui.timer).fn();
   check(root.querySelector('.md-sb-clock').textContent === '01:00','Event minute and scoreboard agree');
   press(/^Fast$/);
@@ -83,6 +90,16 @@ async function run() {
   for (const id of ['squad','stats','market','academy','inbox','club','board','settings']) {
     app.go(id); check(!root.textContent.includes('Something went wrong drawing'),'Renders '+id);
   }
+  const context = new OfflineAudioContext(1,44100,44100);
+  const nativeAudio = window.AudioContext;
+  window.AudioContext = function(){ return context; };
+  // Offline contexts start suspended until rendering. Schedule the crowd graph,
+  // then use its output samples to check the optional mix independently of speakers.
+  setSetting('muted',false);
+  audioGesture(); crowd(0.6);
+  const samples = (await context.startRendering()).getChannelData(0);
+  check(samples.some(sample => Math.abs(sample) > .0001),'Web Audio produces a non-silent crowd signal');
+  crowd(0); window.AudioContext = nativeAudio;
   await app.runTo(28);
   check(game.day === 26 && game.save.results.filter(r=>r.mine).length === 1 && copies === 0,'Following weeks stop for the second friendly');
 }

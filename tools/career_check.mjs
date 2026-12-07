@@ -7,7 +7,7 @@ import { getSettings, setSetting, saveGame, loadSave } from '../src/game/save.js
 import { answerPress, assessPromises, promiseMinutes, pressQuestion, reply } from '../src/game/story.js';
 import { enquire, negotiationDay } from '../src/game/negotiation.js';
 import { buildFixtures, buildCalendar, buildCup, standings } from '../src/game/season.js';
-import { continentalFields } from '../src/game/clubdata.js';
+import { clubProfile, continentalFields } from '../src/game/clubdata.js';
 import { makeRng } from '../src/core/rng.js';
 import { pressingOf } from '../src/game/tactics.js';
 
@@ -19,6 +19,11 @@ const data = await loadEdition('fc27');
 const liverpool = data.clubs.find(c => c.name === 'Liverpool');
 const fresh = () => Game.create(data,{clubId:liverpool.id,managerName:'Morgan Vale',seed:2707});
 const g = fresh();
+for (const id of g.save.leagueClubs) {
+  const ground = clubProfile(g, data.clubById.get(id));
+  assert.ok(ground?.[0] && ground[2] > 10000);
+}
+assert.equal(clubProfile(g, data.clubs.find(c => c.name === 'Everton'))[0], 'Hill Dickinson Stadium');
 assert.deepEqual(g.save.friendlies,fresh().save.friendlies);
 assert.equal(g.save.tactics.lineup.length,11);
 assert.equal(g.save.manager.name,'Morgan Vale');
@@ -107,6 +112,11 @@ for (let i=0;i<3 && neg.stage === 'player';i++) market.offerTerms(target.id,term
 assert.equal(neg.stage,'done','seeded personal terms');
 assert.equal(market.state(target.id).clubId,seller);
 assert.equal(market.myClubState().budget,budget-fee-3000);
+const wageLimit = market.myClubState().wageBudget;
+market.myClubState().wageBudget = (market.wageBill() + terms.wage + 1000) / 1.25;
+assert.ok(market.registrationRoom(1500));
+assert.equal(market.registrationRoom(500), null);
+market.myClubState().wageBudget = wageLimit;
 market.save.day = market.state(target.id).futureMove.day;
 market.processArrivals(); market.processArrivals();
 assert.equal(market.state(target.id).clubId,market.club.id);
@@ -115,6 +125,26 @@ assert.equal(market.save.clubs[seller].budget,sellerBudget+fee);
 assert.equal(market.state(target.id).contract.wage,terms.wage);
 assert.equal(market.save.recordSigning.fee,fee);
 assert.equal(market.save.boardPledge,undefined);
+// A completed sale, rival offer and dated medical recommendation all settle once.
+const outgoing = market.mySquad().find(p => p.id !== target.id && !p.live.loan);
+const sale = {id:'seeded-sale',playerId:outgoing.id,fromClubId:seller,fee:100000,expiresDay:market.day+5};
+market.save.offersIn.push(sale);
+const saleMail = {action:{kind:'sale',offer:sale.id}};
+const beforeSale = market.myClubState().budget;
+assert.ok(reply(market,saleMail,'accept'));
+assert.equal(market.state(outgoing.id).clubId,seller);
+assert.equal(market.myClubState().budget,beforeSale+sale.fee);
+assert.equal(reply(market,saleMail,'accept'),false);
+const scoutGame = fresh();
+while (scoutGame.day < 8) scoutGame.advance();
+const report = scoutGame.save.inbox.find(m => m.action?.kind === 'scout');
+assert.ok(report && reply(scoutGame,report,'track'));
+assert.ok(scoutGame.save.shortlist.includes(report.action.player));
+const patient = g.state(who);
+patient.injury = {days:4};
+const medical = {action:{kind:'recovery',player:who}};
+assert.ok(reply(g,medical,'fitness'));
+assert.equal(patient.training,'fitness');
 g.save.table[g.club.id].pts = 200;
 const review = g.endSeason();
 assert.equal(review.seasonEnd.position,1);

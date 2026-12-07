@@ -17,7 +17,7 @@ export function audioGesture() {
     for (let i = 0; i < samples.length; i++) samples[i] = prev = (prev + Math.random() * 0.12 - 0.06) / 1.02;
   }
   mix();
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  if (ctx.state === 'suspended' && typeof ctx.resume === 'function') ctx.resume().catch(() => {});
 }
 export function mix() {
   if (!ctx) return;

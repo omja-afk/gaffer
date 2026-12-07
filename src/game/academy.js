@@ -245,11 +245,9 @@ export function promote(game, playerId) {
   const base = game.base(playerId);
   if (!ps || ps.clubId !== ACADEMY) return { ok: false, message: 'He is not in the academy.' };
 
-  const cs = s.clubs[s.manager.clubId];
   const wage = Math.round(Math.max(ps.contract.wage * 2.2, 1500) / 500) * 500;
-  if (cs && game.wageBill() + wage > cs.wageBudget * 1.25) {
-    return { ok: false, message: 'There is no room on the wage bill for another contract.' };
-  }
+  const room = game.registrationRoom(wage);
+  if (room) return {ok:false,message:room};
 
   game.movePlayer(playerId, s.manager.clubId);
   ps.contract = { wage, years: 3, release: 0 };

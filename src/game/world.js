@@ -317,10 +317,8 @@ export class Game {
     }
     const wage = Math.max(1000, Math.round((terms.wage ?? ps.contract.wage) / 500) * 500);
     const years = Math.max(1, Math.min(4, Math.round(terms.years ?? 2)));
-    const cs = s.clubs[me];
-    if (this.wageBill() + wage > cs.wageBudget * 1.25) {
-      return { ok: false, message: 'That wage would take the bill well past the budget.' };
-    }
+    const room = this.registrationRoom(wage);
+    if (room) return {ok:false,message:room};
 
     ps.clubId = me;
     ps.contract = { wage, years, release: 0 };
@@ -949,6 +947,14 @@ export class Game {
       : (ps.loanWage ?? ps.contract.wage);                   // we pay our share
   }
 
+  registrationRoom(wage, extraPlayers = 1) {
+    const future = Object.values(this.save.states).filter((p) => p.futureMove);
+    if (extraPlayers > 0 && this.mySquad().length + future.length + extraPlayers > 32) return 'The squad is full, including booked arrivals.';
+    const reserved = future.reduce((sum,p) => sum + p.futureMove.terms.wage, 0);
+    if (this.wageBill() + reserved + wage > this.myClubState().wageBudget * 1.25) return 'There is insufficient wage budget, including booked arrivals.';
+    return null;
+  }
+
   /** Squad wages plus what we still pay for players out on loan. */
   wageBill() {
     const own = this.mySquad().reduce((a, p) => a + this.weeklyWage(p.id), 0);
@@ -1011,16 +1017,13 @@ export class Game {
         [terms.signOn, terms.agentFee].some((n) => n != null && (!Number.isFinite(n) || n < 0))) {
       return {ok:false, message:'Enter valid wages, fees and contract length.'};
     }
-    const bookings = Object.values(this.save.states).flatMap((p) => p.futureMove ? [p.futureMove] : []);
-    const reservedWages = bookings.reduce((total, move) => total + move.terms.wage, 0);
     const initial = Math.round(neg.agreedFee / (neg.agreed?.instalments || 1)) + (terms.signOn || 0) + (terms.agentFee || 0);
-    if (ps.loan || ps.futureMove || ps.clubId === this.club.id || (neg.owner && ps.clubId !== neg.owner) || !this.transferWindow()) return {ok:false,message:'The player or window is no longer available.'};
-    if (this.mySquad().length + bookings.length >= 32 || initial > this.myClubState().budget || this.wageBill() + reservedWages + terms.wage > this.myClubState().wageBudget * 1.25) return {ok:false,message:'There is insufficient squad, transfer or wage budget for these terms.'};
-    const seller = this.data.clubById.get(ps.clubId);
-    const role = projectedRole(this.player(playerId), this.mySquad());
-    const res = persuasion(ps, b, this.club, terms, {
-      sellerRep: seller?.rep ?? 50, projectedRole: role, demand: neg.demand,
-    });
+    if (ps.loan || ps.futureMove || ps.clubId === this.club.id || (neg.owner && ps.clubId !== neg.owner) || !this.transferWindow()) {
+      return {ok:false,message:'The player or window is no longer available.'};
+    }
+    const room = this.registrationRoom(terms.wage);
+    if (room || initial > this.myClubState().budget) return {ok:false,message:room || 'Insufficient transfer budget.'};
+    const res = readTerms(this,playerId,terms);
 
     neg.attempts = (neg.attempts || 0) + 1;
     // The roll is fixed per attempt so the answer can't be re-rolled by retrying.

@@ -126,7 +126,7 @@ export function renderClub(app) {
             : 'No wage bill to speak of.'))),
 
     h('div.grid.g2', panel('Club honours archive', h('div.panel-body',
-      profile ? profile[3] : 'Historical honours have yet to be catalogued for this club and edition.')),
+      profile?.[3] || 'Historical honours have yet to be catalogued for this club and edition.')),
       panel('Manager career', h('div.panel-body', managerIdentity(g),
         g.save.history.map((y) => h('p', `${y.season} · ${y.position}/${y.size} · ${y.pts} pts`)),
         g.save.trophies.map((t) => h('p', `★ ${t.season} · ${t.name}`))))),

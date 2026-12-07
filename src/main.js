@@ -24,44 +24,50 @@ const hideBoot = () => {
   setTimeout(() => { if (boot.classList.contains('gone')) boot.remove(); }, 420);
 };
 
-async function start() {
+let opening = false;
+async function openCareer(message, build) {
+  if (opening) return;
+  opening = true;
   try {
-    const callbacks = {
-      onStart: async ({ editionId, clubId, managerName, nationality, difficulty, philosophy, avatar }) => {
-        if (!boot.isConnected) document.body.append(boot);
-        boot.classList.remove('gone');
-        boot.style.display = '';
-        setBoot('Building the world…');
-        await frame();
-        const data = await loadEdition(editionId, setBoot);
-        const game = Game.create(data, { clubId, managerName, nationality, difficulty, philosophy, avatar });
-        saveGame(game);
-        launch(game, data);
-      },
-      onLoad: async (saveId) => {
-        const save = loadSave(saveId);
-        if (!save) { toast('That save could not be read.', 'bad'); return; }
-        if (!boot.isConnected) document.body.append(boot);
-        boot.classList.remove('gone');
-        boot.style.display = '';
-        setBoot('Loading your career…');
-        await frame();
-        const data = await loadEdition(save.edition, setBoot);
-        const game = new Game(data, save);
-        launch(game, data);
-      },
-    };
-    if (new URLSearchParams(location.search).has('resume')) {
-      const id = new URLSearchParams(location.search).get('resume');
-      history.replaceState(null, '', location.pathname);
-      if (loadSave(id)) await callbacks.onLoad(id); else renderSetup(root, callbacks);
-    } else renderSetup(root, callbacks);
+    if (!boot.isConnected) document.body.append(boot);
+    boot.classList.remove('gone');
+    setBoot(message);
+    await frame();
+    const game = await build();
+    launch(game, game.data);
+  } catch (error) {
+    console.error(error);
     hideBoot();
-  } catch (err) {
-    console.error(err);
-    setBoot('Could not load the game data.');
-    boot.querySelector('.boot-bar')?.remove();
+    renderSetup(root, callbacks);
+    toast('Could not open the career. Check the connection and try again.', 'bad');
+  } finally {
+    opening = false;
   }
+}
+
+const callbacks = {
+  onStart: (options) => openCareer('Building the world…', async () => {
+    const data = await loadEdition(options.editionId, setBoot);
+    const game = Game.create(data, options);
+    if (!saveGame(game).ok) toast('Local storage is full or unavailable. Export your career in Options.', 'bad');
+    return game;
+  }),
+  onLoad: (id) => {
+    const save = loadSave(id);
+    if (!save) { toast('That save could not be read.', 'bad'); return; }
+    return openCareer('Loading your career…', async () => new Game(await loadEdition(save.edition, setBoot), save));
+  },
+};
+
+function start() {
+  const query = new URLSearchParams(location.search);
+  if (query.has('resume')) {
+    const id = query.get('resume');
+    history.replaceState(null, '', location.pathname);
+    if (loadSave(id)) { callbacks.onLoad(id); return; }
+  }
+  renderSetup(root, callbacks);
+  hideBoot();
 }
 
 function launch(game, data) {

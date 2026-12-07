@@ -37,6 +37,7 @@ const money = (v) => (v >= 1e6 ? `€${(v / 1e6).toFixed(1)}m`
  * produces, where 1 is their best player — not a position index.
  */
 export function loanEligibility(ps, rank, sellerRep = 60) {
+  if (ps.loan || ps.futureMove) return {ok:false, reason:(name) => name+' already has an agreed move.'};
   const young = ps.age <= 21;
   const fringe = rank <= 0.45;
 
@@ -109,6 +110,8 @@ export function takeLoan(game, playerId, offer) {
   const base = game.base(playerId);
   const fromId = ps.clubId;
 
+  const room = game.registrationRoom(Math.round(ps.contract.wage * clamp(offer.wageShare ?? 0.5, 0, 1)));
+  if (room) return {ok:false,message:room};
   game.movePlayer(playerId, s.manager.clubId);
   ps.loan = {
     parentClubId: fromId,
@@ -360,6 +363,12 @@ export function offerRenewal(game, playerId, terms) {
     return { ok: false, message: 'He is not your player.' };
   }
   if (ps.loan) return { ok: false, message: 'He is on loan here — his deal is not yours to extend.' };
+
+  if (!Number.isFinite(terms.wage) || terms.wage <= 0 || !Number.isInteger(terms.years) || terms.years < 1 || terms.years > 8) {
+    return {ok:false, message:'Enter valid wages and contract length.'};
+  }
+  const room = game.registrationRoom(terms.wage - ps.contract.wage, 0);
+  if (room && terms.wage > ps.contract.wage) return {ok:false, message:room};
 
   const info = renewalTerms(game, playerId);
   const res = persuasion(ps, base, game.club, terms, {

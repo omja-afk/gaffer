@@ -173,6 +173,7 @@ function leagueStep(s, draw) {
       leagues.map((l) => h(`button.pick${s.leagueId === l.id ? '.on' : ''}`, {
         onclick: () => { s.leagueId = l.id; s.clubId = null; s.step = 2; draw(); },
       },
+        h('span.league-monogram', {'aria-hidden':'true'},l.name.split(/\s+/).slice(0,3).map(w=>w[0]).join('').toUpperCase()),
         h('div', { style: { flex: 1 } },
           h('b', l.name),
           h('div.sub', `${l.size} clubs · average squad rating ${l.avgOvr}`)),

@@ -37,8 +37,8 @@ export function sellerStance(game, playerId) {
 
   const expiring = (ps.contract?.years ?? 2) <= 1;
   const listed = !!ps.listed;
-  const squadRank = ctx.squadRank ?? 5;
-  const fringe = squadRank >= 8;
+  const squadRank = ctx.squadRank ?? 0.5;
+  const fringe = squadRank <= 0.45;
 
   let mood, note;
   if (listed) {
@@ -153,6 +153,9 @@ export function abandonTalks(game, playerId) {
  * Verdicts: accept | counter | reject | collapsed.
  */
 export function makeOffer(game, playerId, offer) {
+  if (!Number.isFinite(offer.fee) || offer.fee <= 0 || [offer.sellOn,offer.addOns].some((x) => x != null && (!Number.isFinite(x) || x < 0))) {
+    return {verdict:'reject',message:'Enter a positive fee and valid clauses.'};
+  }
   const neg = findNegotiation(game, playerId) || openTalks(game, playerId);
   if (neg.stage === 'dead') {
     return { verdict: 'collapsed', message: 'These talks are over.' };

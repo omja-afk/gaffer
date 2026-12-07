@@ -189,6 +189,7 @@ export function modal({ title, body, actions, size = '', onClose, className = ''
     onclick: (e) => { if (e.target === scrim) closeModal(); },
   });
   const el = h(`div.modal${size ? '.' + size : ''}${className ? '.' + className : ''}`,
+    {role:'dialog','aria-modal':'true','aria-label':typeof title === 'string' && title || 'Career decision'},
     h('div.modal-head',
       h('h2', title),
       h('button.x', { onclick: () => closeModal(), title: 'Close' }, icon('close'))),
@@ -197,9 +198,17 @@ export function modal({ title, body, actions, size = '', onClose, className = ''
   );
   scrim.appendChild(el);
   document.body.appendChild(scrim);
-  openModal = { scrim, onClose };
+  openModal = { scrim, onClose, prior:document.activeElement };
+  el.querySelector('button')?.focus({preventScroll:true});
 
-  const esc = (e) => { if (e.key === 'Escape') closeModal(); };
+  const esc = (e) => {
+    if (e.key === 'Escape') { closeModal(); return; }
+    if (e.key !== 'Tab') return;
+    const focusable = [...el.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),a[href],summary,[tabindex="0"]')].filter(n=>n.getClientRects().length);
+    const first = focusable[0], last = focusable.at(-1);
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
+    if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+  };
   document.addEventListener('keydown', esc);
   openModal.esc = esc;
   return { el, close: closeModal };
@@ -207,10 +216,12 @@ export function modal({ title, body, actions, size = '', onClose, className = ''
 
 export function closeModal() {
   if (!openModal) return;
-  document.removeEventListener('keydown', openModal.esc);
-  openModal.scrim.remove();
-  openModal.onClose?.();
+  const closing = openModal;
   openModal = null;
+  document.removeEventListener('keydown', closing.esc);
+  closing.scrim.remove();
+  if (closing.prior?.isConnected) closing.prior.focus({preventScroll:true});
+  closing.onClose?.();
 }
 
 /* --------------------------------------------------------------- toast */

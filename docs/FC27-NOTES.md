@@ -18,17 +18,7 @@ scope and every access limitation are recorded in Section 7.
 
 ## 1. The shape of it
 
-GAFFER is **Career Mode without the match**. You take a club, pick a side,
-work the transfer market, and live with the results. What FC 27 gives you that
-this cannot is ninety minutes on a controller. Everything on either side of
-that — the squad, the shape, the board, the window, the academy, the season —
-is the game.
-
-The one concession is the **tactical view**: the match plays out on a
-top-down pitch while the commentary runs beneath it, and at a few points in
-each game the engine stops and asks you what to do with a chance. That is as
-close to gameplay as a browser manager gets without becoming a different
-product.
+GAFFER is a browser football manager game with a playable touchline. Take a club from July friendlies into the league and cups. Set the team, manage contracts and decide what to say to players, the board and the press. Calendar advancement stops for your fixtures. Kick-off, the interval and the result are decisions you take in the same career.
 
 It runs with **no build step**. Vanilla ES modules, served as files. Open
 `index.html` from a static host and it works; GitHub Pages serves the repo
@@ -64,6 +54,18 @@ point.
 ---
 
 ## 3. What is modelled, system by system
+
+### The manager’s week
+
+The Hub leads with the next fixture and its competition. The manager’s outfit, nationality and philosophy are chosen at appointment. A pressing or possession decision changes how the side plays. Press answers change morale, board confidence and the manager’s public style. First appearances appear in Hub form immediately.
+
+The opening board message offers a choice between five league points and 180 under-22 minutes over 56 days. A playing-time promise is worth 90 minutes in 21 days. Completed player lines supply the minutes, a daily check settles missed promises and the inbox records the outcome. Replies also use the real sale, loan, shortlisting, recovery and renewal operations. The frequency of press and dressing-room events is a career setting.
+
+### Matchday, interval and report
+
+The team sheet, opposition report, venue archive and previous meetings are available before kick-off. Normal advances one engine minute every 1.15 seconds and Fast every 0.47 seconds. Watch-only delegates scoring decisions. Both modes stop after minute 45. Make substitutions, change instructions or give one interval talk before starting the second half. Confirming Sim to End resolves the rest with the same engine. The last report survives a reload, including ratings, fitness, injuries, tactical instructions and the board’s response.
+
+The pitch draws a ball trail and a direction arrow on passes and shots. Live highlights retain the displayed motion of a shot or goal in memory. The replay uses those frames and the recorded event text. Instant results without recorded frames have commentary. The procedural Web Audio crowd and whistle begin after a user gesture when sound is enabled. Match, interface and master volumes persist separately.
 
 ### Match engine (`src/game/match.js`)
 
@@ -224,6 +226,8 @@ what it did to the budget, and three pundits reading the same numbers the deal
 was made on — so they are sceptical of a bad one rather than politely
 enthusiastic about every one.
 
+The scouting desk requests permission. The seller answers after two days. The director can submit a fee bid within the asking price and available funds. An open negotiation has a deadline, and a funded rival within the simulated division can complete its bid. The agreed fee can include a ten-appearance payment, a sell-on, instalments, a seller buy-back or a loan-back. A future registration reserves the first payment now. Signing and agent fees are charged on completion. These intervals, percentages and acceptance rules are GAFFER rules.
+
 ### Youth academy (`src/game/academy.js`)
 
 An intake each summer plus scouts you send abroad. Every prospect's ceiling is
@@ -242,6 +246,8 @@ advances exactly one slot per round. The second half is mirrored *and* reversed
 so the seam cannot extend a run. Longest run now: three, over 4,280
 club-seasons.
 
+New careers schedule two July friendlies. League fixtures occupy weekends and selected midweeks. Cup ties are drawn ahead of their date. A non-power-of-two field uses byes. Domestic cups include the available division, while continental competitions use the edition-specific opening field mapped to available clubs. Later seasons reallocate that division’s mapped berths by its actual finishing order. Knockout ties are single-leg. Existing saves finish their current calendar before adopting the new structure at rollover. Reopening a settled season review cannot award its prizes twice.
+
 The board set a season objective and their confidence moves with results,
 finances and the window. Wages, budget, instalments and sell-on obligations are
 all tracked against it.
@@ -258,6 +264,8 @@ facilities from the academy's own facility and coaching levels, financial
 stability from how many weeks of wages are in the bank and whether the wage
 bill is inside the budget. Each one prints the line it was read from, because a
 rating nobody can trace is worse than no rating.
+
+Selected real honours and venue facts carry an edition-specific source. Other clubs display an uncatalogued archive. The career cabinet, season finishes, biggest competitive win, derby results and record signing come from the save.
 
 ### Free agents
 
@@ -308,6 +316,9 @@ those pages.
 
 ## 4. The look
 
+The front door uses an original image of a floodlit ground viewed from the touchline. It was generated with OpenAI ImageGen for the game and exported as a 1,500-pixel JPEG. The image brief called for a realistic night stadium, grass in the foreground, no text and no branding. Career identity and interactive controls are live HTML. The team sheet gives the pitch the main column, and the inspector groups roles, instructions, defensive height and saved plans. Training, form lists and negotiations retain layouts suited to their own tasks. [Menu artwork](../assets/touchline.jpg) · [Visual audit and gallery](FC-EXPERIENCE-AUDIT.md)
+
+
 The palette is **measured, not chosen**. Thirty-three menu frames were sampled
 from FC gameplay footage and reduced to their dominant bands: grounds around
 `#101010`/`#101818`, a dominant teal band from `#186050` to `#208068`, and a
@@ -352,11 +363,9 @@ which is the thing that makes scanning a squad possible at all.
 
 ## 5. What is deliberately not here
 
-- **The match itself.** No controller, no 3D. The tactical view and the key
-  moments are the answer to that, not a step towards it.
-- **Women's football, create-a-club, player career.** Out of scope.
-- **Mobile.** The squad grids, the tactics pitch and the matchday screen need
-  the width. Below 1100px it says so rather than rendering badly.
+- **Direct player control and 3D football** remain outside the game. Matchday uses the tactical pitch and manager decisions.
+- **Women’s football, create-a-club and Player Career** remain outside this edition.
+- **Mobile and tablet** support the career companion, including the Hub, inbox, fixture list, table, stats and result. Squad opens as a list on phones. The full formation editor is designed for the larger pitch available on desktop.
 - **Licensed anything.** Crests and portraits come from EA's public asset CDN;
   nothing is redistributed from the repo.
 
@@ -387,11 +396,13 @@ npm run check:all
 
 runs, in order: syntax over every module, the palette assertions, the cloud
 save client, fixture generation, loans and renewals, the academy, 2,000
-simulated matches per edition, and three full simulated seasons per edition
+FC 27 and 1,500 FIFA 18 calibration matches, and three full simulated seasons per edition
 with the invariants held at the end of each.
 
 | Harness | What it holds |
 |---|---|
+| `career_check.mjs` | Seeded career, eligible XI, match accounting, promises kept/broken, board and media, permission, delegated transfer, dates, cash, club records, save and sound preferences. Checks calendar order and collisions across both editions. |
+| [Browser integration suite](../tools/career_browser.html) | Runs in a real browser with isolated storage and a controlled clock. 28 checks cover Advance, duplicate clicks, clipboard writes, watch pace, the embedded fullscreen fallback, half-time changes, full-time, form, visible fixture counts and a rendered crowd-audio signal. |
 | `sim_check.mjs` | 16 calibration measures per edition |
 | `tactics_check.mjs` | every tactical lever moves the result, with the numbers |
 | `season_check.mjs` | season invariants, development bounds, save round-trip |
@@ -421,26 +432,19 @@ is available.
 | [FUT.GG 4-3-1-2](https://www.fut.gg/tactics/4-3-1-2/) | Directly read; community/pro tactic aggregation | Exact example: Balanced build-up, Balanced defensive line, height 60; GK Goalkeeper/Defend, full-backs Fullback/Balanced, CB Defender/Defend, CM Holding/Defend, CAM Shadow Striker/Attack and two Advanced Forwards/Attack. It also exposes alternatives and usage percentages. GAFFER uses the names and tactical concepts, not FUT popularity as a simulation buff. |
 | [FIFACM player database](https://www.fifacm.com/players) and [free agents](https://www.fifacm.com/players/free-agents) | Directly read; third-party database; updated 3 Dec 2026 on the site | Search dimensions: position and real-position rating, role familiarity, OVR, potential, growth, value, wage, clause, contract, skill/weak foot, preferred foot, PlayStyles and individual attributes. This guided GAFFER's search/filter and profile completeness. No bulk scrape was imported in this update. |
 | [FIFACM Mbappé record](https://www.fifacm.com/player/231747/kylian-mbappe) | Directly read; one record used as a schema/value cross-check | Demonstrates full attribute groups, real-position ratings, roles, PlayStyles, value, wage, clause, contract, age, foot, dimensions and nationality. On 7 Dec it showed 91 OVR, 94 POT, €170m and €520k/week. One profile is not evidence for every record. |
-| [CaniSports FC27 deep dive](https://www.youtube.com/watch?v=3cJ_-sSa_TE), 1 Aug 2026, 31:43 | Full YouTube transcript and 14 chapters accessible; creator commentary over FC documentation; medium/high confidence where the footage/document is visible | 0:48 transfer overhaul/XTV; 2:30 staged negotiations and future start date; 4:31 loan-back, buy-back and performance clauses; 7:51 bidding wars; 9:20 sign-on and agent fees; 11:26 transfer presentation; 12:36 club philosophy, youth-budget preference and rivalry-aware AI. Later chapters cover dynamic OVR, unexpected events/press, deeper simulation rising from five to ten leagues, and rivalry/gameplay discussion. GAFFER already models instalments, sell-ons, bidding pressure and match-day OVR modifiers; future start dates, agent fees, buy-backs and ten-league deep simulation remain gaps. |
-| [CaniSports free-agent challenge](https://www.youtube.com/watch?v=_uN1WnTJWBk), 40:04 | Page and complete duration inspected; captions unavailable; creator challenge, not a database | Title and challenge format verified. It was not used to assert exact free-agent records because the accessible page had no transcript and the video is a playthrough, while FIFACM provides structured records. |
-| [BFordLancer Chelsea FC27 career](https://www.youtube.com/watch?v=EnXDvcc3TqM), 37:28 | Page/description inspected; captions unavailable; creator playthrough | Useful visual/workflow reference for signings, match flow and Career Mode pacing. No unsupported mechanic was extracted from title or thumbnail. |
-| [S2G Barcelona ten seasons](https://www.youtube.com/watch?v=avh96p81Rnw), 49:07 | Page/description inspected; captions unavailable; creator playthrough | Long-horizon squad turnover, development and season pacing as community observation only. |
-| [S2G poorest club](https://www.youtube.com/watch?v=bcoGCcD3aQM), 41:59 | Page/description inspected; captions unavailable; creator playthrough | Low-budget career presentation and constraints as community observation only. |
-| [S2G Manchester United full movie](https://www.youtube.com/watch?v=eblThPtbGV0), 3:23:35 | Page/duration inspected; captions unavailable in the accessible player | Multi-season presentation reference only; no transcript-derived claim. |
-| [S2G channel](https://www.youtube.com/@S2G/videos) | 30 current long-form listing entries title-screened on 7 Dec 2026 | The accessible first listing included FC27 careers for Manchester United, Barcelona, Real Madrid, Bayern, Brighton and the “poorest club”, plus player-career and non-Career material. Only the supplied relevant videos above were inspected deeply. |
-| [CaniSports channel](https://www.youtube.com/@CaniSports/videos) | 30 current long-form listing entries title-screened on 7 Dec 2026 | The accessible first listing included youth-academy-only, 16-year-old wonderkid, transfer-budget, club rebuild and Career Mode pack-opening themes. Titles were used to classify candidates, never as proof of mechanics. |
+| [EA Career Deep Dive, 31 July](https://www.ea.com/games/ea-sports-fc/fc-27/news/pitch-notes-fc27-career-mode-deep-dive) | Official FC 27 design, reviewed 7 December 2026 | TransferRoom valuations, scouting and negotiation areas, club permission, delegation, timing, retained rights, roles, agent and signing fees. Player interest, rival clubs and club strategy shape offers. |
+| [EA Career Deep Dive, player and manager sections](https://www.ea.com/games/ea-sports-fc/fc-27/news/pitch-notes-fc27-career-mode-deep-dive) | Official FC 27 design and illustrations | Form, morale, match fitness and injury affect performance. Growth profiles, coaching assessments and up to seven positions support squad building. The article also covers pivotal press choices, event chains, a Hub practice arena, ten selectable deeper-simulation leagues, transfer stories, generated-player data and manager clothing. |
+| [EA v1.1 preview, 26 Oct](https://www.ea.com/games/ea-sports-fc/fc-27/news/update-v1-1-pitch-notes) and [v1.1.0, 27 Oct](https://www.ea.com/games/ea-sports-fc/fc-27/news/fc27-title-update-v1-1-0) | Official release notes | Team Management usability, personalising press and unexpected-event frequency in an existing career, transfer and negotiation refinements. |
+| [EA v1.2 preview, 9 Nov](https://www.ea.com/games/ea-sports-fc/fc-27/news/update-v1-2-pitch-notes) and [v1.2.0, 10 Nov](https://www.ea.com/games/ea-sports-fc/fc-27/news/fc27-title-update-v1-2-0) | Official release notes | Energy recovery, morale feedback, squad roles and salary expectations. |
+| [EA v1.3 preview, 25 Nov](https://www.ea.com/games/ea-sports-fc/fc-27/news/update-v1-3-pitch-notes) and [v1.3.0, 26 Nov](https://www.ea.com/games/ea-sports-fc/fc-27/news/fc27-title-update-v1-3-0) | Official release notes | Calendar target retention, wage visibility and temporary suspension of player-initiated transfer requests. GAFFER models playing-time and renewal requests separately. |
+| [FUTWIZ Career Mode](https://www.futwiz.com/fc27/career-mode/players) and [EA ratings](https://www.ea.com/games/ea-sports-fc/ratings) | Community Career database and first-party ratings scope respectively | FUTWIZ and FIFACM support Career search/schema cross-checks. EA specifies Ultimate Team launch items on its public ratings page. Potential and contracts need Career sources. Existing edition data was retained. |
+| [Liverpool honours](https://www.liverpoolfc.com/history/honours), [Anfield capacity](https://www.liverpoolfc.com/id/news/new-anfield-capacity-confirmed-ahead-2024-25), [Spurs honours](https://www.tottenhamhotspur.com/the-club/history/club-honours/), [Spurs stadium](https://www.tottenhamhotspur.com/the-stadium/local/) | Official club pages, checked 7 December | Selected honours and ground details used in the FC 27 archive. These figures do not backfill a 2017 career. |
+| [Premier League stadium guide](https://www.premierleague.com/en/news/4725666) and [champions by season](https://www.premierleague.com/en/news/58905/premier-league-explained) · The FA’s [2024](https://www.thefa.com/news/2024/may/25/manchester-united-manchester-city-fa-cup-final-20240525), [2025](https://www.thefa.com/news/2025/may/17/emirates-fa-cup-final-crystal-palace-manchester-city-report-20251705) and [2026](https://www.thefa.com/news/2026/may/16/emirates-fa-cup-final-chelsea-v-manchester-city-report-20261605) cup finals | Competition organisers | Grounds and capacities for the 20 current top-flight clubs. Villa Park uses its reduced 2026/27 capacity. Selected title counts distinguish the Premier League era from the full English top-flight record. |
+| UEFA 2026/27 [Champions League](https://www.uefa.com/uefachampionsleague/news/02a8-2171a88881a0-c70193b972c6-1000--meet-the-2026-27-champions-league-league-phase-teams/), [Europa League](https://www.uefa.com/uefaeuropaleague/news/02a8-217364fd42e6-7e49801d8daf-1000--2026-27-europa-league-who-has-qualified-for-the-league-phase/), [Conference League](https://www.uefa.com/uefaconferenceleague/news/02a8-21737138dae7-37bfb18d9aa7-1000--2026-27-conference-league-meet-the-teams/) and historic [Champions League](https://www.uefa.com/uefachampionsleague/news/0253-0d8215c58844-27620967bf38-1000--uefa-champions-league-group-stage-draw/) and [Europa League](https://www.uefa.com/uefaeuropaleague/news/023c-0e97a944a0f6-b39ac38a3488-1000--uefa-europa-league-group-stage-draw/) draws | Official opening fields | Club identities and qualifiers for each edition. GAFFER supplies its own schedule and simplified knockout format. |
 
-### Channel-crawl limitation
+### Creator footage and catalogue
 
-The specification requested a complete crawl of all uploads, Shorts,
-livestreams and archives. YouTube exposed 30 current long-form entries per
-channel in the accessible listing before further client-side pagination. This
-update therefore records an exact **60 title-screened channel entries**, not a
-complete archive crawl. It does not claim that every historical video was
-watched. The six supplied individual videos were each opened; only the FC27
-deep dive exposed a usable full transcript in this environment. The other five
-are explicitly marked transcript-unavailable above. No login, CAPTCHA,
-download restriction or access control was bypassed.
+All ten supplied videos were opened. Nine exposed English auto-captions. The Chelsea rebuild by 09uwYvV_S-k had no accessible transcript. Three opening transcripts identify FC 24 despite FC 27 packaging elsewhere. The audit uses these as cross-edition references. The player-detail, active-negotiation and formation screens are observations from sampled frames. Creator edits and claims are identified separately. The inventory gives each sampled video a source, publication date, duration, timestamp and observation. Separate channel lists cover 6,301 listing entries, including Shorts and livestreams. [Playback notes and public catalogue](career-audit/video-inventory.md)
 
 ### Verified facts reconciled with the implementation
 
@@ -474,12 +478,15 @@ GAFFER's 17,849-record FC27 edition is deliberately men-only.
 | FIFACM player schema/search | Full individual attributes, six-axis radar, comparison, attribute-nearest similar players; rating/potential/age/position/league/nation/price filters | Native PlayStyle+ and body-type fields are absent from GAFFER's source dataset; do not invent them. |
 | FIFACM free-agent discovery | Position, age range, OVR, POT, maximum wage and sort controls; profile, shortlist and contract flow | Opening pool is modelled from expiring contracts, so exact names/status can differ from FIFACM. |
 | FUT.GG tactics | 29 formations, position roles/focuses, presets, draggable pitch and engine effects | Saved side-by-side tactic comparison and an explicit opponent-counter report. |
-| FC27 deep dive | Staged negotiations, instalments, add-ons, sell-ons, bidding pressure, transfer splash, dynamic effective OVR | Future start dates, loan-back/buy-back clauses, agent fees, XTV display, club relationship graph and ten-league deep simulation. |
+| FC27 deep dive | Staged negotiations, instalments, add-ons, sell-ons, bidding pressure, transfer splash, dynamic effective OVR | Licensed TransferRoom XTV, a club relationship graph and ten-league deep simulation. |
 | Creator footage | FC-like hierarchy, palette, cards, squad/performance lists, match presentation | Original assets only; no claim of pixel-identical proprietary UI. |
 
 ---
 
 ## 8. Where things live
+
+Career decisions and press triggers live in `src/game/story.js`. `src/game/clubdata.js` holds edition-specific reference data. The audio graph lives in `src/core/audio.js`. `src/ui/screens/press.js` and `report.js` render state shared by pre-match, full-time and the Hub. The production UI and test harness import the same modules. The before-and-after gallery is linked from the experience audit.
+
 
 ```
 index.html              FC 27 site        fifa18/index.html   FIFA 18 site
@@ -504,13 +511,11 @@ redeploy.
   data does not carry them.
 - Free agents are modelled from expiring contracts rather than taken from EA's
   actual unattached list, so the names will not match the real game's.
-- The transfer AI values players well but negotiates fairly simply; it will not
-  hijack a deal you are close to.
-- FC27's transcript-verified future start date, buy-back/loan-back clauses,
-  agent fees and ten-league deep simulation are not yet modelled.
+- Rival bids and buy-backs settle only when the simulated buyer can fund them. Outside the selected division, finances and contracts have less detail. A medical is represented by the player’s current injury record. Individual appearance payments and rights use the terms described in Section 3.
+- Ten selectable deep-simulation leagues, the 11v11 Practice Arena, licensed xTV, points-deduction campaigns and a full social network remain outside this build. GAFFER uses internal player values and inbox news.
+- Official ground details cover all 20 FC 27 Premier League clubs, with selected historical honours for nine. Other club archives explicitly identify unknowns. Gate income uses the existing financial model. Weather, live attendance, referees and kick-off times have no verified fixture feed here.
 - PlayStyles shown as `traits` come from the existing source conversion; the
   data does not reliably distinguish every FC27 PlayStyle from PlayStyle+.
-- Cup competitions are modelled as brackets with results, not as a full
-  separate fixture calendar.
+- Continental and domestic cups share the calendar and use single-leg knockout brackets. International breaks, postponed fixtures, multiple domestic divisions within a cup, two-leg ties and the UEFA league phase are outside the model.
 - Some club colours in the source data are a club's change strip rather than
   its first choice, which is why the kit-clash rule earns its keep.

@@ -73,7 +73,23 @@ export function renderMatchday(app) {
       e.currentTarget.textContent = muted ? 'Sound off' : 'Sound on';
       e.currentTarget.setAttribute('aria-pressed',String(!muted));
     } }, settings.muted ? 'Sound off' : 'Sound on'),
-    h('button.btn.sm', { onclick: async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); } catch { toast('Fullscreen is unavailable in this browser.', 'warn'); } } }, 'Full screen'),
+    h('button.btn.sm', { onclick: async (e) => {
+      const button = e.currentTarget;
+      const expand = () => {
+        const on = root.classList.toggle('match-theatre');
+        button.textContent = on ? 'Exit full screen' : 'Full screen';
+      };
+      if (root.classList.contains('match-theatre')) { expand(); return; }
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else {
+          await document.documentElement.requestFullscreen();
+          if (!document.fullscreenElement) { expand(); return; }
+          button.textContent = 'Exit full screen';
+          document.addEventListener('fullscreenchange', () => { button.textContent = 'Full screen'; },{once:true});
+        }
+      } catch { expand(); }
+    } }, 'Full screen'),
     h('div.md-live', h('i'), 'LIVE'));
 
   /* ---------------------------------------------------- the tactical view */
