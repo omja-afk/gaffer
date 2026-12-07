@@ -14,6 +14,7 @@ import {
 } from './tactics.js';
 import { makeSide, createMatch, quickResult } from './match.js';
 import { getSettings } from './save.js';
+import { planTick } from './plans.js';
 import {
   buildFixtures, buildCalendar, buildCup, drawCupRound, recordCupResult, closeCupRound,
   cupRoundName, emptyRow, applyResult, standings, positionOf, entriesOn, windowOpen,
@@ -190,6 +191,9 @@ export class Game {
       ...b,
       ovr: ps.ovr, pot: ps.pot, age: ps.age, value: ps.value,
       wage: ps.contract.wage, clubId: ps.clubId,
+      // A position he has been retrained into is a position he plays, so it
+      // has to be here: this is the object fitRating and the lineup picker see.
+      alt: ps.altLearned?.length ? [...(b.alt || []), ...ps.altLearned] : b.alt,
       live: ps,
       condition: conditionOf(ps),
       available: isAvailable(ps),
@@ -330,6 +334,21 @@ export class Game {
           pos: b?.pos,
         });
         if (b) revalue(ps, b);
+
+        // A week's work on his development plan. Playing him in the new
+        // position is worth half as much again as training at it.
+        if (ps.plan && b) {
+          const slots = shapeOf(s.tactics);
+          const idx = (s.tactics.lineup || []).indexOf(ps.id);
+          const playedThere = cid === s.manager.clubId && idx >= 0
+            && slots[idx]?.[0] === ps.plan.target;
+          const learned = planTick(ps, b, { playedThere });
+          if (learned && cid === s.manager.clubId) {
+            this.post('training', `${b.name} can play at ${learned}`,
+              `${b.name} has finished his development plan and is comfortable at `
+              + `${learned} now. He will be picked there without the usual penalty.`);
+          }
+        }
         if (change !== 0 && cid === s.manager.clubId && Math.abs(change) >= 1 && b) {
           this.post('training', `${b.name} ${change > 0 ? 'has improved' : 'has dipped'}`,
             `${b.name} is now rated ${ps.ovr}${change > 0 ? '' : ''} `

@@ -1,7 +1,7 @@
 /* The player profile: the card, the six headline stats, every attribute,
  * season numbers, contract, and the actions you can take on him. */
 
-import { h, icon } from '../../core/dom.js';
+import { h, icon, clear } from '../../core/dom.js';
 import { money, wage, ovrClass, pct } from '../../core/fmt.js';
 import { ATTR_GROUPS, ATTR_LABELS } from '../../core/data.js';
 import { attrValue } from '../../game/development.js';
@@ -13,6 +13,8 @@ import { avgRating, happiness, renewalDemand, TRAINING, contractExpiring,
   from '../../game/progress.js';
 import { fitRating, fitLabel, FORMATIONS, placementOf, assignTo }
   from '../../game/tactics.js';
+import { RETRAIN_SLOTS, retrainPlan, startRetrain, cancelPlan, positionsOf }
+  from '../../game/plans.js';
 
 export function openPlayer(app, playerId) {
   const g = app.game;
@@ -34,6 +36,7 @@ export function openPlayer(app, playerId) {
         contractPanel(app, p, isMine),
         isMine ? moodPanel(app, p) : interestPanel(app, p))),
     isMine ? selectionPanel(app, p) : null,
+    isMine ? planPanel(app, p) : null,
     positionsPanel(app, p),
   );
 
@@ -385,6 +388,77 @@ function roleRow(app, p) {
     }, SQUAD_ROLES.map((r) => h('option',
       { value: r.id, selected: cur.id === r.id }, r.name))),
     h('p.tiny.dim', { style: { marginTop: '6px' } }, cur.note));
+}
+
+/**
+ * Teaching him a new position.
+ *
+ * The best answer to a hole at right-back is often a winger who can be taught
+ * to defend, and until now there was no way to make that call: a player was
+ * whatever position the ratings database said he was, for ever. Every option
+ * prints how long it would take him specifically, so a plan that is not worth
+ * starting says so before it is started.
+ */
+function planPanel(app, p) {
+  const ps = p.live;
+  if (!ps) return null;
+
+  const body = h('div.panel-body');
+  const draw = () => {
+    clear(body);
+
+    if (ps.plan?.kind === 'position') {
+      const pct = Math.round(ps.plan.progress * 100);
+      body.append(
+        h('div.plan-live',
+          h('div',
+            h('div.tiny.muted.up', { style: { marginBottom: '4px' } }, 'Learning'),
+            h('b', ps.plan.target)),
+          h('div.plan-pct', `${pct}%`)),
+        h('div.cl-bar', { style: { marginTop: '8px' } },
+          h('i', { style: { width: `${pct}%`, background: 'var(--acc)' } })),
+        h('p.tiny.dim', { style: { marginTop: '9px', lineHeight: 1.55 } },
+          'He works at it every week, and faster still when he is actually '
+          + 'picked there.'),
+        h('button.btn.sm.danger', { style: { marginTop: '10px' },
+          onclick: () => { cancelPlan(ps); toast('Plan cancelled.'); draw(); app.refresh(); } },
+          'Cancel the plan'));
+      return;
+    }
+
+    const already = positionsOf(p);
+    const options = RETRAIN_SLOTS
+      .map((slot) => ({ slot, ...retrainPlan(p, slot) }))
+      .filter((o) => o.ok)
+      .sort((a, b) => a.weeks - b.weeks)
+      .slice(0, 6);
+
+    body.append(h('p.tiny.dim', { style: { marginBottom: '10px', lineHeight: 1.55 } },
+      `Plays ${already.join(', ')}. Pick a position to teach him; the quickest `
+      + 'are listed first.'));
+
+    if (!options.length) {
+      body.appendChild(h('div.empty.tiny', 'Nothing useful to teach him.'));
+      return;
+    }
+
+    body.appendChild(h('div.plan-opts', options.map((o) => h(
+      `button.plan-opt${o.hard ? '.hard' : ''}`,
+      {
+        onclick: () => {
+          startRetrain(ps, o.slot);
+          toast(`${p.name} will learn to play at ${o.slot}.`);
+          draw();
+          app.refresh();
+        },
+      },
+      h('b', o.slot),
+      h('span', `${o.weeks} wk`),
+      h('i', o.note)))));
+  };
+  draw();
+
+  return h('div.panel', h('h3', 'Development plan'), body);
 }
 
 /* --------------------------------------------------------------- actions */

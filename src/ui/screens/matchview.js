@@ -158,15 +158,22 @@ function draw(ctx, w, h, sim, opts) {
   grass(ctx, w, h, padX, padY, pw, ph);
   markings(ctx, X, Y, pw, ph);
 
-  // The ball's recent path, so a pass reads as a pass rather than a jump.
+  /* The ball's recent path. Drawn as a comet rather than a hairline: it is the
+     one thing on the pitch the eye has to be able to find instantly, and a
+     four-pixel dot with a faint line behind it could be lost among
+     twenty-two coloured discs. */
   const tr = sim.state.trail;
   if (tr.length > 1) {
-    ctx.strokeStyle = 'rgba(255,255,255,.22)';
-    ctx.lineWidth = 1.6; ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(X(tr[0].x), Y(tr[0].y));
-    for (const p of tr) ctx.lineTo(X(p.x), Y(p.y));
-    ctx.stroke();
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (let i = 1; i < tr.length; i++) {
+      const t = i / tr.length;                 // 0 oldest, 1 newest
+      ctx.strokeStyle = `rgba(214, 255, 240, ${(0.42 * t * t).toFixed(3)})`;
+      ctx.lineWidth = 0.8 + 2.6 * t;
+      ctx.beginPath();
+      ctx.moveTo(X(tr[i - 1].x), Y(tr[i - 1].y));
+      ctx.lineTo(X(tr[i].x), Y(tr[i].y));
+      ctx.stroke();
+    }
   }
 
   const r = Math.max(6.5, Math.min(15, Math.min(pw * 0.0135, ph * 0.0215)));
@@ -249,6 +256,17 @@ const dot = (ctx, x, y) => {
 };
 
 function man(ctx, x, y, r, col, m, onBall) {
+  // A ring on the grass under the man in possession, as the broadcast overlays
+  // do it — it says who has it before you have found the ball.
+  if (onBall) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,.75)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(x, y + r * 0.55, r * 1.5, r * 0.62, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,.55)';
   ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
@@ -276,21 +294,40 @@ function man(ctx, x, y, r, col, m, onBall) {
   }
 }
 
+/**
+ * The ball.
+ *
+ * It was a four-pixel white dot and it disappeared. This is the only object on
+ * the pitch that everything else is about, so it gets size, a dark rim so it
+ * holds up against white shirts, a glow, and a shadow that shrinks as it goes
+ * up — which is the cheapest way to show that a shot has left the ground.
+ */
 function ball(ctx, x, y, z, r) {
-  const lift = z * r * 1.6;
-  ctx.fillStyle = 'rgba(0,0,0,.34)';
+  const R = Math.max(5.5, r * 0.62);
+  const lift = z * r * 2.2;
+
+  // Shadow stays on the deck and tightens as the ball rises.
+  ctx.fillStyle = `rgba(0,0,0,${(0.42 - z * 0.16).toFixed(2)})`;
   ctx.beginPath();
-  ctx.ellipse(x, y, r * 0.42, r * 0.22, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y, R * (1 - z * 0.3), R * 0.45 * (1 - z * 0.3), 0, 0, Math.PI * 2);
   ctx.fill();
 
+  const by = y - lift;
   ctx.save();
-  ctx.shadowColor = 'rgba(255,255,255,.5)';
-  ctx.shadowBlur = 8;
+  ctx.shadowColor = 'rgba(255,255,255,.85)';
+  ctx.shadowBlur = 14 + z * 10;
   ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(x, y - lift, Math.max(3.2, r * 0.40), 0, Math.PI * 2);
-  ctx.fill();
+  ctx.beginPath(); ctx.arc(x, by, R, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
+
+  // A rim, so it still reads when it crosses a white shirt or the six-yard box.
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = 'rgba(10,20,16,.85)';
+  ctx.beginPath(); ctx.arc(x, by, R, 0, Math.PI * 2); ctx.stroke();
+
+  // The classic panel, just enough to read as a football rather than a dot.
+  ctx.fillStyle = 'rgba(12,24,20,.9)';
+  ctx.beginPath(); ctx.arc(x, by, R * 0.30, 0, Math.PI * 2); ctx.fill();
 }
 
 function flash(ctx, w, h, f, opts) {

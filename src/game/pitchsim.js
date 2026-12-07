@@ -376,7 +376,7 @@ function moveMen(s, dt) {
 }
 
 function trail(s, dt) {
-  s.trail.push({ x: s.ball.x, y: s.ball.y, life: 420 });
+  s.trail.push({ x: s.ball.x, y: s.ball.y, life: 620 });
   for (const p of s.trail) p.life -= dt;
   while (s.trail.length && s.trail[0].life <= 0) s.trail.shift();
   if (s.trail.length > 60) s.trail.splice(0, s.trail.length - 60);

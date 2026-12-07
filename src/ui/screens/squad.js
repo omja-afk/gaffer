@@ -12,6 +12,7 @@ import { portrait, flag, ovrPill, posPill, potPill, meter, usageMeter, statusChi
 import { avgRating, TRAINING, trainingById, SQUAD_ROLES, squadRoleOf, ovrBreakdown,
          formLabel, moraleLabel, sharpnessLabel, conditionLabel, competitionRows }
   from '../../game/progress.js';
+import { planLabel } from '../../game/plans.js';
 import { openPlayer } from './player.js';
 import { pitchView } from './tactics.js';
 
@@ -436,12 +437,22 @@ const COLUMN_SETS = {
             h('b', { style: { color: `var(--r-${ratingWord(v)})` } }, String(v)));
         },
       })),
-      { key: 'plan', label: 'Plan', width: '150px', sortable: false,
-        render: (p) => h('select.input.sm', {
-          onclick: (e) => e.stopPropagation(),
-          onchange: (e) => { if (p.live) p.live.training = e.target.value; app.refresh(); },
-        }, TRAINING.map((t) => h('option',
-          { value: t.id, selected: (p.live?.training || 'balanced') === t.id }, t.name))) },
+      /* The development plan, as the games head this column. The training
+         programme has its own tab; this is the position he is learning. */
+      { key: 'plan', label: 'Plan', width: '124px', sortable: false,
+        render: (p) => {
+          const lab = planLabel(p.live);
+          if (!lab) {
+            return h('button.btn.sm', {
+              onclick: (e) => { e.stopPropagation(); openPlayer(app, p.id); },
+            }, 'Set a plan');
+          }
+          const pct = Math.round((p.live.plan.progress || 0) * 100);
+          return h('div.plan-cell',
+            h('b', p.live.plan.target),
+            h('div.cl-bar', h('i', { style: { width: `${pct}%`, background: 'var(--acc)' } })),
+            h('span.tiny.muted', `${pct}%`));
+        } },
     ],
   },
 

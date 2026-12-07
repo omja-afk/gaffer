@@ -9,7 +9,7 @@
  */
 
 import { clamp, weighted } from '../core/rng.js';
-import { teamStrength, fitRating, tempoOf, pressingOf } from './tactics.js';
+import { teamStrength, fitRating, tempoOf, pressingOf, widthOf } from './tactics.js';
 
 const HOME_ADVANTAGE = 3.6;        // rating points added to every home phase
 const BASE_SEQUENCES = 0.285;      // attacking moves per team per minute
@@ -132,11 +132,12 @@ export function createMatch({ home, away, rng, competition = 'League', neutral =
       let guard = 0;
       while (!state.finished && guard++ < 400) {
         // Simming past a chance you were asked to call takes the safe option
-        // rather than leaving the shot unresolved.
+        // rather than leaving the shot unresolved. Anything still pending when
+        // the match ends is played out inside finish(), while the ratings can
+        // still take it.
         if (state.pendingChance) resolveChance(state, 'shoot', rng);
         stepMinute(state, rng);
       }
-      if (state.pendingChance) resolveChance(state, 'shoot', rng);
       return result(state);
     },
     result: () => result(state),
@@ -198,6 +199,22 @@ function stepMinute(state, rng) {
     }
   }
 
+  /* What each side is worth is read again every minute, for two reasons.
+   *
+   * A change made on the touchline has to reach the simulation. Mentality and
+   * width only enter through teamStrength, and with the strength computed once
+   * at kick-off they did not: you could switch to Ultra Attacking a goal down
+   * and the engine would play the rest of the game exactly as before. Tempo
+   * and pressing happened to be read live, which made it worse — some of the
+   * instructions worked and some did nothing, with nothing on screen to say
+   * which.
+   *
+   * And legs go. Condition feeds teamStrength, so a side that has emptied
+   * itself pressing for an hour is genuinely weaker for the last half-hour
+   * rather than only producing tireder individual rolls. */
+  recomputeStrength(state.home);
+  recomputeStrength(state.away);
+
   const hMid = phase(state.home, 'mid');
   const aMid = phase(state.away, 'mid');
   const hShare = clamp(0.5 + (hMid - aMid) / 110, 0.26, 0.74);
@@ -221,7 +238,7 @@ function stepMinute(state, rng) {
       state.added = 2 + Math.floor(rng() * 4);
       push(state, 90, 'added', 'info', `${state.added} minutes added on.`);
     }
-    if (mi >= 90 + state.added) finish(state);
+    if (mi >= 90 + state.added) finish(state, rng);
   }
   return state.events.slice(before);
 }
@@ -234,12 +251,15 @@ function staminaDrain(p, side) {
 
 function tryAttack(state, side, opp, possessionShare, rng) {
   const t = tempoOf(side.tactics);
+  const w = widthOf(side.tactics);
   const att = phase(side, 'att');
   const def = phase(opp, 'def');
   const edge = (att - def) / 100;
 
+  // A side playing wide works more openings; a narrow one works fewer and
+  // better. Both arrive here, alongside the tempo.
   const rate = BASE_SEQUENCES * (0.55 + possessionShare * 0.9)
-             * (1 + edge * 0.85) * (1 + t.chance * 0.5)
+             * (1 + edge * 0.85) * (1 + t.chance * 0.5 + w.chance * 0.5)
              * (0.92 + side.morale * 0.16);
   if (rng() > clamp(rate, 0.03, 0.72)) return;
 
@@ -532,6 +552,8 @@ function doSub(state, side, offId, onId, slot, rng, forced = false) {
 
   const entry = {
     player: on.player, slot: slot || off.slot,
+    // He takes the shirt, which means he takes the role that goes with it.
+    index: off.index,
     rating: 6.0, goals: 0, assists: 0, shots: 0, saves: 0, tackles: 0, passes: 0,
     yellow: 0, red: 0, minutes: 0, stamina: clamp(on.condition ?? 1, 0.4, 1.05),
     off: false, injured: false, cameOn: state.minute,
@@ -552,10 +574,19 @@ function sendOff(state, side, p) {
   recomputeStrength(side);
 }
 
+/**
+ * Re-read what the side is worth right now.
+ *
+ * `index` has to travel with the entry. A role belongs to a shirt in the
+ * formation, and after a substitution — or a sending-off — a player's place in
+ * the onPitch array is no longer his place in the shape, so dropping the index
+ * here handed every role to the wrong man for the rest of the match.
+ */
 function recomputeStrength(side) {
   const live = side.onPitch.filter((p) => !p.off);
   const s = teamStrength(
-    live.map((p) => ({ player: p.player, slot: p.slot, condition: p.stamina })),
+    live.map((p) => ({ player: p.player, slot: p.slot, index: p.index,
+                       condition: p.stamina })),
     side.tactics);
   // Playing short is a real handicap beyond simply losing one player's rating.
   const shortfall = Math.max(0, 11 - live.length);
@@ -591,7 +622,14 @@ function penaltyTaker(side) {
 
 /* -------------------------------------------------------------- finishing */
 
-function finish(state) {
+function finish(state, rng) {
+  /* A chance can still be waiting when the whistle goes: the shot that raised
+   * it was built in this very minute. It has to be played out BEFORE the
+   * ratings are sealed below — resolving it afterwards credited a goal to a
+   * rating that had already been clamped and rounded, and produced a 10.045.
+   * The default call is the safe one; nobody is being asked at full time. */
+  if (state.pendingChance && rng) resolveChance(state, 'shoot', rng);
+
   state.finished = true;
   const h = state.home, a = state.away;
   const total = state.possessionTicks.home + state.possessionTicks.away || 1;

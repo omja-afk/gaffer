@@ -119,6 +119,69 @@ const PITCH_INSET = 9, PITCH_SPAN = 82;
 const toPitch = (y) => PITCH_INSET + (y / 100) * PITCH_SPAN;
 const fromPitch = (y) => ((y - PITCH_INSET) / PITCH_SPAN) * 100;
 
+/**
+ * Nudge the cards apart so none sits on top of another.
+ *
+ * A formation's coordinates are where the players are, and two of them can be
+ * legitimately in line: in a 5-3-2 the middle centre-half stands directly in
+ * front of his keeper, ten units away, and a card is taller than that. Two
+ * cards in the same place are unreadable — and now that positions can be
+ * dragged anywhere, a manager can make a worse pile than any formation ships
+ * with.
+ *
+ * So the CARDS are nudged, never the positions. shapeOf() is what the engine
+ * reads and what slotNameAt() is told, and neither is touched here: this moves
+ * a picture by a few pixels so it can be read.
+ *
+ * The card's size is measured off the rendered page rather than worked out
+ * from the stylesheet. The first version computed it, got the height wrong by
+ * a factor of seven, and every slot in every formation piled into the middle —
+ * a layout fix that has to be told the layout will eventually be told wrong.
+ */
+function relaxCards(el, slots) {
+  const pr = el.getBoundingClientRect();
+  const nodes = [...el.querySelectorAll('.sq-slot')];
+  if (!pr.width || !pr.height || nodes.length !== slots.length) return;
+  const sr = nodes[0].getBoundingClientRect();
+  if (!sr.width) return;
+
+  const minX = (sr.width / pr.width) * 100 + 0.6;
+  const minY = (sr.height / pr.height) * 100 + 0.6;
+  const pos = slots.map(([, x, y]) => ({ x, y: toPitch(y) }));
+
+  for (let pass = 0; pass < 80; pass++) {
+    let moved = false;
+    for (let i = 0; i < pos.length; i++) {
+      for (let j = i + 1; j < pos.length; j++) {
+        const a = pos[i], b = pos[j];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const ox = minX - Math.abs(dx), oy = minY - Math.abs(dy);
+        if (ox <= 0 || oy <= 0) continue;
+        moved = true;
+        // Separate along whichever axis needs the smaller shove, comparing the
+        // two as fractions of what that axis needs rather than raw percent.
+        if (ox / minX < oy / minY) {
+          const push = (ox / 2 + 0.05) * (dx < 0 ? -1 : 1);
+          a.x -= push; b.x += push;
+        } else {
+          const push = (oy / 2 + 0.05) * (dy < 0 ? -1 : 1);
+          a.y -= push; b.y += push;
+        }
+      }
+    }
+    for (const p of pos) {
+      p.x = Math.max(minX / 2, Math.min(100 - minX / 2, p.x));
+      p.y = Math.max(minY / 2, Math.min(100 - minY / 2, p.y));
+    }
+    if (!moved) break;
+  }
+
+  nodes.forEach((n, i) => {
+    n.style.left = `${pos[i].x}%`;
+    n.style.bottom = `${pos[i].y}%`;
+  });
+}
+
 function pitch(app, slots, byId) {
   const g = app.game;
   const t = g.save.tactics;
@@ -145,6 +208,24 @@ function pitch(app, slots, byId) {
     node.style.bottom = `${toPitch(y)}%`;
     el.appendChild(node);
   });
+
+  /* Run once the pitch has a size, and again whenever it changes. A
+     ResizeObserver fires on first layout, which an animation frame cannot be
+     relied on to do — in a window that is not being composited rAF can be
+     throttled to nothing at all. */
+  const settle = () => { if (el.isConnected) relaxCards(el, slots); };
+  if (typeof ResizeObserver === 'function') {
+    const ro = new ResizeObserver(() => {
+      if (!el.isConnected) { ro.disconnect(); return; }
+      relaxCards(el, slots);
+    });
+    ro.observe(el);
+    // A card is not its final height until its portrait and its font have
+    // arrived, and a first pass measured before that separates by too little.
+    if (el.firstElementChild) ro.observe(el.querySelector('.sq-slot') || el);
+  }
+  setTimeout(settle, 0);
+  setTimeout(settle, 350);
 
   // Dropping a card on open grass moves that position rather than swapping two
   // players: the slot goes where you put it, and what he is being asked to do
@@ -217,12 +298,12 @@ function slotNode(app, { index, slot, player }) {
   // role bonus rides on top, because the job he is given is worth something too.
   node.appendChild(player
     ? fcCard(player, g.data, {
-        slot, fit, offPosition: off, width: '76px',
+        slot, fit, offPosition: off, width: '68px',
         rating: fitRating(player, slot) + roleBonus(player, role, slot),
         condition: player.condition,
         onClick: () => openPlayer(app, player.id),
       })
-    : fcEmpty(slot, '76px'));
+    : fcEmpty(slot, '68px'));
 
   // What he is being asked to do, under the card the way the games print it.
   const bonus = player ? roleBonus(player, role, slot) : 0;

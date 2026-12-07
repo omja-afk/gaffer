@@ -47,6 +47,10 @@ rail on the left.
   style, defensive approach, mentality, width, set-piece takers, and a six-axis
   read on what the side has been set up to do. Warns you about an illegal or
   daft XI.
+- **Development plans** — teach a player a new position. Every option says how
+  long it would take *him*, so a plan not worth starting says so first; he
+  learns faster when you actually pick him there, and when it is done he is
+  rated in the new position like a natural.
 - **Squad Hub** — the squad four ways, as the games split it: **Status** (form,
   morale, match fitness and condition, each with what it is worth to him in
   rating points today, plus the squad role you have promised him), **Stats**,

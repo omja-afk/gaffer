@@ -38,6 +38,8 @@ const { loadEdition } = await imp('src/core/data.js');
 const { Game } = await imp('src/game/world.js');
 const { standings, positionOf } = await imp('src/game/season.js');
 const { avgRating } = await imp('src/game/progress.js');
+const { retrainPlan, startRetrain } = await imp('src/game/plans.js');
+const { fitRating } = await imp('src/game/tactics.js');
 
 // --- run -------------------------------------------------------------------
 const edition = process.argv[2] || 'fc27';
@@ -61,6 +63,22 @@ for (const id in game.save.states) startOvr.set(+id, game.save.states[id].ovr);
 
 const problems = [];
 const check = (cond, msg) => { if (!cond) problems.push(msg); };
+
+/* Put a young player on a development plan before kick-off, so a full season
+   proves he actually learns the position and is rated at it afterwards. A plan
+   that quietly never finishes is the worst kind of feature. */
+const prospect = game.mySquad().filter((p) => p.live.age <= 23)
+  .sort((a, b) => b.ovr - a.ovr)[0];
+let planTarget = null, planBefore = 0, planWeeks = 0;
+if (prospect) {
+  planTarget = ['RB', 'LB', 'CB', 'CM', 'CAM', 'RW', 'ST']
+    .find((t) => retrainPlan(prospect, t).ok);
+  if (planTarget) {
+    planWeeks = retrainPlan(prospect, planTarget).weeks;
+    planBefore = fitRating(prospect, planTarget);
+    startRetrain(prospect.live, planTarget);
+  }
+}
 
 for (let season = 0; season < SEASONS; season++) {
   let guard = 0;
@@ -191,6 +209,20 @@ for (let season = 0; season < SEASONS; season++) {
       `rating total does not add up for player ${id}`);
   }
   check(checkedPlayers > 0, 'nobody had a season to break down by competition');
+
+  if (planTarget && season === 0) {
+    const now = game.player(prospect.id);
+    const learned = (now?.live.altLearned || []).includes(planTarget);
+    const after = now ? fitRating(now, planTarget) : 0;
+    check(learned, `${prospect.name} never learned ${planTarget} in a whole season `
+      + `(predicted ${planWeeks} weeks)`);
+    check(!learned || after > planBefore + 3,
+      `${prospect.name} learned ${planTarget} and is no better at it `
+      + `(${planBefore.toFixed(0)} → ${after.toFixed(0)})`);
+    console.log(`  Development plan: ${prospect.name} ${prospect.pos}→${planTarget} `
+      + `in ~${planWeeks} weeks — ${learned ? `learned, rated ${planBefore.toFixed(0)}`
+        + `→${after.toFixed(0)} there` : 'NOT learned'}`);
+  }
 
   const mineComps = new Map();
   for (const p of squad) {

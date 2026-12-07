@@ -176,6 +176,16 @@ with a season, every season it plays. Fifteen goals is a different fifteen
 depending on where they came from, and the squad screen, the leaderboards and
 the profile can all be scoped to one competition now.
 
+**Development plans** teach a player a new position. The rate comes from his
+age and from how far the new job is from anything he already does, measured
+with `fitRating` itself rather than a second table that could disagree with it;
+being picked there is worth half as much again as training at it. When it
+finishes the position is added to his own record, so `fitRating` treats it as
+learned — one point below natural, which is right. The screen prints the number
+of weeks for *that player* before you commit him, because a plan whose honest
+answer is "three years" is one you want to see first. `season_check` starts a
+plan before kick-off and asserts it completes and that he is rated there.
+
 **Squad roles** are a setting, not a label: Crucial, Important, Rotation,
 Sporadic, Surplus. Each carries the share of minutes that promise implies. Tell
 a player he is crucial and leave him out and his morale says so; tell him he is
@@ -331,6 +341,7 @@ with the invariants held at the end of each.
 | Harness | What it holds |
 |---|---|
 | `sim_check.mjs` | 16 calibration measures per edition |
+| `tactics_check.mjs` | every tactical lever moves the result, with the numbers |
 | `season_check.mjs` | season invariants, development bounds, save round-trip |
 | `fixture_check.mjs` | every club plays every club twice; venue run length |
 | `deals_check.mjs` | 34 assertions on loans, renewals, counter-offers |

@@ -929,7 +929,7 @@ table.tbl td .ph, table.tbl td img.ph { width: 36px; height: 36px; }
 
 /* the pitch the cards stand on ----------------------------------------- */
 .sq-pitch {
-  position: relative; aspect-ratio: 72/86; border-radius: var(--radius);
+  position: relative; aspect-ratio: 72/104; border-radius: var(--radius);
   /* Capped and centred: left to fill the column the pitch becomes taller than
      the window and the bench falls off the bottom of every screen. */
   width: 100%; max-width: 580px; margin: 0 auto;
@@ -949,7 +949,7 @@ table.tbl td .ph, table.tbl td img.ph { width: 36px; height: 36px; }
 /* What the shirt is being asked to do, under the card the way the games print
    it. Clickable: this is where the role and the focus are chosen. */
 .sq-role {
-  width: 84px; padding: 3px 4px 4px; text-align: center; cursor: pointer;
+  width: 76px; padding: 2px 4px 3px; text-align: center; cursor: pointer;
   background: color-mix(in srgb, var(--bg) 76%, transparent);
   border: 1px solid var(--line-soft); border-radius: 3px;
   transition: border-color .12s, background .12s;
@@ -1782,3 +1782,32 @@ select.input.sm:hover, select.input.sm:focus {
   .cl-grid { grid-template-columns: 250px minmax(0, 1fr); }
   .cl-rail { grid-column: 1 / -1; grid-template-columns: repeat(3, 1fr); }
 }
+
+/* ----------------------------------------------------- development plans */
+
+.plan-live { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+.plan-live b { font: 700 20px/1 var(--fd); letter-spacing: .04em; color: var(--ink); }
+.plan-pct { font: 700 20px/1 var(--fd); color: var(--acc); font-variant-numeric: tabular-nums; }
+
+.plan-opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.plan-opt {
+  padding: 9px 8px; text-align: center; cursor: pointer; border-radius: 4px;
+  background: var(--panel-2); border: 1px solid var(--line-soft);
+  transition: border-color .12s, background .12s, transform .12s;
+}
+.plan-opt:hover { border-color: var(--acc); background: var(--panel-3); transform: translateY(-1px); }
+.plan-opt.hard { opacity: .62; }
+.plan-opt b {
+  display: block; font: 700 14px/1 var(--fd); letter-spacing: .05em; color: var(--ink);
+}
+.plan-opt span {
+  display: block; margin-top: 4px; font: 600 10.5px/1 var(--fd); color: var(--acc);
+}
+.plan-opt i {
+  display: block; margin-top: 5px; font-style: normal; font-size: 9.5px;
+  line-height: 1.35; color: var(--ink-3);
+}
+
+.plan-cell { display: grid; gap: 3px; }
+.plan-cell b { font: 700 12.5px/1 var(--fd); letter-spacing: .04em; }
+.plan-cell .cl-bar { height: 4px; }

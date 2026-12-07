@@ -227,10 +227,17 @@ export const BUILD_UP = [
 const BUILD_UP_LEGACY = { slow: 'short', normal: 'balanced', fast: 'long' };
 export const TEMPO = BUILD_UP;
 
+/* Width was on the screen and doing almost nothing — a third of a shot and
+ * four hundredths of a goal between narrow and wide, which is no decision at
+ * all. It is a trade now: stretching a side creates more openings and leaves
+ * more room through the middle, and packing it does the reverse. */
 export const WIDTH = [
-  { id: 'narrow', name: 'Narrow', wide: -0.12, central: 0.1 },
-  { id: 'normal', name: 'Balanced', wide: 0, central: 0 },
-  { id: 'wide', name: 'Wide', wide: 0.13, central: -0.08 },
+  { id: 'narrow', name: 'Narrow', wide: -0.12, central: 0.10, chance: -0.07, def: 0.045,
+    note: 'Squeeze the middle. Fewer openings, and far less room through you.' },
+  { id: 'normal', name: 'Balanced', wide: 0, central: 0, chance: 0, def: 0,
+    note: 'Use the width you have when it is there.' },
+  { id: 'wide', name: 'Wide', wide: 0.13, central: -0.08, chance: 0.08, def: -0.05,
+    note: 'Stretch them. More openings for you, and more room through you.' },
 ];
 
 export function defaultTactics(formation = '4-2-3-1') {
@@ -312,7 +319,7 @@ export function teamStrength(entries, tactics) {
   };
 
   out.att *= 1 + m.att + w.wide * 0.05;
-  out.def *= 1 + m.def + pr.def;
+  out.def *= 1 + m.def + pr.def + w.def;
   out.mid *= 1 + m.tempo * 0.06 + pr.turnover * 0.09;
 
   // Wide play needs wide players; a narrow shape with no width creates less.
