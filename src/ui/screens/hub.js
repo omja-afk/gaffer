@@ -39,6 +39,7 @@ export function renderHub(app) {
 
   return h('div',
     hero,
+    managerFocus(app, next, injured),
     statStrip(
       ['Transfer budget', money(cs.budget), cs.budget <= 0 ? 'var(--red)' : 'var(--good)'],
       ['Wage bill', wage(wageBill), wageBill > cs.wageBudget ? 'var(--red)' : null,
@@ -60,6 +61,46 @@ export function renderHub(app) {
         objectiveCard(app),
         newsCard(app),
         topPerformers(app))));
+}
+
+/** The hub opens on decisions, not accounting.  Each tile is a real route into
+ * the system it describes, so this is a manager's launch strip rather than a
+ * second set of decorative KPIs. */
+function managerFocus(app, next, injured) {
+  const g = app.game;
+  const unread = g.save.inbox.filter((m) => !m.read).length;
+  const talks = g.save.negotiations.filter((n) => n.stage !== 'done' && n.stage !== 'dead').length
+    + g.save.offersIn.length + (g.save.loanOffersIn || []).length;
+  const issues = g.lineupIssues();
+  const blockers = issues.filter((i) => i.kind === 'bad');
+  const jump = next && next.day > g.day
+    ? `${Math.max(1, next.day - g.day)} day${next.day - g.day === 1 ? '' : 's'}` : 'today';
+
+  const item = (tone, ic, kicker, title, note, action, screen) => h(`button.focus-card.${tone}`, {
+    onclick: () => {
+      if (screen === 'squad') app.squadView = { ...(app.squadView || {}), tab: 'pitch' };
+      app.go(screen);
+    },
+  }, h('span.focus-icon', icon(ic, 20)), h('span.focus-copy',
+    h('i', kicker), h('b', title), h('small', note)), h('span.focus-go', icon('next', 17)));
+
+  return h('section.manager-focus',
+    h('div.focus-title', h('span', 'Manager Central'), h('b', 'NEXT DECISIONS')),
+    h('div.focus-row',
+      item(blockers.length ? 'urgent' : 'ready', 'tactics', 'Match preparation',
+        next ? `${next.competition} · ${jump}` : 'Season complete',
+        blockers.length ? `${blockers.length} selection issue${blockers.length === 1 ? '' : 's'} to resolve`
+          : issues.length ? `${issues.length} tactical note${issues.length === 1 ? '' : 's'} to review`
+          : injured ? `${injured} unavailable · check your XI` : 'Your matchday squad is ready',
+        'Manage team', 'squad'),
+      item(talks ? 'live' : 'quiet', 'transfer', 'Recruitment',
+        talks ? `${talks} active conversation${talks === 1 ? '' : 's'}` : 'Scouting centre',
+        talks ? 'Offers or negotiations need a decision' : 'Review targets and squad needs',
+        'Open transfers', 'market'),
+      item(unread ? 'live' : 'quiet', 'inbox', 'Club communications',
+        unread ? `${unread} unread message${unread === 1 ? '' : 's'}` : 'Inbox clear',
+        unread ? 'Board and staff updates are waiting' : 'No new actions from club staff',
+        'Read inbox', 'inbox')));
 }
 
 /* --------------------------------------------------------------- cards */
@@ -99,7 +140,10 @@ function nextFixtureCard(app, next) {
         h('div', h('div.tiny.muted.up', 'Squad rating'),
           h('div.num', String(Math.round(opp?.ovr ?? 0)))),
         h('div.grow', { style: { flex: 1 } }),
-        h('button.btn', { onclick: () => app.go('tactics') }, icon('tactics'), 'Set up the side')),
+        h('button.btn', { onclick: () => {
+          app.squadView = { ...(app.squadView || {}), tab: 'pitch' };
+          app.go('squad');
+        } }, icon('tactics'), 'Set up the side')),
       h2h.length ? h('div.tiny.muted', { style: { marginTop: '10px' } },
         'Recent meetings: ' + h2h.map((r) =>
           `${r.hg}–${r.ag}`).join(', ')) : null));

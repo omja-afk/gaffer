@@ -15,6 +15,7 @@ import { avgRating, TRAINING, trainingById, SQUAD_ROLES, squadRoleOf, ovrBreakdo
 import { planLabel } from '../../game/plans.js';
 import { openPlayer } from './player.js';
 import { pitchView } from './tactics.js';
+import { placementOf, assignTo } from '../../game/tactics.js';
 
 export function renderSquad(app) {
   const g = app.game;
@@ -140,6 +141,8 @@ function hubDetail(app, p, hubTab, squadAvg) {
   const g = app.game;
   const ps = p.live;
   const b = ps ? ovrBreakdown(ps, p.ovr) : null;
+  const tactics = g.save.tactics;
+  const placement = placementOf(tactics, p.id);
   const mod = (v) => (v > 0 ? `+${v}` : v < 0 ? String(v) : '+0');
 
   const facts = (...pairs) => h('div.pbig-facts',
@@ -207,8 +210,31 @@ function hubDetail(app, p, hubTab, squadAvg) {
         h('span', h('i', 'MORALE'), mod(b.morale)),
         h('span', h('i', 'FITNESS'), mod(b.sharpness))) : null),
     h('div.pbig-body', body),
+    h('div.pbig-selection',
+      h('span', h('i', 'MATCHDAY SQUAD'),
+        placement === 'xi' ? 'Starting XI' : placement === 'bench' ? 'Substitutes' : 'Reserves'),
+      h('div.pbig-select-actions',
+        quickPlace(app, p, 'xi', 'Starting XI', placement),
+        quickPlace(app, p, 'bench', 'Bench', placement),
+        quickPlace(app, p, 'reserve', 'Reserves', placement))),
     h('div.pbig-foot',
+      h('button.btn.sm', { onclick: () => { app.squadView.tab = 'pitch'; app.refresh(); } },
+        'View Team Sheet'),
       h('button.btn.sm.pri', { onclick: () => openPlayer(app, p.id) }, 'Full profile')));
+}
+
+function quickPlace(app, p, to, label, placement) {
+  const on = placement === to;
+  return h(`button${on ? '.on' : ''}`, {
+    disabled: on,
+    onclick: () => {
+      const squad = app.game.mySquad();
+      const result = assignTo(app.game.save.tactics, p, to,
+        new Map(squad.map((q) => [q.id, q])));
+      toast(result.message, result.ok ? '' : 'warn');
+      if (result.ok) app.refresh();
+    },
+  }, label);
 }
 
 /* ------------------------------------------------------------- training */

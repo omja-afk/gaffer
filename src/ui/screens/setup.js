@@ -1,11 +1,11 @@
 /* The front end: continue a career, or start one — edition, league, club, manager. */
 
-import { h, icon, mount, clear } from '../../core/dom.js';
-import { money, ordinal } from '../../core/fmt.js';
+import { h, icon, mount } from '../../core/dom.js';
+import { money } from '../../core/fmt.js';
 import { crest, starRow, toast } from '../components.js';
 import { EDITIONS, loadEdition } from '../../core/data.js';
 import { editionId as pageEdition, edition, otherEdition } from '../../core/edition.js';
-import { listSaves, loadSave, deleteSave, importSave } from '../../game/save.js';
+import { listSaves, deleteSave, importSave } from '../../game/save.js';
 import { DIFFICULTIES } from '../../game/world.js';
 import { cloudMenuPanel } from './cloud.js';
 import * as cloud from '../../core/cloud.js';
@@ -16,10 +16,11 @@ import * as cloud from '../../core/cloud.js';
  * `onLoad(saveId)` resumes one.
  */
 export function renderSetup(root, { onStart, onLoad }) {
+  const hasCareer = listSaves().length > 0;
   const state = {
-    // The edition is a property of the page now, not a choice: each one is its
-    // own site. The flow therefore opens on the division.
-    step: 1,
+    // A save opens on the game-style front door. A first-time player can go
+    // straight to club selection without having to dismiss an empty menu.
+    step: hasCareer ? 0 : 1,
     editionId: pageEdition(),
     data: null,
     leagueId: null,
@@ -40,76 +41,112 @@ function screen(s, draw, cb) {
   const ed = edition();
   const other = otherEdition();
 
-  return h('div.setup', h('div.setup-in',
-    h('div.setup-mark', 'GAFFER'),
-    h('div.setup-tag', ed.label),
+  const footer = h('p.setup-legal',
+    'An unofficial fan project. Squad data from EA\'s public FC 27 ratings database '
+    + 'and a 2017 FIFA 18 dataset. Not affiliated with EA Sports or FIFA.');
 
-    s.step === 1 && saves.length ? continuePanel(saves, cb, s, draw) : null,
+  if (s.step === 0) {
+    return h('div.setup.menu', h('div.setup-in',
+      h('div.setup-brand',
+        h('div', h('div.setup-mark', 'GAFFER'), h('div.setup-tag', ed.label)),
+        h('div.setup-season', h('span', 'Manager Career'), h('b', ed.season))),
+      careerEntry(saves, cb, s, draw, ed, other),
+      cloud.isConfigured() ? cloudMenuPanel({ onLoad: cb.onLoad, redraw: draw }) : null,
+      footer));
+  }
 
-    // Worth showing even with no local careers — a machine you have never played
-    // on is exactly the case cloud saves exist for.
-    s.step === 1 && cloud.isConfigured()
-      ? cloudMenuPanel({ onLoad: cb.onLoad, redraw: draw }) : null,
-
+  return h('div.setup.flow', h('div.setup-in',
+    h('div.setup-brand.compact',
+      h('button.setup-back', {
+        onclick: () => {
+          if (s.step > 1) s.step--;
+          else if (saves.length) s.step = 0;
+          draw();
+        },
+        title: s.step > 1 ? 'Previous step' : 'Career menu',
+      }, icon('next'), s.step > 1 ? 'Back' : 'Career menu'),
+      h('div', h('div.setup-mark', 'GAFFER'), h('div.setup-tag', ed.label)),
+      h('div.setup-season', h('span', 'New Career'), h('b', ed.season))),
     h('div.steps',
       step('League', 1, s), step('Club', 2, s), step('Manager', 3, s)),
-
-    s.step === 1 ? leagueStep(s, draw)
-      : s.step === 2 ? clubStep(s, draw)
-      : managerStep(s, draw, cb),
-
-    h('div', { style: { display: 'flex', gap: '10px', justifyContent: 'center',
-                        marginTop: '26px' } },
-      s.step > 1 ? h('button.btn', {
-        onclick: () => { s.step--; draw(); },
-      }, 'Back') : null),
-
-    // The other edition is its own site; this is the way across.
+    h('div.setup-flow-body',
+      s.step === 1 ? leagueStep(s, draw)
+        : s.step === 2 ? clubStep(s, draw)
+        : managerStep(s, draw, cb)),
     h('div.ed-switch',
       h('span.tiny.muted', `Playing ${ed.season}.`),
       h('a.btn.sm', { href: other.href }, `Open ${other.label} →`)),
-
-    h('p.tiny.muted', { style: { textAlign: 'center', marginTop: '26px', lineHeight: 1.7 } },
-      'An unofficial fan project. Squad data from EA\'s public FC 27 ratings database '
-      + 'and a 2017 FIFA 18 dataset. Not affiliated with EA Sports or FIFA. '
-      + 'Careers are saved in this browser, and in your own Supabase project if you '
-      + 'connect one in Options.')));
+    footer));
 }
 
 const step = (label, n, s) =>
   h(`div.step${s.step === n ? '.on' : s.step > n ? '.done' : ''}`, label);
 
-/* ------------------------------------------------------------- continue */
+/* ---------------------------------------------------------- career entry */
 
-function continuePanel(saves, cb, s, draw) {
-  return h('div.panel', { style: { marginBottom: '22px' } },
-    h('h3', 'Continue a career'),
-    h('div', saves.slice(0, 4).map((sv) => h('div', {
-      style: { display: 'flex', alignItems: 'center', gap: '14px', padding: '11px 16px',
-               borderBottom: '1px solid var(--line-soft)' },
-    },
-      h('div', { style: { flex: 1 } },
-        h('div', { style: { fontFamily: 'var(--fd)', fontSize: '17px' } },
-          `${sv.club} — ${sv.manager}`),
-        h('div.tiny.muted', `${editionLabel(sv.edition)} · ${sv.season} · saved `
-          + new Date(sv.updatedAt).toLocaleString('en-GB', { dateStyle: 'medium',
-                                                             timeStyle: 'short' }))),
-      h('button.btn.sm.danger', {
-        onclick: () => { deleteSave(sv.id); toast('Save deleted'); draw(); },
-      }, '✕'),
-      h('button.btn.pri', { onclick: () => cb.onLoad(sv.id) }, 'Continue', icon('play'))))),
-    h('div.panel-body',
-      h('label.btn.sm', { style: { cursor: 'pointer' } },
-        'Import a save file',
-        h('input', {
-          type: 'file', accept: '.json', style: { display: 'none' },
-          onchange: async (e) => {
-            const f = e.target.files?.[0];
-            if (!f) return;
-            try { await importSave(f); toast('Save imported'); draw(); }
-            catch (err) { toast(String(err.message || err), 'bad'); }
-          },
-        }))));
+function careerEntry(saves, cb, s, draw, ed, other) {
+  const latest = saves[0];
+  const stamp = (sv) => new Date(sv.updatedAt).toLocaleString('en-GB', {
+    dateStyle: 'medium', timeStyle: 'short',
+  });
+
+  const importButton = h('label.entry-utility',
+    icon('down'), h('span', h('b', 'Import career'), h('i', 'Load a GAFFER save file')),
+    h('input', {
+      type: 'file', accept: '.json', style: { display: 'none' },
+      onchange: async (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        try { await importSave(f); toast('Save imported'); draw(); }
+        catch (err) { toast(String(err.message || err), 'bad'); }
+      },
+    }));
+
+  return h('div.entry',
+    h('div.entry-hero',
+      h('div.entry-kicker', 'Manager Career'),
+      h('h1', 'Write the next chapter.'),
+      h('p', 'Build the side, own the window, develop the academy and live every result.'),
+      h('div.entry-actions',
+        latest ? h('button.entry-primary', { onclick: () => cb.onLoad(latest.id) },
+          h('span.entry-num', '01'),
+          h('span.entry-action-copy',
+            h('i', 'Continue career'),
+            h('b', latest.club),
+            h('small', `${latest.manager} · ${latest.season} · ${stamp(latest)}`)),
+          icon('play', 25)) : null,
+        h('button.entry-primary.new', { onclick: () => { s.step = 1; draw(); } },
+          h('span.entry-num', latest ? '02' : '01'),
+          h('span.entry-action-copy',
+            h('i', 'Start'), h('b', 'New manager career'),
+            h('small', `${ed.label} · ${ed.season}`)),
+          icon('next', 25))),
+      h('div.entry-footnote',
+        h('span', '17,849 players'), h('span', '34 playable divisions'),
+        h('span', 'Full season simulation'))),
+
+    h('div.entry-side',
+      h('div.entry-side-head',
+        h('div', h('span', 'Career slots'), h('b', `${saves.length} local`)),
+        h('a', { href: other.href }, `${other.label} →`)),
+      h('div.save-slots',
+        saves.length ? saves.slice(0, 5).map((sv, i) => h('div.save-slot', {
+          onclick: () => cb.onLoad(sv.id),
+        },
+          h('span.save-index', String(i + 1).padStart(2, '0')),
+          h('div.save-copy', h('b', sv.club),
+            h('span', `${sv.manager} · ${sv.season}`), h('small', stamp(sv))),
+          h('button.save-delete', {
+            title: 'Delete career',
+            onclick: (e) => { e.stopPropagation(); deleteSave(sv.id); toast('Save deleted'); draw(); },
+          }, icon('close', 15)),
+          icon('next', 17)))
+          : h('div.entry-empty', h('b', 'No career saves yet'),
+              h('span', 'Take a job and your autosave will appear here.'))),
+      h('div.entry-utilities', importButton,
+        h('a.entry-utility', { href: other.href },
+          icon('swap'), h('span', h('b', `Open ${other.label}`),
+            h('i', `Play the ${other.season} database`))))));
 }
 
 const editionLabel = (id) => EDITIONS.find((e) => e.id === id)?.label || id;

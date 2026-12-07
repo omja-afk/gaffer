@@ -320,17 +320,64 @@ function searchTab(app) {
       }, 'Reset'))));
 
   const results = searchPlayers(app, f);
+  const view = app.recruitmentView || (app.recruitmentView = {});
+  if (!results.some((p) => p.id === view.selected)) view.selected = results[0]?.id ?? null;
+  const selected = results.find((p) => p.id === view.selected) || null;
 
   return h('div', controls,
-    h('div.panel',
-      h('h3', h('span', 'Results'), h('div.grow'),
-        h('span.muted.tiny', `${results.length} player${results.length === 1 ? '' : 's'}`
-          + (results.length >= 300 ? ' (showing the best 300)' : ''))),
-      dataTable(results, targetColumns(app), {
-        sortKey: 'ovr', sortDir: -1,
-        onRow: (p) => openPlayer(app, p.id),
-        empty: 'Nobody matches those filters.',
-      })));
+    h('div.recruit-layout',
+      h('div.panel.recruit-results',
+        h('h3', h('span', 'Scouting Results'), h('div.grow'),
+          h('span.muted.tiny', `${results.length} player${results.length === 1 ? '' : 's'}`
+            + (results.length >= 300 ? ' · best 300' : ''))),
+        dataTable(results, targetColumns(app), {
+          sortKey: 'ovr', sortDir: -1,
+          onRow: (p) => { view.selected = p.id; app.refresh(); },
+          rowId: (p) => p.id,
+          selected: view.selected,
+          empty: 'Nobody matches those filters.',
+        })),
+      recruitmentDossier(app, selected)));
+}
+
+function recruitmentDossier(app, p) {
+  if (!p) return h('div.recruit-dossier', h('div.empty', 'Select a scouting result.'));
+  const g = app.game;
+  const ps = p.live || g.effectiveState(p.id);
+  const club = g.data.clubById.get(ps?.clubId ?? p.clubId);
+  const price = p.price ?? g.priceFor(p.id, g.save.manager.clubId);
+  const shortlisted = g.save.shortlist.includes(p.id);
+  const age = ps?.age ?? p.age;
+  const pot = ps?.pot ?? p.pot;
+  const growth = Math.max(0, pot - p.ovr);
+  const squad = g.mySquad();
+  const sameGroup = squad.filter((q) => posGroup(q.pos) === posGroup(p.pos));
+  const groupBest = sameGroup.length ? Math.max(...sameGroup.map((q) => q.ovr)) : 0;
+  const verdict = p.ovr > groupBest ? 'Immediate starter'
+    : p.ovr >= groupBest - 3 ? 'First-team competition'
+    : growth >= 5 && age <= 23 ? 'Development target' : 'Squad depth';
+
+  const fact = (label, value, tone) => h('div', h('span', label), h('b',
+    tone ? { style: { color: tone } } : {}, value));
+  return h('aside.recruit-dossier',
+    h('div.recruit-art', portrait(p, 190, g.data),
+      h('div.recruit-rating', h('b', String(p.ovr)), h('span', p.pos))),
+    h('div.recruit-name', h('small', 'SCOUT REPORT'), h('h2', p.name),
+      h('p', crest(club, 18), club?.name || 'Unknown club', ' · ', flag(p.nat, g.data, 15), p.nat)),
+    h('div.recruit-verdict', h('span', 'SQUAD FIT'), h('b', verdict),
+      h('small', sameGroup.length ? `${sameGroup.length} players compete in this unit` : 'No natural cover in this unit')),
+    h('div.recruit-facts',
+      fact('Age', String(age)), fact('Potential', String(pot), growth >= 5 ? 'var(--good)' : null),
+      fact('Expected fee', money(price)), fact('Weekly wage', wage(ps?.contract.wage ?? p.wage)),
+      fact('Preferred foot', p.foot), fact('Contract', `${ps?.contract?.years ?? '—'} years`)),
+    h('div.recruit-actions',
+      h('button.btn', { onclick: () => openPlayer(app, p.id) }, 'Full Scout Report'),
+      h('button.btn', { onclick: () => toggleShortlist(app, p) },
+        shortlisted ? '★ Shortlisted' : '☆ Add to Shortlist'),
+      h('button.btn.pri', {
+        disabled: !g.transferWindow(),
+        onclick: () => { app.negotiatingId = p.id; app.go('negotiate'); },
+      }, icon('transfer'), 'Approach to Buy')));
 }
 
 function searchPlayers(app, f) {

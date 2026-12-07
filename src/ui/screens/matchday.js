@@ -9,6 +9,7 @@ import { getSettings, setSetting } from '../../game/save.js';
 import { createPitch } from '../../game/pitchsim.js';
 import { tacticalView } from './matchview.js';
 import { CHANCE_CALLS, callOdds as chanceOdds } from '../../game/match.js';
+import { positionOf } from '../../game/season.js';
 
 const SPEEDS = { slow: 900, normal: 420, fast: 150, instant: 0 };
 
@@ -76,8 +77,12 @@ export function renderMatchday(app) {
 
   const lower = h('div.md-lower');
   const chance = h('div.md-chance');
+  const moment = h('div.md-moment.on',
+    h('small', pm.competition.toUpperCase()),
+    h('b', `${homeClub?.name}  v  ${awayClub?.name}`),
+    h('span', 'KICK OFF'));
   const view = tacticalView(sim, { ...colours, paused: () => false });
-  const stage = h('div.md-stage', view.el, lower, chance);
+  const stage = h('div.md-stage', view.el, lower, chance, moment);
   app.matchView = view;
 
   const main = h(`div.md-main${ui.showPitch ? '' : '.no-pitch'}`, stage, feed);
@@ -98,9 +103,23 @@ export function renderMatchday(app) {
     const evs = m.state.events;
     for (let i = lastDrawn; i < evs.length; i++) {
       feed.appendChild(eventNode(evs[i], teamColour, teamName));
+      if (evs[i].type === 'goal') showMoment(evs[i]);
     }
     lastDrawn = evs.length;
     feed.scrollTop = feed.scrollHeight;
+  };
+
+  let momentTimer = setTimeout(() => moment.classList.remove('on'), 1650);
+  const showMoment = (event) => {
+    clearTimeout(momentTimer);
+    clear(moment);
+    const side = event.team === 'away' ? awayClub : homeClub;
+    moment.append(
+      h('small', `${event.minute}' · ${side?.name || 'GOAL'}`),
+      h('b', 'GOAL'),
+      h('span', event.text.replace(/^GOAL!\s*/i, '').split('. ')[0]));
+    moment.classList.add('goal', 'on');
+    momentTimer = setTimeout(() => moment.classList.remove('on'), 2400);
   };
 
   const drawScore = () => {
@@ -636,6 +655,12 @@ function showFullTime(app, res, m) {
   const home = g.data.clubById.get(res.homeId);
   const away = g.data.clubById.get(res.awayId);
   const motm = res.motm ? g.base(res.motm.id) : null;
+  const me = g.save.manager.clubId;
+  const leaguePosition = res.competition === g.league.name
+    ? positionOf(g.save.table, me) : null;
+
+  const stat = (label, key, fmt = (v) => String(v)) => h('div.ft-stat',
+    h('b', fmt(res.stats.home[key])), h('span', label), h('b', fmt(res.stats.away[key])));
 
   const ratingTable = (side, label) => {
     const lines = res.players[side];
@@ -695,6 +720,13 @@ function showFullTime(app, res, m) {
         h('div', h('div.tiny.muted.up', 'Player of the match'),
           h('div.num', { style: { fontSize: '17px' } },
             `${motm.name} — ${res.motm.rating.toFixed(1)}`))) : null,
+      h('div.ft-summary',
+        h('div.ft-summary-head', h('span', 'MATCH FACTS'),
+          leaguePosition ? h('b', `League position · ${leaguePosition}`) : h('b', res.competition)),
+        stat('Possession', 'possession', (v) => `${v}%`),
+        stat('Shots', 'shots'), stat('Shots on target', 'onTarget'),
+        stat('Expected goals', 'xg', (v) => Number(v).toFixed(2)),
+        stat('Corners', 'corners'), stat('Fouls', 'fouls')),
       h('div.grid.g2', ratingTable('home', home?.name), ratingTable('away', away?.name))),
     actions: [
       h('button.btn.pri', {

@@ -38,6 +38,7 @@ export function pitchView(app) {
     style: { gridTemplateColumns: 'minmax(0,1fr) 330px', alignItems: 'start', gap: '16px' },
   },
     h('div.grid', { style: { gap: '12px' } },
+      teamSheetHeader(t, squad, strength, g.lineupIssues()),
       pitch(app, slots, byId),
       benchStrip(app, squad, byId),
       // Reserves read below the side, the way the squad list in the games does,
@@ -49,6 +50,19 @@ export function pitchView(app) {
       instructions(app),
       analysisPanel(app, slots),
       setPieces(app, squad)));
+}
+
+function teamSheetHeader(t, squad, strength, issues) {
+  const available = squad.filter((p) => p.available !== false).length;
+  return h('div.team-sheet-head',
+    h('div', h('small', 'TEAM SHEET'), h('b', FORMATIONS[t.formation]?.name || t.formation),
+      h('span', t.preset ? `${presetById(t.preset)?.name || 'Custom'} game plan` : 'Custom game plan')),
+    h('div.team-sheet-readiness',
+      h('span', h('i', 'STARTERS'), h('b', `${t.lineup.filter(Boolean).length}/11`)),
+      h('span', h('i', 'AVAILABLE'), h('b', String(available))),
+      h(`span${issues.length ? '.warn' : '.ready'}`, h('i', 'STATUS'),
+        h('b', issues.length ? `${issues.length} issue${issues.length === 1 ? '' : 's'}` : 'Match ready')),
+      strength ? h('span', h('i', 'TEAM OVR'), h('b', String(Math.round(strength.overall)))) : null));
 }
 
 /* ---------------------------------------------------------------- shape */
@@ -423,7 +437,8 @@ function reservesPanel(app, squad, byId) {
   const grid = h('div.res-grid', { dataset: { kind: 'reserve' } });
   for (const p of rest) {
     const node = h('div', { draggable: true, dataset: { id: String(p.id), kind: 'reserve' } },
-      fcCard(p, g.data, { condition: p.condition, onClick: () => openPlayer(app, p.id) }));
+      fcCard(p, g.data, { condition: p.condition, onClick: () => openPlayer(app, p.id) }),
+      h('div.res-caption', h('b', p.name), h('span', `${p.pos} · ${p.ovr} OVR`)));
     wireDrag(app, node);
     grid.appendChild(node);
   }

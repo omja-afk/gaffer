@@ -92,6 +92,10 @@ for (let season = 0; season < SEASONS; season++) {
       // Use the same full-engine instant simulation used by Jump to date.
       const res = game.instantSimPendingMatch();
       matchesPlayed++;
+      const nextAfter = game.nextFixture(game.day);
+      check(!(nextAfter && nextAfter.day === game.day
+        && nextAfter.home === res.homeId && nextAfter.away === res.awayId),
+      'a completed user fixture was still reported as the next fixture');
       check(res.homeGoals >= 0 && res.awayGoals >= 0, 'negative scoreline');
       check(res.players.home.length >= 11, 'home side had fewer than 11 players');
       check(res.players.away.length >= 11, 'away side had fewer than 11 players');

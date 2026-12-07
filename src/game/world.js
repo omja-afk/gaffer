@@ -334,7 +334,14 @@ export class Game {
     for (const e of entriesOn(this.calendar, day)) {
       if (e.type === 'league') {
         const f = this.save.fixtures[e.round]?.find((x) => x.home === me || x.away === me);
-        if (f) return { ...f, type: 'league', round: e.round, competition: this.league.name };
+        // Once today's match has been committed it is no longer "next".  A
+        // date jump can finish it without leaving the screen, and without this
+        // guard the hub kept advertising that completed fixture until midnight.
+        const done = f && this.save.results.some((r) => r.day === day
+          && r.homeId === f.home && r.awayId === f.away);
+        if (f && !done) {
+          return { ...f, type: 'league', round: e.round, competition: this.league.name };
+        }
       } else if (e.type === 'cup') {
         const cup = this.save.cups[e.cup];
         if (!cup || cup.winner) continue;
