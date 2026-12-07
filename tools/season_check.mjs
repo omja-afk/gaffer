@@ -168,6 +168,41 @@ for (let season = 0; season < SEASONS; season++) {
   console.log(`  Squad: ${squad.length} players, ${injured} injured, `
             + `avg age ${(squad.reduce((a, p) => a + p.live.age, 0) / squad.length).toFixed(1)}`);
 
+  /* The competition breakdown has to add up to the season line above it.
+     Keeping a total in one place and its parts in another is how the two drift,
+     and a player whose competitions do not sum to his season is worse than no
+     breakdown at all. */
+  const COUNTED = ['apps', 'starts', 'minutes', 'goals', 'assists',
+                   'yellows', 'reds', 'motm', 'cleanSheets'];
+  let checkedPlayers = 0;
+  for (const id in game.save.states) {
+    const sn = game.save.states[id].season;
+    if (!sn?.apps) continue;
+    checkedPlayers++;
+    const rows = Object.values(sn.byComp || {});
+    for (const field of COUNTED) {
+      const parts = rows.reduce((a, r) => a + (r[field] || 0), 0);
+      check(parts === (sn[field] || 0),
+        `${field} does not add up for player ${id}: `
+        + `${parts} across competitions, ${sn[field] || 0} on the season`);
+    }
+    const sum = rows.reduce((a, r) => a + r.ratingSum, 0);
+    check(Math.abs(sum - sn.ratingSum) < 1e-6,
+      `rating total does not add up for player ${id}`);
+  }
+  check(checkedPlayers > 0, 'nobody had a season to break down by competition');
+
+  const mineComps = new Map();
+  for (const p of squad) {
+    for (const [name, line] of Object.entries(p.live?.season.byComp || {})) {
+      const t = mineComps.get(name) || { apps: 0, goals: 0 };
+      t.apps += line.apps; t.goals += line.goals;
+      mineComps.set(name, t);
+    }
+  }
+  console.log(`  By competition (${checkedPlayers} players check out): `
+    + [...mineComps].map(([n, t]) => `${n} ${t.goals}g/${t.apps}app`).join('  ·  '));
+
   if (ended && season < SEASONS - 1) {
     game.startNextSeason();
     const after = game.mySquad();

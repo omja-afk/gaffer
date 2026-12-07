@@ -156,6 +156,15 @@ says −3 for morale, he is playing three points below himself for exactly that
 reason. The damping matters: a man at 70% condition is not 70% of a footballer,
 and an earlier version that forgot this reported Van Dijk as a 60.
 
+**Stats are kept by competition**, not pooled. Every counting stat goes through
+one function that credits the season line and the competition line together,
+because a total kept in one place and its parts in another is how the two end
+up disagreeing — and a player whose competitions do not add up to his season is
+worse than no breakdown at all. `season_check` asserts the sum on every player
+with a season, every season it plays. Fifteen goals is a different fifteen
+depending on where they came from, and the squad screen, the leaderboards and
+the profile can all be scoped to one competition now.
+
 **Squad roles** are a setting, not a label: Crucial, Important, Rotation,
 Sporadic, Surplus. Each carries the share of minutes that promise implies. Tell
 a player he is crucial and leave him out and his morale says so; tell him he is

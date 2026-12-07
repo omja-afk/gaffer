@@ -5,11 +5,12 @@ import { h, icon } from '../../core/dom.js';
 import { money, wage, ovrClass, pct } from '../../core/fmt.js';
 import { ATTR_GROUPS, ATTR_LABELS } from '../../core/data.js';
 import { attrValue } from '../../game/development.js';
-import { portrait, flag, crest, ovrPill, posPill, meter, modal, closeModal, toast, sixValues, ratingWord }
+import { portrait, flag, crest, ovrPill, posPill, meter, modal, closeModal, toast, sixValues, ratingWord, matchRatingColour }
   from '../components.js';
 import { avgRating, happiness, renewalDemand, TRAINING, contractExpiring,
          ovrBreakdown, formLabel, moraleLabel, sharpnessLabel, conditionLabel,
-         squadRoleOf, SQUAD_ROLES } from '../../game/progress.js';
+         squadRoleOf, SQUAD_ROLES, competitionRows, unattributedApps }
+  from '../../game/progress.js';
 import { fitRating, fitLabel, FORMATIONS, placementOf, assignTo }
   from '../../game/tactics.js';
 
@@ -193,6 +194,7 @@ function seasonPanel(app, p) {
         cell('Apps', s.apps), cell('Goals', s.goals), cell('Assists', s.assists),
         cell('Cards', `${s.yellows}/${s.reds}`),
         cell('Avg', s.apps ? avgRating(s).toFixed(2) : '—')),
+      competitionTable(s),
       h('div', { style: { marginTop: '12px' } },
         h('div.tiny.muted.up', { style: { marginBottom: '4px' } }, 'Match fitness'),
         meter(p.live.fitness),
@@ -200,6 +202,43 @@ function seasonPanel(app, p) {
         meter(p.live.sharpness),
         h('div.tiny.muted.up', { style: { margin: '8px 0 4px' } }, 'Morale'),
         meter(p.live.morale))));
+}
+
+/**
+ * The season split by competition.
+ *
+ * A striker on fifteen goals is a different player depending on whether four
+ * of them came in the Champions League or all fifteen came against the bottom
+ * six, and the single season line could not tell you which.
+ */
+function competitionTable(season) {
+  const rows = competitionRows(season);
+  if (!rows.length) return null;
+  const missing = unattributedApps(season);
+
+  const head = h('div.comprow.comphead',
+    h('span', 'Competition'),
+    h('b', 'APP'), h('b', 'GLS'), h('b', 'AST'), h('b', 'CS'), h('b', 'AVG'));
+
+  return h('div.comps', { style: { marginTop: '14px' } },
+    h('div.tiny.muted.up', { style: { marginBottom: '6px' } }, 'By competition'),
+    head,
+    rows.map((r) => h('div.comprow',
+      h('span', { title: r.name }, r.name),
+      h('b', String(r.apps)), h('b', String(r.goals)), h('b', String(r.assists)),
+      h('b', String(r.cleanSheets)),
+      h('b', { style: { color: matchRatingColour(r.avg) } },
+        r.apps ? r.avg.toFixed(2) : '—'))),
+    missing
+      ? h('p.tiny.muted', { style: { marginTop: '7px', lineHeight: 1.5 } },
+          missing === 1
+            ? '1 earlier appearance is counted in the season above but not '
+              + 'broken down — it was played before this career kept stats by '
+              + 'competition.'
+            : `${missing} earlier appearances are counted in the season above `
+              + 'but not broken down — they were played before this career kept '
+              + 'stats by competition.')
+      : null);
 }
 
 function contractPanel(app, p, isMine) {

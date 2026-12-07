@@ -60,7 +60,9 @@ rail on the left.
   how fast they grow.
 - **Stats** — your squad's season, the division's leaderboards (scorers, assists,
   ratings, man of the match, clean sheets, bookings), and how the team plays home
-  against away.
+  against away — each scopeable to **one competition** or all of them. Every
+  player's profile carries the same split: league, cup and the rest, with
+  appearances, goals, assists, clean sheets and average rating per competition.
 - **Calendar** — the season as a month grid, with the transfer window tinted across
   the block and results coloured in. The flat fixture list is a tab on it.
 - **Table** — the division, the cup bracket, results.

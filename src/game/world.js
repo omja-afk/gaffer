@@ -21,7 +21,7 @@ import {
 } from './season.js';
 import {
   initPlayerState, dailyTick, applyMatchToPlayer, weeklyDevelopment, revalue,
-  conditionOf, isAvailable, blankSeason, avgRating, trainingById, happiness,
+  conditionOf, isAvailable, blankSeason, avgRating, trainingById, happiness, credit,
   contractExpiring, renewalDemand,
 } from './progress.js';
 import {
@@ -530,7 +530,9 @@ export class Game {
 
     // Man of the match: the engine picks one every game and nothing used to
     // record it, so the number sat at zero for every player forever.
-    if (res.motm && s.states[res.motm.id]) s.states[res.motm.id].season.motm++;
+    if (res.motm && s.states[res.motm.id]) {
+      credit(s.states[res.motm.id].season, res.competition, 'motm');
+    }
 
     // Player state, but only for squads we actually track.
     for (const side of ['home', 'away']) {
@@ -542,11 +544,11 @@ export class Game {
       for (const line of res.players[side]) {
         const ps = s.states[line.id];
         if (!ps) continue;
-        applyMatchToPlayer(ps, line, this.rng);
+        applyMatchToPlayer(ps, line, this.rng, res.competition);
         if (conceded === 0 && line.minutes >= 60) {
           const pos = line.slot || this.base(line.id)?.pos;
           if (pos && (pos === 'GK' || /^(CB|LB|RB|LWB|RWB)$/.test(pos))) {
-            ps.season.cleanSheets++;
+            credit(ps.season, res.competition, 'cleanSheets');
           }
         }
         if (line.injured && line.injuryDays > 0 && clubId === me) {

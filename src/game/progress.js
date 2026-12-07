@@ -69,12 +69,89 @@ export function initPlayerState(p, rng) {
   };
 }
 
-export const blankSeason = () => ({
+/* One set of counting stats. The same shape is used for a whole season and for
+ * each competition inside it, so a single function can credit both and they
+ * cannot drift apart. */
+export const blankLine = () => ({
   apps: 0, starts: 0, minutes: 0, goals: 0, assists: 0,
   ratingSum: 0, yellows: 0, reds: 0, motm: 0, cleanSheets: 0,
 });
 
-export const avgRating = (s) => (s.apps ? s.ratingSum / s.apps : 0);
+export const blankSeason = () => ({ ...blankLine(), byComp: {} });
+
+export const avgRating = (s) => (s && s.apps ? s.ratingSum / s.apps : 0);
+
+/* ---------------------------------------------------- per competition */
+
+/**
+ * The competition a fixture belongs to.
+ *
+ * Cup fixtures carry the round in their name — "FA Cup · Quarter-Finals" — and
+ * a player's record is kept by competition, not by round, or a cup run would
+ * come out as five separate one-game competitions.
+ */
+export const competitionKey = (name) =>
+  String(name || '').split(' · ')[0].trim() || 'League';
+
+/** A competition's line inside a season, created the first time it is needed. */
+export function compLine(season, competition) {
+  if (!season || !competition) return null;
+  const by = (season.byComp || (season.byComp = {}));
+  const key = competitionKey(competition);
+  return (by[key] || (by[key] = blankLine()));
+}
+
+/**
+ * Credit a counting stat to the season and to the competition within it.
+ *
+ * Every increment goes through here. Writing the season total in one place and
+ * the competition line in another is how the two end up disagreeing, and a
+ * player whose competition rows do not add up to his season is worse than no
+ * breakdown at all.
+ */
+export function credit(season, competition, field, n = 1) {
+  if (!season) return;
+  season[field] = (season[field] || 0) + n;
+  const line = compLine(season, competition);
+  if (line) line[field] = (line[field] || 0) + n;
+}
+
+/**
+ * The season's competitions, best first, as rows to print.
+ *
+ * Careers that were being played before stats were split keep their totals and
+ * start the breakdown from the next match, which is why a row can add up to
+ * less than the season line above it.
+ */
+export function competitionRows(season) {
+  if (!season?.byComp) return [];
+  return Object.entries(season.byComp)
+    .filter(([, l]) => l.apps > 0)
+    .map(([name, l]) => ({ name, ...l, avg: avgRating(l) }))
+    .sort((a, b) => b.apps - a.apps);
+}
+
+/* An empty line, for a competition a player has not appeared in. Frozen so a
+ * caller cannot write to the shared blank by accident. */
+export const EMPTY_LINE = Object.freeze(blankLine());
+
+/**
+ * One competition's line out of a season, or the whole season for 'all'.
+ *
+ * Returns the empty line rather than null for a competition the player has not
+ * featured in, so a table can read `.goals` off it without a guard on every
+ * column.
+ */
+export function lineFor(season, comp) {
+  if (!season) return EMPTY_LINE;
+  if (!comp || comp === 'all') return season;
+  return (season.byComp || {})[competitionKey(comp)] || EMPTY_LINE;
+}
+
+/** How much of the season is missing from the breakdown, for saves predating it. */
+export const unattributedApps = (season) =>
+  Math.max(0, (season?.apps || 0)
+    - competitionRows(season).reduce((a, r) => a + r.apps, 0));
 
 /* --------------------------------------------------------- squad status */
 
@@ -209,7 +286,7 @@ export function dailyTick(ps, rng, ctx) {
 
 /* ------------------------------------------------------- after a match */
 
-export function applyMatchToPlayer(ps, line, rng) {
+export function applyMatchToPlayer(ps, line, rng, competition) {
   const played = line.minutes > 0;
   if (!played) {
     ps.sharpness = clamp(ps.sharpness - 0.015, 0.1, 1);
@@ -218,14 +295,15 @@ export function applyMatchToPlayer(ps, line, rng) {
   }
 
   const s = ps.season;
-  s.apps++;
-  if (!line.cameOn) s.starts++;
-  s.minutes += line.minutes;
-  s.goals += line.goals;
-  s.assists += line.assists;
-  s.ratingSum += line.rating;
-  s.yellows += line.yellow >= 1 ? 1 : 0;
-  s.reds += line.red ? 1 : 0;
+  const c = competition;
+  credit(s, c, 'apps');
+  if (!line.cameOn) credit(s, c, 'starts');
+  credit(s, c, 'minutes', line.minutes);
+  credit(s, c, 'goals', line.goals);
+  credit(s, c, 'assists', line.assists);
+  credit(s, c, 'ratingSum', line.rating);
+  if (line.yellow >= 1) credit(s, c, 'yellows');
+  if (line.red) credit(s, c, 'reds');
   ps.career.apps++;
   ps.career.goals += line.goals;
   ps.career.assists += line.assists;

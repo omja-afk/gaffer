@@ -11,7 +11,7 @@ import { h } from '../../core/dom.js';
 import { money, ordinal } from '../../core/fmt.js';
 import { crest, portrait, panel, pageHead, ovrPill, posPill, dataTable,
          statStrip, subTabs, formRun } from '../components.js';
-import { avgRating } from '../../game/progress.js';
+import { avgRating, lineFor, competitionKey } from '../../game/progress.js';
 import { standings, positionOf } from '../../game/season.js';
 import { openPlayer } from './player.js';
 
@@ -19,45 +19,82 @@ export function renderStats(app) {
   const g = app.game;
   const me = g.save.manager.clubId;
   const tab = app.statsTab || (app.statsTab = 'squad');
+  const comp = app.statsComp || (app.statsComp = 'all');
   const row = g.save.table[me];
 
-  const mine = g.save.results.filter((r) => r.mine);
+  const all = g.save.results.filter((r) => r.mine);
+  const mine = comp === 'all' ? all
+    : all.filter((r) => competitionKey(r.competition) === comp);
   const scored = mine.reduce((a, r) => a + (r.homeId === me ? r.hg : r.ag), 0);
   const conceded = mine.reduce((a, r) => a + (r.homeId === me ? r.ag : r.hg), 0);
   const cleanSheets = mine.filter((r) => (r.homeId === me ? r.ag : r.hg) === 0).length;
 
   const squad = g.mySquad();
-  const topScorer = squad.slice().sort((a, b) =>
-    (b.live?.season.goals ?? 0) - (a.live?.season.goals ?? 0))[0];
+  const L = (p) => lineFor(p.live?.season, comp);
+  const topScorer = squad.slice().sort((a, b) => L(b).goals - L(a).goals)[0];
+  const topGoals = topScorer ? L(topScorer).goals : 0;
+  const scope = comp === 'all' ? 'all competitions' : comp;
 
   return h('div',
     pageHead('Statistics', `${g.seasonLabel} · ${g.club.name}`),
 
     statStrip(
-      ['Played', String(mine.length), null, 'all competitions'],
+      ['Played', String(mine.length), null, scope],
       ['Scored', String(scored), 'var(--good)',
         mine.length ? `${(scored / mine.length).toFixed(2)} a game` : null],
       ['Conceded', String(conceded), conceded > scored ? 'var(--red)' : null,
         mine.length ? `${(conceded / mine.length).toFixed(2)} a game` : null],
       ['Clean sheets', String(cleanSheets), null,
         mine.length ? `${Math.round((cleanSheets / mine.length) * 100)}% of games` : null],
-      ['Top scorer', topScorer?.live?.season.goals
-        ? `${topScorer.live.season.goals}` : '—', 'var(--gold)',
-        topScorer?.live?.season.goals ? topScorer.name : 'nobody yet']),
+      ['Top scorer', topGoals ? String(topGoals) : '—', 'var(--gold)',
+        topGoals ? topScorer.name : 'nobody yet']),
 
     subTabs(tab, (id) => { app.statsTab = id; app.refresh(); },
       [['squad', 'My squad'], ['leaders', 'League leaders'], ['team', 'Team']]),
 
-    tab === 'squad' ? squadStats(app, squad)
-      : tab === 'leaders' ? leaderBoards(app)
+    tab === 'team' ? null : compPicker(app, comp),
+
+    tab === 'squad' ? squadStats(app, squad, comp)
+      : tab === 'leaders' ? leaderBoards(app, comp)
       : teamStats(app, mine, row));
+}
+
+/* -------------------------------------------------------- competitions */
+
+/**
+ * Which competition the numbers below are about.
+ *
+ * A striker on fifteen goals is a different player depending on where they
+ * came from, and every board on this screen used to pool the lot while the
+ * footnote claimed they were league only.
+ */
+function compPicker(app, comp) {
+  const g = app.game;
+  const names = ['all', g.league.name,
+    ...Object.values(g.save.cups || {}).map((c) => c.name)];
+  // Anything the save has results for that is not already listed — a cup from
+  // an older season, say — rather than silently dropping those appearances.
+  for (const r of g.save.results) {
+    const k = competitionKey(r.competition);
+    if (k && !names.includes(k)) names.push(k);
+  }
+  if (names.length <= 2) return null;
+
+  return h('div', { style: { display: 'flex', gap: '5px', flexWrap: 'wrap',
+                             margin: '12px 0 2px' } },
+    names.map((n) => h(`button.btn.sm${comp === n ? '.on' : ''}`, {
+      onclick: () => { app.statsComp = n; app.refresh(); },
+    }, n === 'all' ? 'All competitions' : n)));
 }
 
 /* ------------------------------------------------------------ my squad */
 
-function squadStats(app, squad) {
+function squadStats(app, squad, comp) {
   const g = app.game;
-  const played = squad.filter((p) => (p.live?.season.apps ?? 0) > 0);
+  // One reader for the whole table: the season total, or just this
+  // competition's slice of it.
+  const L = (p) => lineFor(p.live?.season, comp);
+  const played = squad.filter((p) => L(p).apps > 0);
 
   const cols = [
     { key: 'pos', label: 'Pos', width: '52px', value: (p) => p.pos,
@@ -68,46 +105,42 @@ function squadStats(app, squad) {
         h('div', h('div', { style: { fontWeight: 600 } }, p.name),
           h('div.tiny.muted', `${p.live?.age ?? p.age} · ${p.ovr} ovr`))) },
     { key: 'apps', label: 'Apps', width: '60px', align: 'right',
-      value: (p) => p.live?.season.apps ?? 0,
-      render: (p) => h('span.num', `${p.live?.season.apps ?? 0}`
-        + (p.live?.season.starts != null
-            ? ` (${p.live.season.starts})` : '')) },
+      value: (p) => L(p).apps,
+      render: (p) => h('span.num', `${L(p).apps} (${L(p).starts})`) },
     { key: 'mins', label: 'Mins', width: '62px', align: 'right',
-      value: (p) => p.live?.season.minutes ?? 0,
-      render: (p) => h('span.num', String(p.live?.season.minutes ?? 0)) },
+      value: (p) => L(p).minutes,
+      render: (p) => h('span.num', String(L(p).minutes)) },
     { key: 'goals', label: 'Goals', width: '58px', align: 'right',
-      value: (p) => p.live?.season.goals ?? 0,
-      render: (p) => h('span.num', { style: { color: (p.live?.season.goals ?? 0) > 0
-        ? 'var(--good)' : 'var(--ink-3)' } }, String(p.live?.season.goals ?? 0)) },
+      value: (p) => L(p).goals,
+      render: (p) => h('span.num', { style: { color: L(p).goals > 0
+        ? 'var(--good)' : 'var(--ink-3)' } }, String(L(p).goals)) },
     { key: 'assists', label: 'Assists', width: '66px', align: 'right',
-      value: (p) => p.live?.season.assists ?? 0,
-      render: (p) => h('span.num', String(p.live?.season.assists ?? 0)) },
+      value: (p) => L(p).assists,
+      render: (p) => h('span.num', String(L(p).assists)) },
     { key: 'rating', label: 'Rating', width: '66px', align: 'right',
-      value: (p) => (p.live?.season.apps ? avgRating(p.live.season) : 0),
+      value: (p) => avgRating(L(p)),
       render: (p) => {
-        const r = p.live?.season.apps ? avgRating(p.live.season) : 0;
+        const r = avgRating(L(p));
         return h('span.num', {
           style: { color: r >= 7.2 ? 'var(--good)' : r >= 6.7 ? 'var(--r-good)'
                    : r > 0 ? 'var(--ink-2)' : 'var(--ink-3)' },
         }, r ? r.toFixed(2) : '—');
       } },
     { key: 'motm', label: 'MOTM', width: '60px', align: 'right',
-      value: (p) => p.live?.season.motm ?? 0,
-      render: (p) => h('span.num', String(p.live?.season.motm ?? 0)) },
+      value: (p) => L(p).motm,
+      render: (p) => h('span.num', String(L(p).motm)) },
     { key: 'cards', label: 'Cards', width: '72px', align: 'right',
-      value: (p) => (p.live?.season.yellows ?? 0) + (p.live?.season.reds ?? 0) * 10,
+      value: (p) => L(p).yellows + L(p).reds * 10,
       render: (p) => h('div', { style: { display: 'flex', gap: '4px',
                                          justifyContent: 'flex-end' } },
-        (p.live?.season.yellows ?? 0)
-          ? h('span.card-pip.y', String(p.live.season.yellows)) : null,
-        (p.live?.season.reds ?? 0)
-          ? h('span.card-pip.r', String(p.live.season.reds)) : null,
-        !(p.live?.season.yellows || p.live?.season.reds)
+        L(p).yellows ? h('span.card-pip.y', String(L(p).yellows)) : null,
+        L(p).reds ? h('span.card-pip.r', String(L(p).reds)) : null,
+        !(L(p).yellows || L(p).reds)
           ? h('span.num', { style: { color: 'var(--ink-3)' } }, '—') : null) },
   ];
 
   return h('div.panel',
-    h('h3', h('span', 'Season so far'), h('div.grow'),
+    h('h3', h('span', comp === 'all' ? 'Season so far' : comp), h('div.grow'),
       h('span.muted.tiny', `${played.length} of ${squad.length} have featured`)),
     dataTable(squad, cols, {
       sortKey: 'mins', sortDir: -1,
@@ -118,23 +151,24 @@ function squadStats(app, squad) {
 
 /* ------------------------------------------------------ league leaders */
 
-function leaderBoards(app) {
+function leaderBoards(app, comp) {
   const g = app.game;
   const me = g.save.manager.clubId;
+  const L = (p) => lineFor(p.live?.season, comp);
 
   // Everyone in the division, which is the scope that is actually simulated
   // player by player.
   const pool = [];
   for (const cid of g.save.leagueClubs) {
     for (const p of g.roster(cid)) {
-      if (!p.live?.season.apps) continue;
+      if (!L(p).apps) continue;
       pool.push({ ...p, clubId: cid });
     }
   }
 
   const board = (title, pick, fmt, minApps = 1) => {
     const rows = pool
-      .filter((p) => p.live.season.apps >= minApps && pick(p) > 0)
+      .filter((p) => L(p).apps >= minApps && pick(p) > 0)
       .sort((a, b) => pick(b) - pick(a))
       .slice(0, 10);
     return panel(title, rows.length
@@ -157,19 +191,26 @@ function leaderBoards(app) {
 
   return h('div',
     h('div.grid.g2',
-      board('Top scorers', (p) => p.live.season.goals, (v) => String(v)),
-      board('Most assists', (p) => p.live.season.assists, (v) => String(v))),
+      board('Top scorers', (p) => L(p).goals, (v) => String(v)),
+      board('Most assists', (p) => L(p).assists, (v) => String(v))),
     h('div.grid.g2', { style: { marginTop: '14px' } },
-      board('Best average rating', (p) => avgRating(p.live.season),
-        (v) => v.toFixed(2), 5),
-      board('Man of the match', (p) => p.live.season.motm, (v) => String(v))),
+      board('Best average rating', (p) => avgRating(L(p)), (v) => v.toFixed(2), 5),
+      board('Man of the match', (p) => L(p).motm, (v) => String(v))),
     h('div.grid.g2', { style: { marginTop: '14px' } },
-      board('Clean sheets', (p) => p.live.season.cleanSheets, (v) => String(v)),
-      board('Most booked', (p) => p.live.season.yellows, (v) => String(v))),
+      board('Clean sheets', (p) => L(p).cleanSheets, (v) => String(v)),
+      board('Most booked', (p) => L(p).yellows, (v) => String(v))),
+    /* The old version of this line said these boards covered the league only.
+       They never did — they pooled every competition — which is exactly the
+       sort of quiet disagreement between a number and its caption that makes a
+       whole screen untrustworthy. They are scoped properly now, and the
+       caption says what is actually in them. */
     h('p.tiny.muted', { style: { marginTop: '14px', lineHeight: 1.6 } },
-      `These cover ${g.league.name} only. The rest of the world is simulated as a `
-      + 'transfer market rather than match by match, so there are no per-player '
-      + 'numbers to rank outside the division you manage.'));
+      (comp === 'all'
+        ? 'Every competition your division has played, pooled. '
+        : `${comp} only. `)
+      + `These rank players from ${g.league.name}: the rest of the world is `
+      + 'simulated as a transfer market rather than match by match, so there '
+      + 'are no per-player numbers to rank outside the division you manage.'));
 }
 
 /* ---------------------------------------------------------------- team */
