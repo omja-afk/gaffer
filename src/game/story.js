@@ -137,13 +137,31 @@ export function pressQuestion(g, phase, fixture) {
   const pressure = losses || g.save.warned;
   if (!(derby || cup || early || heavy || pressure || (g.save.pressFrequency === 'frequent' && (injury || transfer)))) return null;
   const topic = phase === 'post' ? `${home.name} ${fixture.hg}–${fixture.ag} ${away.name}` : derby || fixture.competition;
-  const question = phase === 'post' ? `After ${topic}, what will you tell the players?`
+  let question = phase === 'post' ? `After ${topic}, what will you tell the players?`
     : derby ? `How will you manage the pressure of the ${derby}?`
     : pressure ? `With results under scrutiny, how will your side respond against ${opp.name}?`
     : transfer ? `Will rival interest in ${g.base(transfer.playerId).name} distract the squad against ${opp.name}?`
     : injury ? `How will you approach ${opp.name} without ${injury.name}?`
     : `What do you expect from your side against ${opp.name} in the ${fixture.competition}?`;
-  return {key,topic,question};
+  let playerId;
+  if(phase==='post') {
+    const report=g.save.lastMatchReport;
+    if(report?.day===fixture.day && report.season===g.seasonLabel && report.homeId===home.id && report.awayId===away.id) {
+      const side=home.id===g.club.id?'home':'away', lines=report.players?.[side] || [];
+      const moments=[];
+      for(const e of report.events || []) {
+        if(e.type==='goal' && e.data?.side===side)moments.push([e.data.scorer, name=>name+' scored in minute '+e.minute+'. What made that chance possible?']);
+        if(e.type==='sub' && lines.some(p=>p.id===e.data?.on))moments.push([e.data.on,name=>'You sent '+name+' on in minute '+e.minute+'. What did you want to change?']);
+        if(e.type==='save' && e.data?.missedPenalty && lines.some(p=>p.id===e.data.missedPenalty))moments.push([e.data.missedPenalty,name=>name+' had a penalty saved in minute '+e.minute+'. What will you say to them?']);
+      }
+      if(report.motm?.side===side)moments.push([report.motm.id,name=>name+' was player of the match with a '+report.motm.rating.toFixed(1)+' rating. What stood out?']);
+      if(moments.length) {
+        const [id,ask]=moments[Math.abs(fixture.day+report.homeGoals+report.awayGoals)%moments.length];
+        if(g.base(id)){playerId=id;question=ask(g.base(id).name);}
+      }
+    }
+  } else if(!derby && !pressure) playerId=transfer?.playerId || injury?.id;
+  return {key,topic,question,playerId};
 }
 
 export function answerPress(g, press, choice) {

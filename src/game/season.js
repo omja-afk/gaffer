@@ -209,7 +209,9 @@ export function closeCupRound(cup) {
   return true;
 }
 
-export const cupRoundName = (cup) => cup.roundNames[cup.round] || 'Final';
+export const cupRoundName = (cup,round=cup.round) => round<0 ?
+  ['First qualifying round','Second qualifying round','Third qualifying round','Qualifying play-offs'][Math.floor((round+8)/2)]+' · '+(round%2?'Second leg':'First leg') :
+  cup.roundNames[round] || 'Final';
 
 /* ------------------------------------------------------------- calendar */
 
@@ -232,11 +234,15 @@ export function buildCalendar(leagueRounds, cups, rng, year, friendlies = []) {
   const july = year == null ? 0 : new Date(Date.UTC(year, 6, 1)).getUTCDay();
   let day = year == null ? 44 : 42 + (6 - (july + 42) % 7 + 7) % 7;
   const weekends = day;
-  for (const f of friendlies) add(f.day, f);
+
   const european = cups.filter(c => c.europe);
   for (const cup of european) cup.dates.forEach((on,round) => {
     for (const d of on) add(d,{type:'cup',cup:cup.id,round});
   });
+  for (const cup of european) (cup.qualDates || []).forEach((dates,index)=>{
+    for (const d of dates) add(d,{type:'cup',cup:cup.id,round:index-8});
+  });
+  for (const f of friendlies) add(f.day, f);
   let week = 0;
   const leagueDays = [];
   for (let r = 0; r < leagueRounds.length; r++) {

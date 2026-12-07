@@ -57,7 +57,7 @@ export function renderPreMatch(app) {
     venueBand(g,pm),
     h('div.brief-actions',
       h('button.btn-advance.match',{onclick:()=>app.kickoff()},given?'Kick off':'Kick off without a word',icon('play')),
-      conference ? h('button.btn',{onclick:()=>modal({title:'Press conference',body:conference})},'Meet the press') : null,
+      conference ? h('button.btn',{onclick:()=>{modal({title:'Press conference',size:'wide',body:conference});conference.activateMedia();}},'Meet the press') : null,
       ['home','away'].map((side,i)=>h('label.strip-choice',h('i',{style:{background:colours[side].kit}}),
         h('span',(i?away:home).name),h('select',{'aria-label':(i?away:home).name+' strip',onchange:e=>{
           (pm.kitSelection ||= {})[side]=e.target.value;app.autosave();app.refresh();

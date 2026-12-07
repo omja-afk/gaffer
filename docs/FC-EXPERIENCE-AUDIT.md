@@ -262,3 +262,15 @@ The starting release was `aca685d`. An existing Spurs career and the saved-caree
 The [browser playthrough](../tools/career_browser.html) runs 94 assertions at each of 1280 × 720 and 1440 × 900, and 89 at each of 820 × 1180 and 390 × 844. Screenshot review found clipped entry titles and a fixture action extending past its card on narrower layouts. Both have regression assertions. The browser harness uses an isolated career and never writes to the player’s save slots.
 
 The model suite includes 3,500 calibration matches, three full seasons per edition and all five European tournaments played to a winner. The [notebook](FC27-NOTES.md#9-known-rough-edges) records coverage boundaries for the competition calendar, kit colours, honours, crowds, weather and historical observations.
+
+
+### Squad and media follow-up
+
+The Leicester team sheet separates each portrait, name and fitness meter. Squad Hub exposes youngest-first and oldest-first ordering across the roster views. Selecting a player retains the active order. [Leicester team sheet](career-audit/leicester-team-sheet.jpg) · [Squad sorted by age](career-audit/squad-age.jpg) · [European qualifying](career-audit/europe-qualifying.jpg)
+
+| Interview | Previous release | Updated scene |
+|---|---|---|
+| Pre-match press conference | [Before](career-audit/before-press-room.jpg) | [After](career-audit/after-press-room.jpg) |
+| Post-match mixed zone | [Before](career-audit/before-mixed-zone.jpg) | [After](career-audit/after-mixed-zone.jpg) |
+
+Both comparisons use a 1280 × 720 browser. The updated mixed-zone camera shows the reporter, the manager, both crests and the final score. The question names the goalkeeper introduced in the 45th minute of the replay. The browser checks verify numerical age ordering, media loading, muted sound, motion settings, failed photo fallbacks and applied answer consequences.

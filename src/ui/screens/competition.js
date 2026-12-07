@@ -20,7 +20,15 @@ export function renderTable(app) {
   const size = rows.length;
 
   const places=cups.flatMap(c=>Array(c.berths || 0).fill(c.name));
-  const zone=i=>places[i] || (i>=size-3?'Relegation':'');
+  const earned=g.save.nextEuropeAccess?.awards;
+  const zone=i=>(earned?g.save.cups[earned[rows[i].clubId]?.cup]?.name:places[i]) || (i>=size-3?'Relegation':'');
+  const access=g.save.nextEuropeAccess || g.save.europeAccess;
+  const accessPanel=access && panel(g.save.nextEuropeAccess?'Next season’s European places':'European places earned last season',
+    h('div.panel-body',rows.filter(r=>g.save.cups[access.awards[r.clubId]?.cup]).map(r=>{
+      const ticket=access.awards[r.clubId], cup=g.save.cups[ticket.cup];
+      return h('p',h('strong',g.data.clubById.get(r.clubId).name), ' · '+cup.name+' · '+
+        (ticket.stage===4?'Direct entry':cupRoundName(cup,-8+2*ticket.stage).split(' · ')[0])+' · '+ticket.reason);
+    })));
   const zoneColour={'Champions League':'#67a2ff','Europa League':'#ffad63','Conference League':'#59e4a3',Relegation:'var(--red)','':'transparent'};
   const started=rows.some(r=>r.p);
   const table = h('table.tbl',
@@ -73,7 +81,7 @@ export function renderTable(app) {
     })(),
     h('div.grid.g-main',
       h('div.panel', table),
-      h('div.grid', Object.values(g.save.cups).map((cup) => cupPanel(app, cup)), legend(places,zoneColour))));
+      h('div.grid', accessPanel, Object.values(g.save.cups).map((cup) => cupPanel(app, cup)), legend(earned?rows.map((_,i)=>zone(i)).filter(n=>n && n!=='Relegation'):places,zoneColour))));
 }
 
 function legend(places,colours) {
@@ -81,7 +89,7 @@ function legend(places,colours) {
     style: { display: 'flex', alignItems: 'center', gap: '9px', padding: '4px 0' },
   }, h('span', { style: { width: '3px', height: '14px', background: colour, borderRadius: '2px' } }),
      h('span.tiny.dim', text));
-  return panel('Key', h('div.panel-body',
+  return panel('European places and relegation', h('div.panel-body',
     [...new Set(places)].map(name=>line(colours[name],name+' · '+places.filter(v=>v===name).length+' places')),
     line('var(--red)', 'Relegation')));
 }
@@ -147,7 +155,8 @@ function europeanScreen(app,cup,tabs) {
   const round=app.cupViewRound ?? current;
   const fixtures=cup.results.find(r=>r.round===round)?.ties || cupFixtures(cup,round);
   const draw = h('select',{ 'aria-label':'Competition round',onchange:e => {app.cupViewRound=Number(e.target.value);app.refresh();}},
-    cup.roundNames.map((name,i)=>h('option',{value:String(i),selected:i===round},name)));
+    [...(cup.qualDates || []).map((_,i)=>i-8),...cup.roundNames.map((_,i)=>i)].map(i=>h('option',{value:String(i),selected:i===round},cupRoundName(cup,i))));
+  const summer=cup.qualDates && (cup.round<0 || cup.awaitingMain);
   const rules=cup.classic ? 'Group winners and runners-up advance. '+(cup.id==='champions' ? 'Third place enters the Europa League.' : 'Eight Champions League third-place teams join the round of 32.') :
     '1–8 advance to the round of 16. 9–24 enter the two-leg play-offs. 25–36 are eliminated.';
   const tables=groups.map(group => panel(group ? 'Group '+String.fromCharCode(64+group) : 'League phase standings',
@@ -157,13 +166,13 @@ function europeanScreen(app,cup,tabs) {
         h('td',h('span.euro-team',crest(club(r.clubId),20),club(r.clubId).name)),
         ...[r.p,r.w,r.d,r.l,r.gf-r.ga,r.pts].map(v=>h('td.num',String(v))))))))));
   const ties=fixtures.map(t => h('div.euro-tie'+([t.home,t.away].includes(g.club.id)?'.mine':''),
-    h('small',fmtDate(g.startYear,t.day,'short')),h('span',club(t.home).name),
+    h('small',fmtDate(g.startYear,t.day,'short')+(t.path?' · '+t.path:'')),h('span',club(t.home).name),
     h('b',t.played ? t.homeGoals+'–'+t.awayGoals : 'v'),h('span',club(t.away).name),
     t.aggregate ? h('small.euro-verdict',(t.neutral?'Final':'Agg. '+t.aggregate.join('–'))+
       (t.extraTime?' · aet':'')+(t.shootout?' · pens '+t.shootout.join('–'):'')+' · '+club(t.winner).name) : null));
   return h('div',pageHead(cup.name,g.seasonLabel),tabs,
-    h('p.euro-rules',rules),cup.winner ? h('h2','Winners · '+club(cup.winner).name) : null,
-    h('div.euro-layout',h('div.grid',tables),panel('Fixtures & results',h('div.panel-body',draw,
+    h('p.euro-rules',summer?'Two legs decide each qualifying tie. '+(cup.classic?'Away goals apply before extra time.':'A level aggregate goes to extra time and penalties.') : rules),cup.winner ? h('h2','Winners · '+club(cup.winner).name) : null,
+    h('div.euro-layout',h('div.grid',summer ? panel('Direct entrants', h('div.panel-body',h('p','The main draw follows the qualifying play-offs.'),cup.directEntries.map(id=>h('span.euro-team',crest(club(id),18),club(id).name)))) : tables),panel('Fixtures & results',h('div.panel-body',draw,
       ties.length ? ties : h('p.dim','Opponents are confirmed after the preceding round.')))));
 }
 
@@ -189,7 +198,7 @@ export function renderFixtures(app, opts = {}) {
         for (const t of cupFixtures(cup,e.round)) {
           if (t.played || (t.day!=null && t.day!==d)) continue;
           if (view === 'mine' && t.home !== me && t.away !== me) continue;
-          upcoming.push({ day: d, home: t.home, away: t.away, comp: cup.name+' · '+cup.roundNames[e.round] });
+          upcoming.push({ day: d, home: t.home, away: t.away, comp: cup.name+' · '+cupRoundName(cup,e.round) });
         }
       }
     }

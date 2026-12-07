@@ -1,4 +1,6 @@
-import { continentalFields, buildEurope, recordEuropeanResult, closeEuropeanRound, cupFixtures } from './europe.js';
+import { startQualifying, recordQualifier, finishQualifier } from './qualifying.js';
+import { nextAccess } from './euroaccess.js';
+import { recordEuropeanResult, closeEuropeanRound, cupFixtures } from './europe.js';
 import { negotiationDay } from './negotiation.js';
 import { storyTick, assessPromises, assessBoard } from './story.js';
 import { rivalry } from './clubdata.js';
@@ -195,19 +197,20 @@ export class Game {
 
   /* ------------------------------------------------------------- indexes */
 
-  setupSeason(rng, ranking) {
+  setupSeason(rng) {
     const s = this.save, me = s.manager.clubId;
-    s.calendarVersion = 3;
+    s.calendarVersion = 4;
     const opponents = s.leagueClubs.filter((id) => id !== me);
     const first = Math.floor(rng() * opponents.length);
     s.friendlies = [12, 26].map((day, i) => {
       const opp = opponents[(first + i) % opponents.length];
       return { day, type: 'friendly', competition: 'Pre-season friendly', home: i ? opp : me, away: i ? me : opp };
     });
-    for (const field of continentalFields(this.data, s.leagueClubs, ranking)) {
-      s.cups[field.id] = buildEurope(this.data,field,rng,s.seasonNo);
-      s.cups[field.id].berths = field.ids.filter((id) => s.leagueClubs.includes(id)).length;
-    }
+    startQualifying(this,rng);
+    const busy = new Set(Object.values(s.cups).flatMap(c=>(c.qualDates || []).flat()));
+    for (const friendly of s.friendlies) while (busy.has(friendly.day)) friendly.day++;
+    // The classic first qualifying legs begin in June.
+    s.day=Math.min(0,...[...busy].map(day=>day-1));
     drawCupRound(s.cups.domestic, rng);
     this.rebuildIndexes();
   }
@@ -217,7 +220,7 @@ export class Game {
     this.club = this.data.clubById.get(s.manager.clubId);
     this.league = this.data.leagueById.get(s.leagueId)
       || this.data.leagues.find((l) => l.id === s.leagueId);
-    for (const cup of Object.values(s.cups)) if (cup.europe && cup.round < cup.rounds.length) cup.rounds[cup.round] = cup.ties;
+    for (const cup of Object.values(s.cups)) if (cup.europe && cup.round >= 0 && cup.round < cup.rounds.length) cup.rounds[cup.round] = cup.ties;
     this.calendar = buildCalendar(s.fixtures, Object.values(s.cups), makeRng(s.seed),
       s.calendarVersion ? this.startYear : null, s.friendlies);
     this.youthById = new Map((s.youthPlayers || []).map((p) => [p.id, p]));
@@ -392,7 +395,7 @@ export class Game {
         if (!cup || cup.winner) continue;
         const tie = cupFixtures(cup,e.round).find((t) => (t.day == null || t.day === day) && !t.played && (t.home === me || t.away === me));
         if (tie) return { ...tie, type: 'cup', cup: e.cup,
-                          competition: `${cup.name} · ${cup.roundNames[e.round]}` };
+                          competition: `${cup.name} · ${cupRoundName(cup,e.round)}` };
       }
     }
     return null;
@@ -551,7 +554,7 @@ export class Game {
     const cup = this.save.cups[cupId];
     if (!cup || cup.winner) return;
     if (cup.round !== round) return;
-    if (!cup.ties.length) drawCupRound(cup, this.rng);
+    if (!cup.ties.length && !cup.europe) drawCupRound(cup, this.rng);
 
     const me = this.save.manager.clubId;
     for (const tie of cup.ties) {
@@ -573,6 +576,7 @@ export class Game {
     const cup = this.save.cups[cupId];
     if (!cup || cup.winner || !cup.ties.length || cup.ties.some((t) => !t.played)) return;
     const wasAlive = cup.alive.includes(this.save.manager.clubId);
+    if (cup.round<0) { finishQualifier(this,cup); return; }
     if (cup.europe) closeEuropeanRound(cup,this.save.cups,this.rng);
     else closeCupRound(cup);
     if (!cup.europe && !cup.winner && cup.alive.length > 1) drawCupRound(cup, this.rng);
@@ -719,7 +723,8 @@ export class Game {
     }
     if (meta.type === 'cup' && meta.cup) {
       const cup=s.cups[meta.cup];
-      if (cup.europe) recordEuropeanResult(cup,res); else recordCupResult(cup,res);
+      if (cup.round<0) recordQualifier(cup,res);
+      else if (cup.europe) recordEuropeanResult(cup,res); else recordCupResult(cup,res);
     }
 
     // Man of the match: the engine picks one every game and nothing used to
@@ -1378,8 +1383,10 @@ export class Game {
     const pos = positionOf(s.table, me);
     const size = s.leagueClubs.length;
     let outcome = leagueOutcome(pos, size);
-    const qualified = continentalFields(this.data, s.leagueClubs, standings(s.table).map((r) => r.clubId)).find((f) => f.ids.includes(me));
-    if (pos > 1 && qualified) outcome = {kind:'continental', label:qualified.name + ' qualification'};
+    s.nextEuropeAccess=nextAccess(this);
+    const ticket=s.nextEuropeAccess.awards[me];
+    const qualified=ticket && s.cups[ticket.cup];
+    if (pos > 1 && qualified) outcome = {kind:'continental', label:qualified.name + (ticket.stage===4 ? ' direct entry' : ' qualifying')};
     else if (!qualified && ['continental','secondary'].includes(outcome.kind)) outcome = {kind:'midtable', label:'Top-half finish'};
     const prize = prizeMoney(pos, size, this.league.tier ?? 0.5);
     const obj = s.clubs[me].objective;
@@ -1415,6 +1422,8 @@ export class Game {
   startNextSeason() {
     const s = this.save;
     const rng = this.rng;
+    s.europeAccess=s.nextEuropeAccess || nextAccess(this);
+    delete s.nextEuropeAccess;
     s.seasonReview = null;
     s.lastTalk = null;
     s.negotiations = [];
@@ -1462,7 +1471,6 @@ export class Game {
     runIntake(this, rng);
 
     // Fresh competitions.
-    const ranking = standings(s.table).map((r) => r.clubId);
     s.fixtures = buildFixtures(s.leagueClubs, rng);
     s.table = {};
     for (const cid of s.leagueClubs) {
@@ -1513,7 +1521,7 @@ export class Game {
       ranked.findIndex((r) => r.cid === s.manager.clubId) + 1, s.leagueClubs.length, diff,
       s.history.at(-1)?.position);
 
-    this.setupSeason(rng, ranking);
+    this.setupSeason(rng);
     this.autoSelect();
     s.rngState = rng.state();
     this.post('board', `${this.seasonLabel} — the brief`,

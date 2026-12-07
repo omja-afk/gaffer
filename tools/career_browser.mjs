@@ -13,7 +13,7 @@ const root = document.querySelector('#app');
 const log = [];
 const check = (ok, message) => { if (!ok) throw Error(message); log.push(message); };
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-const button = (label, parent = document) => [...parent.querySelectorAll('button')].find(b => label.test(b.textContent.trim()));
+const button = (label, parent = document) => [...parent.querySelectorAll('button')].find(b => label.test(b.textContent.trim()) || label.test(b.getAttribute('aria-label') || ''));
 const press = (label, parent) => {
   const el = button(label,parent);
   if (!el || el.disabled) throw Error('Missing enabled control ' + label);
@@ -36,6 +36,7 @@ async function scene(name) {
   await document.fonts.ready;
   // Let transient notifications finish before recording a still.
   await pause(['fulltime','halftime','match','transfers','academy','anfield'].includes(name) ? 3800 : 420);
+  if(name==='press-room' || name==='mixed-zone')await Promise.all([...document.querySelectorAll('.broadcast-interview img')].map(img=>img.decode().catch(()=>{})));
   document.body.dataset.scene=name;
   await new Promise(()=>{});
 }
@@ -117,6 +118,15 @@ async function run() {
   await scene('profile');
   for(const tab of ['Attributes','Season','Contract','Development']) {press(new RegExp('^'+tab+'$'),document.querySelector('.profile-nav'));check(!!document.querySelector('.profile-content').firstElementChild,'Player tab opens · '+tab);}
   close();
+  press(/^Squad Hub$/);
+  for (const dir of [1,-1]) {
+    const menu=root.querySelector('[aria-label="Squad order"]');menu.value=String(dir);menu.dispatchEvent(new Event('change'));
+    const head=root.querySelector('.hub-list th[aria-sort]'), col=head.cellIndex;
+    const ages=[...root.querySelectorAll('.hub-list tbody tr')].map(row=>Number(row.cells[col].textContent));
+    check(head.textContent.includes('Age') && ages.length===game.mySquad().length &&
+      ages.every((a,i)=>a>0 && (!i || dir*(a-ages[i-1])>=0)),'Squad ages sort '+(dir===1?'youngest':'oldest')+' first');
+    if(dir===1)await scene('squad-age');
+  }
   app.go('tactics');check(!!root.querySelector('.coaching-grid') && root.textContent.includes('Set pieces'),'Coaching, shape and set pieces open in Tactics');
   await scene('tactics');
   app.go('hub');
@@ -142,7 +152,22 @@ async function run() {
   check(root.querySelectorAll('.brief-columns>.panel').length===3 && !!root.querySelector('.mini-xi') && !root.querySelector('.btn-jump'),'Matchday shows three preparation areas and reserves advance for the fixture');
   check([...root.querySelectorAll('.talk')].every(b=>b.scrollHeight<=b.clientHeight+2),'Team-talk quotes fit their buttons');
   press(/^Meet the press$/);
-  check(document.querySelectorAll('.press-room button').length===3,'Press room offers three consequential replies'); press(/^Back the players$/);
+  const pre=document.querySelector('.press-room');
+  const onScreen=room=>{
+    const box=room.closest('.modal').getBoundingClientRect();
+    return box.left>=0 && box.right<=innerWidth+1 && room.scrollWidth<=room.clientWidth+1;
+  };
+  check(onScreen(pre),'Press conference stays inside the viewport');
+  await Promise.all([...pre.querySelectorAll('img')].map(img=>img.decode().catch(()=>{})));
+  check(pre.querySelectorAll('.interview-answer').length===3 && pre.querySelectorAll('[data-media=ready]').length===2,'Press scene shows the manager, correspondent and three replies');
+  check(!!button(/^Unmute sound$/,pre),'Interview starts muted by default');
+  await scene('press-room');
+  setSetting('mediaMotion',false);close();press(/^Meet the press$/);
+  check(!document.querySelector('.interview-stage').classList.contains('moving'),'Interview honours saved motion preference on reopening');
+  setSetting('mediaMotion',true); for(const img of document.querySelectorAll('.interview-stage img'))img.dispatchEvent(new Event('error'));
+  check(document.querySelectorAll('.interview-stage [data-media=unavailable]').length===2 && !document.querySelector('.interview-stage img'),'Failed photographs switch to both fallbacks');
+  press(/^Back the players$/);
+  check(document.querySelector('.press-outcome').textContent.includes('Board confidence'),'Press scene displays the applied response after media failure');
   document.querySelector('.modal .x').click();
   check(game.save.manager.style === 'Player advocate','Pre-match press response changes manager identity');
   press(/^Kick off/);
@@ -192,7 +217,14 @@ async function run() {
   check(document.querySelectorAll('.ft-stat .fact-track').length===6 && document.querySelectorAll('.consequence-grid>div').length===4,'Full-time facts and career consequences render');
   check(document.querySelectorAll('.final-score .goal-list').length===2 && [...document.querySelectorAll('.final-score .goal-list')].map(el=>el.textContent).join(' ').split('′').length-1===result.hg+result.ag,'Final scorer rows have one minute for every goal');
   await scene('fulltime');
-  press(/^Post-match interview$/);check(!!document.querySelector('.modal .press-room'),'Post-match press opens separately');press(/^Return to report$/);
+  press(/^Post-match interview$/);
+  const mixed=document.querySelector('.modal .press-room'), focal=mixed.querySelector('.interview-player');
+  check(onScreen(mixed),'Mixed zone stays inside the viewport');
+  await Promise.all([...mixed.querySelectorAll('img')].map(img=>img.decode().catch(()=>{})));
+  check(mixed.querySelectorAll('[data-media=ready]').length===2 && mixed.querySelector('.interview-score b').textContent===result.hg+' – '+result.ag && mixed.textContent.includes(result.competition),'Mixed zone shows its own camera, manager, final score and competition');
+  check(!!focal && mixed.querySelector('blockquote').textContent.includes(focal.querySelector('small').textContent),'Post-match portrait belongs to the named player in the match question');
+  await scene('mixed-zone');
+  press(/^Challenge the squad$/);check(mixed.querySelector('.press-outcome').textContent.includes('Average squad morale') && game.save.manager.style==='Demanding','Post-match choice applies and displays the recorded consequences');press(/^Return to report$/);
   check(loadSave(game.save.id).lastMatchReport.homeGoals === result.hg,'Saved report matches score');
   press(/^Continue$/,document.querySelector('.modal'));
   check(root.textContent.includes('Last match report') && !root.textContent.includes('No matches played yet'),'Hub displays form and report after one appearance');
@@ -235,17 +267,26 @@ async function run() {
   honour.querySelector('summary').click();
   check(honour.open && honour.textContent.includes('2019') && honour.querySelector('a').hostname==='www.uefa.com','Club cabinet expands into sourced winning years');
   app.go('table'); press(/^Champions League$/);
-  check(root.querySelectorAll('.euro-table-wrap tbody tr').length===36 && root.querySelectorAll('.euro-tie').length===18,'Champions League lists the full field and all first-matchday fixtures');
-  press(/^Conference League$/);
-  const select=root.querySelector('[aria-label="Competition round"]');
-  check([...select.options].filter(o=>o.textContent.startsWith('League phase')).length===6,'Conference League offers six matchdays');
-  select.value='5'; select.dispatchEvent(new Event('change'));
-  check(root.querySelectorAll('.euro-tie').length===18 && root.querySelector('select').value==='5','Round selection shows the drawn December fixtures');
-  while (game.save.pendingMatch?.cup!=='champions' && game.day<80) {
+  check(root.textContent.includes('Direct entrants') && root.querySelectorAll('.euro-tie').length>0,'Summer European screen lists qualifiers and direct entrants');
+  await scene('qualifying');
+  while (game.save.pendingMatch?.cup!=='champions' && game.day<95) {
     if (game.save.pendingMatch) {game.autoSelect();game.instantSimPendingMatch();}
     game.advance();
   }
-  check(game.save.pendingMatch?.report==='2049560','Career stops for Liverpool against Atlético on the published matchday');
+  check(game.save.pendingMatch?.cup==='champions' && game.save.cups.champions.round>=0,'Career stops for the first earned Champions League fixture');
+  app.go('table'); press(/^Champions League$/);
+  check(root.querySelectorAll('.euro-table-wrap tbody tr').length===36 && root.querySelectorAll('.euro-tie').length===18,'Champions League lists the complete drawn main field');
+  press(/^Conference League$/);
+  const select=root.querySelector('[aria-label="Competition round"]');
+  check([...select.options].filter(o=>o.textContent.startsWith('League phase')).length===6,'Conference League offers six matchdays');
+  select.value='5';select.dispatchEvent(new Event('change'));
+  check(root.querySelectorAll('.euro-tie').length===18 && root.querySelector('select').value==='5','Round selection shows all December fixtures');
+  // Exercise source matching even when career qualifying has changed Liverpool’s opening opponent.
+  const historic=data.europe.competitions.champions.rounds.flat().find(t=>t[3]==='2049560');
+  const archived=Game.create(data,{clubId:club.id,managerName:'Archive replay',seed:2707});
+  archived.save.day=(Date.parse(historic[0])-Date.UTC(data.startYear,6,1))/86400000;
+  archived.save.pendingMatch={type:'cup',cup:'champions',home:historic[1],away:historic[2],report:historic[3],venue:historic[4],day:archived.day,competition:'Champions League · League phase'};
+  app.game=archived;
   app.go('prematch');
   check(root.textContent.includes('Kick-off · '+data.europe.kickoffs['2049560']+' UTC'),'Exact UEFA match carries its published UTC kick-off');
   await scene('anfield');
@@ -276,6 +317,9 @@ async function run() {
   const oldData=await loadEdition('fifa18'), madrid=oldData.clubs.find(c=>c.name.includes('Real Madrid') && !c.name.includes('Castilla'));
   const old=new App(root,Game.create(oldData,{clubId:madrid.id,managerName:'Classic Manager',seed:1817}),oldData);
   old.go('table');press(/^Champions League$/);
+  check(old.game.day<0 && root.querySelectorAll('.euro-tie').length===5,'Classic career opens with the June first qualifying round');
+  while((old.game.save.cups.champions.round<0 || old.game.save.cups.champions.awaitingMain) && old.game.day<77) {if(old.game.save.pendingMatch)old.game.instantSimPendingMatch();old.game.advance();}
+  old.refresh();
   check(root.querySelectorAll('.euro-table-wrap').length===8 && root.querySelectorAll('.euro-table-wrap tbody tr').length===32,'2017 Champions League displays eight groups of four');
   press(/^Europa League$/);
   check(root.querySelectorAll('.euro-table-wrap').length===12 && root.textContent.includes('Round of 32'),'2017 Europa League displays twelve groups and its round of 32');

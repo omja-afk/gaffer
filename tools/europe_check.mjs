@@ -20,7 +20,7 @@ for (const edition of ['fc27','fifa18']) {
   const madrid=data.clubs.find(c => /^Real Madrid( CF)?$/.test(c.name));
   const game=Game.create(data,{clubId:madrid.id,managerName:'Tournament test',seed:217});
   const fields=continentalFields(data,game.save.leagueClubs);
-  const cups=Object.fromEntries(fields.map(f => [f.id,game.save.cups[f.id]]));
+  const cups=Object.fromEntries(fields.map(f => [f.id,buildEurope(data,f,makeRng(217),0)]));
   assert.deepEqual(Object.keys(cups),classic ? ['champions','europa'] : ['champions','europa','conference']);
   assert.equal(new Set(fields.flatMap(f=>f.ids)).size,classic ? 80 : 108);
   assert.equal(data.europe.honours[madrid.id].uefachampionsleague.length,classic ? 12 : 15);
@@ -133,7 +133,8 @@ for (const edition of ['fc27','fifa18']) {
   const allNext=nextFields.flatMap(f=>f.ids);assert.equal(new Set(allNext).size,allNext.length);
   assert.equal(buildEurope(data,nextFields[0],rng,1).rounds[0][0].report,undefined);
   const restored=new Game(data,JSON.parse(JSON.stringify(Game.create(data,{clubId:madrid.id,seed:807}).save)));
-  assert.equal(restored.save.cups.champions.ties,restored.save.cups.champions.rounds[0]);
+  assert.deepEqual(restored.save.cups.champions.ties,game.save.cups.champions.ties);
+  assert.deepEqual(restored.save.qualifiers,game.save.qualifiers);
   editions++;
 }
 
@@ -141,7 +142,7 @@ assert.equal(decisiveMargin({home:1,away:2,awayGoals:true},1,0),1);
 assert.equal(decisiveMargin({home:1,away:2,awayGoals:false},1,0),0);
 const modern=await loadEdition('fc27');
 const game=Game.create(modern,{clubId:'realmadrid-laliga',seed:78});
-const madridInter=game.save.cups.champions.rounds[0].find(t=>t.report==='2049553');
+const madridInter=buildEurope(modern,continentalFields(modern,game.save.leagueClubs)[0],makeRng(78),0).rounds[0].find(t=>t.report==='2049553');
 const observed=fixtureFacts(game,{...madridInter,cup:'champions'}).exact;
 assert.deepEqual([observed.attendance,observed.temperature],[74858,30]);
 const nextYear=fixtureFacts(game,{...madridInter,cup:'champions',season:'2027/28'});

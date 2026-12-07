@@ -9,7 +9,7 @@
     "build:data": "python3 -I tools/build_data.py",
     "check:sim": "node tools/sim_check.mjs fc27 2000",
     "check:syntax": "for f in $(find src tools -name '*.js' -o -name '*.mjs'); do node --check \"$f\" || exit 1; done",
-    "check:all": "npm run check:syntax && node tools/career_check.mjs && node tools/europe_check.mjs && node tools/palette_check.mjs && node tools/cloud_check.mjs && node tools/fixture_check.mjs && node tools/deals_check.mjs && node tools/academy_check.mjs && node tools/tactics_check.mjs fc27 250 && node tools/sim_check.mjs fc27 2000 && node tools/sim_check.mjs fifa18 1500 && node tools/season_check.mjs fc27 liverpool 3 && node tools/season_check.mjs fifa18 realmadrid 3",
+    "check:all": "npm run check:syntax && node tools/career_check.mjs && node tools/europe_check.mjs && node tools/qualifying_check.mjs && node tools/palette_check.mjs && node tools/cloud_check.mjs && node tools/fixture_check.mjs && node tools/deals_check.mjs && node tools/academy_check.mjs && node tools/tactics_check.mjs fc27 250 && node tools/sim_check.mjs fc27 2000 && node tools/sim_check.mjs fifa18 1500 && node tools/season_check.mjs fc27 liverpool 3 && node tools/season_check.mjs fifa18 realmadrid 3",
     "check:cloud": "node tools/cloud_check.mjs",
     "check:fixtures": "node tools/fixture_check.mjs",
     "check:deals": "node tools/deals_check.mjs",
@@ -17,6 +17,7 @@
     "check:palette": "node tools/palette_check.mjs",
     "check:tactics": "node tools/tactics_check.mjs fc27 250",
     "check:career": "node tools/career_check.mjs",
-    "check:europe": "node tools/europe_check.mjs"
+    "check:europe": "node tools/europe_check.mjs",
+    "check:qualifying": "node tools/qualifying_check.mjs"
   }
 }

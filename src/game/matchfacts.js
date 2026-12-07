@@ -18,7 +18,7 @@ function archive(data) {
       byHome.get(home).push(report);
     }
   }
-  for (const [comp,field] of Object.entries(data.europe.competitions)) for (const group of field.rounds) {
+  for (const [comp,field] of Object.entries(data.europe.competitions)) for (const group of [...field.rounds,data.europe.qualifying?.fixtures?.[comp] || []]) {
     for (const [date,home,away,id,venueId] of group) {
       const venue=data.europe.venues[venueId];
       const [attendance,weather,temperature]=data.europe.reports[id] || [];

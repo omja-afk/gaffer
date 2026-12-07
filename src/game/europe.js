@@ -33,7 +33,7 @@ export function buildEurope(data, field, rng, seasonNo) {
   const {id,name,source,swap,berths} = field;
   const slots = source.rounds[0].flatMap(([,h,a]) => [h,a]);
   const mapped = new Map(slots.map(club => [club,swap.get(club) || club]));
-  if (seasonNo) {
+  if (seasonNo && !field.finalMapping) {
     const pools = new Map();
     for (const club of slots) {
       const nation = data.europe.teams[club].nation;
@@ -50,7 +50,7 @@ export function buildEurope(data, field, rng, seasonNo) {
     new Date(Date.UTC(openingYear + seasonNo,6,1)).getUTCDay() + 10) % 7 - 3;
   const rounds = source.rounds.map(fixtures => fixtures.map(([date,h,a,report,venue]) => ({
     home:mapped.get(h), away:mapped.get(a), day:dayAt(date,openingYear) + weekdayShift,
-    ...(seasonNo ? {} : {report,venue}),
+    ...(seasonNo || mapped.get(h)!==h || mapped.get(a)!==a ? {} : {report,venue}),
   })));
   const dates = rounds.map(r => [...new Set(r.map(t => t.day))].sort((a,b) => a-b));
   const stages = rounds.map((_,i) => (classic ? 'Group stage' : 'League phase')+' · Matchday '+(i+1));
@@ -59,12 +59,13 @@ export function buildEurope(data, field, rng, seasonNo) {
   for (const stage of knockouts) stages.push(stage+' · First leg',stage+' · Second leg');
   stages.push('Final');
   for (const md of (classic ? oldDates : modernDates)[id]) dates.push([dayAt((openingYear+1)+'-'+md,openingYear)+weekdayShift]);
-  const ranked = [...mapped.values()].sort((a,b) => (data.europe.teams[b]?.coefficient || 0) - (data.europe.teams[a]?.coefficient || 0) || a.localeCompare(b));
+  const coefficient=id=>field.ranking?.[id] ?? data.europe.teams[id]?.coefficient ?? 0;
+  const ranked = [...mapped.values()].sort((a,b) => coefficient(b)-coefficient(a) || a.localeCompare(b));
   const table = {};
   for (const club of mapped.values()) table[club] = {clubId:club,p:0,w:0,d:0,l:0,gf:0,ga:0,pts:0,awayGoals:0,awayWins:0,discipline:0};
   return {id,name,berths,europe:true,classic,opening:!seasonNo,round:0,roundNames:stages,dates,rounds,
     groups:Object.fromEntries(Object.entries(source.groups).map(([club,n]) => [mapped.get(club),n])),
-    nations:Object.fromEntries(slots.map(club => [mapped.get(club),data.europe.teams[club].nation])),
+    nations:Object.fromEntries(slots.map(club => [mapped.get(club),field.nations?.[mapped.get(club)] || data.europe.teams[club].nation])),
     ranks:Object.fromEntries(ranked.map((club,i) => [club,i])),
     finalGround:seasonNo ? null : finalGrounds[data.id][id],table,alive:[...mapped.values()],ties:rounds[0],results:[],eliminated:{},winner:null};
 }
@@ -186,7 +187,7 @@ export function closeEuropeanRound(cup,cups,rng) {
         seeds.push(...cup.dropIns.slice(0,4)); others.push(...cup.dropIns.slice(4));
       }
       pairs=seededDraw(seeds,others,cup,rng);
-    } else pairs=pairModern(cup,europeanTable(cup).map(r => r.clubId),rng);
+    } else {cup.finalOrder=europeanTable(cup).map(r => r.clubId); pairs=pairModern(cup,cup.finalOrder,rng);}
   } else if (cup.round===cup.roundNames.length) {
     cup.winner=cup.ties[0].winner;
     for (const club of cup.alive) if (club!==cup.winner) cup.eliminated[club]=index;
@@ -216,6 +217,11 @@ export function closeEuropeanRound(cup,cups,rng) {
 export function cupFixtures(cup,round) {
   if (!cup || cup.winner) return [];
   if (cup.round===round) return cup.ties;
+  if (cup.round<0 || cup.awaitingMain) {
+    if(round===cup.round+1 && cup.round<0 && cup.round%2===0)
+      return cup.ties.map(t=>({home:t.away,away:t.home,day:t.returnDay,path:t.path}));
+    return [];
+  }
   if (cup.europe && round>cup.round && round<cup.rounds.length) return cup.rounds[round];
   // The reverse venue is known as soon as the first leg has been drawn.
   if (cup.europe && round===cup.round+1 && round<cup.roundNames.length && cup.roundNames[round].endsWith('Second leg'))

@@ -89,6 +89,13 @@ for (let season = 0; season < SEASONS; season++) {
     const out = game.advance();
     if (out.seasonEnd) { ended = out.seasonEnd; break; }
     if (out.match) {
+      // Manage an injury crisis via the same academy promotion action a
+      // manager has in the UI. Suspended players remain ineligible.
+      const missing=11-game.mySquad().filter(p=>p.available!==false).length;
+      if(missing>0) {
+        const prospects=game.academySquad().filter(p=>p.available!==false).sort((a,b)=>b.ovr-a.ovr);
+        for(const youth of prospects.slice(0,missing))game.promoteYouth(youth.id);
+      }
       // Pick an eligible side, as the pre-match assistant does before kick-off.
       game.autoSelect();
       const res = game.instantSimPendingMatch();
@@ -98,8 +105,8 @@ for (let season = 0; season < SEASONS; season++) {
         && nextAfter.home === res.homeId && nextAfter.away === res.awayId),
       'a completed user fixture was still reported as the next fixture');
       check(res.homeGoals >= 0 && res.awayGoals >= 0, 'negative scoreline');
-      check(res.players.home.length >= 11, 'home side had fewer than 11 players');
-      check(res.players.away.length >= 11, 'away side had fewer than 11 players');
+      check(res.players.home.length >= 11, `short home XI: ${res.homeId} on day ${game.day} of ${game.seasonLabel} · ${game.roster(res.homeId).filter(p=>p.available!==false).length} available`);
+      check(res.players.away.length >= 11, `short away XI: ${res.awayId} on day ${game.day} of ${game.seasonLabel} · ${game.roster(res.awayId).filter(p=>p.available!==false).length} available`);
       for (const side of ['home', 'away']) {
         for (const l of res.players[side]) {
           check(l.rating >= 3 && l.rating <= 10, `rating out of range: ${l.rating}`);
@@ -122,6 +129,13 @@ for (let season = 0; season < SEASONS; season++) {
   const gf = table.reduce((a, r) => a + r.gf, 0);
   const ga = table.reduce((a, r) => a + r.ga, 0);
   if (ended) {
+    const europe=Object.values(game.save.cups).filter(c=>c.europe);
+    for(const c of europe){
+      check(!!c.winner && c.results.filter(r=>r.round<0).length===8, c.name+' did not complete qualifying and crown a champion');
+      check(game.save.nextEuropeAccess.holders[c.id]===c.winner,c.name+' titleholder missing from next season');
+    }
+    const earned=Object.values(game.save.nextEuropeAccess.earned);
+    check(new Set(earned).size===earned.length,'Duplicate club awarded a European place');
     const wrongPlayed = table.filter((r) => r.p !== expected);
     check(!wrongPlayed.length,
       `${wrongPlayed.length} clubs did not play ${expected} games `
@@ -295,6 +309,8 @@ for (let season = 0; season < SEASONS; season++) {
 // Exercise it in an open registration window on a separate club save.
 {
   const game = Game.create(data, {clubId:club.id, managerName:'Market check', nationality:'—', seed:7103});
+  // The 2017 first qualifying round precedes the July registration window.
+  while (game.day < 0) { game.advance(); if(game.save.pendingMatch)game.instantSimPendingMatch(); }
   check(!!game.transferWindow(), 'summer registration window did not open');
   const me = game.save.manager.clubId;
   const budget = game.myClubState().budget;

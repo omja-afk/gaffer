@@ -97,9 +97,19 @@ function listView(app, squad, view) {
   const selected = filtered.find((p) => p.id === view.sel) || null;
 
   const set = COLUMN_SETS[view.hub] || COLUMN_SETS.status;
-  const table = dataTable(filtered, set.columns(app, squad), {
+  const columns=set.columns(app,squad);
+  if(!columns.some(c=>c.key==='age')) columns.splice(2,0,{key:'age',label:'Age',width:'46px',align:'center',value:p=>p.live?.age ?? p.age});
+  const order = view.sort?.[view.hub];
+  const ageOrder = h('select.input', {'aria-label':'Squad order', onchange:e=>{
+    if(!e.target.value) delete (view.sort ||= {})[view.hub];
+    else (view.sort ||= {})[view.hub]={key:'age',dir:Number(e.target.value)};
+    app.refresh();
+  }}, h('option',{value:''},'Squad order'), h('option',{value:'1'},'Age · youngest first'),
+      h('option',{value:'-1'},'Age · oldest first'));
+  ageOrder.value = order?.key==='age' ? String(order.dir) : '';
+  const table = dataTable(filtered, columns, {
     sortKey:view.sort?.[view.hub]?.key || set.sort,sortDir:view.sort?.[view.hub]?.dir || -1,
-    onSort:(key,dir)=>{(view.sort ||= {})[view.hub]={key,dir};},
+    onSort:(key,dir)=>{(view.sort ||= {})[view.hub]={key,dir};ageOrder.value=key==='age'?String(dir):'';},
     onRow: (p) => { view.sel = p.id; app.refresh(); },
     rowId: (p) => p.id,
     selected: view.sel,
@@ -110,7 +120,7 @@ function listView(app, squad, view) {
   return h('div',
     h('div.hub-bar',
       hubTabs,
-      h('div.grow'),
+      h('div.grow'), ageOrder,
       filterBtn('all', 'All'), filterBtn('gk', 'GK'), filterBtn('df', 'DEF'),
       filterBtn('mf', 'MID'), filterBtn('fw', 'FWD'),filterBtn('issues','Only issues')),
     h('div.hub-split',

@@ -879,8 +879,8 @@ function showFullTime(app, res, m) {
         m.highlight?.frames.length > 1 ? h('button.btn', { onclick: () => replay(app, m, res) }, 'Watch highlight') : null),
       h('div.grid.g2', ratingTable('home', home?.name), ratingTable('away', away?.name))),
     actions: [
-      interview ? h('button.btn',{onclick:()=>modal({title:'Post-match interview',body:interview,
-        actions:[h('button.btn',{onclick:()=>showFullTime(app,res,m)},'Return to report')]})},'Post-match interview') : null,
+      interview ? h('button.btn',{onclick:()=>{modal({title:'Post-match interview',size:'wide',body:interview,
+        actions:[h('button.btn',{onclick:()=>showFullTime(app,res,m)},'Return to report')]});interview.activateMedia();}},'Post-match interview') : null,
       h('button.btn.pri', {
         onclick: () => {
           closeModal();

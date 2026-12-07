@@ -495,7 +495,7 @@ function foul(state, rng) {
       taker.rating -= 0.75;
       push(state, state.minute, 'save', 'save',
            `Saved! ${keeper ? name(keeper) : 'The keeper'} guesses right and keeps it out.`,
-           null, side);
+           {missedPenalty:taker.player.id}, side);
     }
   }
 }

@@ -49,7 +49,7 @@ export const ATTR_GROUPS = [
 
 /* Bumped whenever tools/build_data.py changes what it writes. Without it a browser
  * that has the old data files cached keeps using them after a redeploy. */
-export const DATA_VERSION = '16';
+export const DATA_VERSION = '17';
 
 const cache = new Map();
 
@@ -148,7 +148,9 @@ export const flagUrl = (data, nation) => data.nations[nation] || null;
 function addEuropeanVisitors(data) {
   const roles = {GOALKEEPER:'GK', CENTRE_BACK:'CB', DEFENDER:'CB', DEFENSIVE_MIDFIELDER:'CDM',
     CENTRAL_MIDFIELDER:'CM', MIDFIELDER:'CM', ATTACKING_MIDFIELDER:'CAM', STRIKER:'ST', FORWARD:'ST'};
+  let clubIndex=0;
   for (const [id, team] of Object.entries(data.europe.teams)) {
+    clubIndex++;
     if (data.clubById.has(id)) continue;
     const club = {id, name:team.name, league:'European competition', ovr:66, rep:66,
       colours:['#314657','#f2e7bd'], visitor:true};
@@ -156,7 +158,7 @@ function addEuropeanVisitors(data) {
     const squad = team.squad.map(([uefaId,name,role], index) => {
       const pos = roles[role] || (role === 'FULL_BACK' ? ['LB','RB'][index % 2] :
         role === 'WINGER' ? ['LW','RW'][index % 2] : 'CM');
-      const p = {id:-Number(uefaId), name, fullName:name, clubId:id, pos, alt:[], ovr:66, pot:66,
+      const p = {id:data.byId.has(-Number(uefaId)) ? -(Number(uefaId)*1000000 + clubIndex) : -Number(uefaId), name, fullName:name, clubId:id, pos, alt:[], ovr:66, pot:66,
         traits:[], workAtt:'Medium',workDef:'Medium',sm:3,wf:3};
       for (const fields of ATTR_GROUPS) for (const attr of fields[1]) p[attr] = 66;
       data.byId.set(p.id,p);

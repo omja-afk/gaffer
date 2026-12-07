@@ -164,7 +164,7 @@ function careerEntry(saves, cb, s, draw, ed, other) {
             onclick: (e) => { e.stopPropagation(); modal({title:'Delete this career?', body:h('p', sv.manager + ' · ' + sv.club + '. This removes the local save.'), actions:[h('button.btn',{onclick:closeModal},'Keep career'), h('button.btn.bad',{onclick:() => { deleteSave(sv.id); closeModal(); draw(); }},'Delete career')]}); },
           }, icon('close', 15)),
           ))
-          : h('div.entry-empty',h('b',ed.season+' · European opening draw'),s.data?.europe.competitions.champions.rounds[0].slice(0,3).map(([date,a,b])=>h('p',crest(s.data.clubById.get(a),20),' ',s.data.clubById.get(a).name+' v '+s.data.clubById.get(b).name,h('small',date))))),
+          : h('div.entry-empty',h('b',ed.season+' · Champions League qualifying'),s.data?.europe.qualifying.fixtures.champions.slice().sort(([a],[b])=>a.localeCompare(b)).slice(0,3).map(([date,a,b])=>h('p',crest(s.data.clubById.get(a),20),' ',s.data.clubById.get(a).name+' v '+s.data.clubById.get(b).name,h('small',date))))),
       h('div.entry-utilities', importButton,
         h('a.entry-utility', { href: other.href },
           icon('swap'), h('span', h('b', `Open ${other.label}`),

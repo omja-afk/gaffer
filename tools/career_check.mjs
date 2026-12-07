@@ -76,6 +76,23 @@ g.finishUserMatch(result); g.finishUserMatch(result);
 assert.equal(g.save.results.filter(r => r.mine).length,1);
 assert.equal(g.save.table[g.club.id].p,0);
 assert.equal(g.save.lastMatchReport.homeGoals,result.homeGoals);
+const interviewFixture=g.save.results.find(r=>r.mine);
+const fullReport=g.save.lastMatchReport;
+const mySide=fullReport.homeId===g.club.id?'home':'away', subject=fullReport.players[mySide][0].id;
+for(const [type,eventData,words] of [
+  ['goal',{side:mySide,scorer:subject},'scored in minute 37'],
+  ['sub',{on:subject},'on in minute 37'],
+  ['save',{missedPenalty:subject},'penalty saved in minute 37']
+]) {
+  g.save.lastMatchReport={...fullReport,events:[{type,minute:37,data:eventData}],motm:null};
+  const question=pressQuestion(g,'post',interviewFixture);
+  assert.equal(question.playerId,subject);assert.ok(question.question.includes(words));
+}
+g.save.lastMatchReport={...fullReport,events:[],motm:{side:mySide,id:subject,rating:8.4}};
+assert.match(pressQuestion(g,'post',interviewFixture).question,/8\.4 rating/);
+g.save.lastMatchReport.day--;
+assert.equal(pressQuestion(g,'post',interviewFixture).playerId,undefined);
+g.save.lastMatchReport=fullReport;
 assert.equal(g.fixtureOn(g.day),null);
 assert.ok(g.mySquad().some(p => p.live.season.apps === 1));
 assert.equal(g.save.promises.find(p => p.id === who).status,'kept');
