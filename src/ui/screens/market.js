@@ -90,10 +90,20 @@ export function renderMarket(app) {
  */
 function freeAgentTab(app, agents) {
   const g = app.game;
-  const view = app.faView || (app.faView = { filter: 'all' });
+  const view = app.faView || (app.faView = {
+    filter: 'all', minAge: 16, maxAge: 45, minOvr: 40, minPot: 0,
+    maxWage: 0, sort: 'ovr',
+  });
 
-  const filtered = view.filter === 'all' ? agents
-    : agents.filter((p) => posGroup(p.pos) === view.filter);
+  const filtered = agents.filter((p) => {
+    const age = p.live?.age ?? p.age;
+    const pot = p.live?.pot ?? p.pot;
+    const asked = p.live?.contract?.wage ?? p.wage;
+    return (view.filter === 'all' || posGroup(p.pos) === view.filter)
+      && age >= view.minAge && age <= view.maxAge
+      && p.ovr >= view.minOvr && pot >= view.minPot
+      && (!view.maxWage || asked <= view.maxWage);
+  });
 
   const counts = {
     all: agents.length,
@@ -117,6 +127,9 @@ function freeAgentTab(app, agents) {
             (p.alt || []).length ? ` · ${p.alt.join(' ')}` : ''))) },
     { key: 'ovr', label: 'OVR', width: '56px', align: 'center',
       value: (p) => p.ovr, render: (p) => ovrPill(p.ovr) },
+    { key: 'age', label: 'Age', width: '48px', align: 'center',
+      value: (p) => p.live?.age ?? p.age,
+      render: (p) => h('span.num', String(p.live?.age ?? p.age)) },
     { key: 'pot', label: 'POT', width: '52px', align: 'center',
       value: (p) => p.live.pot,
       render: (p) => h('span.num', {
@@ -141,10 +154,49 @@ function freeAgentTab(app, agents) {
     h('div', { style: { display: 'flex', gap: '6px', marginBottom: '12px' } },
       filterBtn('all', 'All'), filterBtn('gk', 'GK'), filterBtn('df', 'DEF'),
       filterBtn('mf', 'MID'), filterBtn('fw', 'FWD')),
+    h('div.panel.fa-filters', { style: { marginBottom: '12px' } },
+      h('div.panel-body',
+        h('div.field', h('label', `Age ${view.minAge}–${view.maxAge}`),
+          h('div.range-pair',
+            h('input.input', { type: 'number', min: 16, max: view.maxAge,
+              value: view.minAge, onchange: (e) => {
+                view.minAge = Math.min(view.maxAge, Math.max(16, +e.target.value || 16));
+                app.refresh();
+              } }),
+            h('input.input', { type: 'number', min: view.minAge, max: 45,
+              value: view.maxAge, onchange: (e) => {
+                view.maxAge = Math.max(view.minAge, Math.min(45, +e.target.value || 45));
+                app.refresh();
+              } }))),
+        h('div.field', h('label', `Minimum OVR ${view.minOvr}`),
+          h('input.input', { type: 'range', min: 40, max: 90, value: view.minOvr,
+            oninput: (e) => { view.minOvr = +e.target.value; app.refresh(); } })),
+        h('div.field', h('label', `Minimum POT ${view.minPot || 'Any'}`),
+          h('input.input', { type: 'range', min: 0, max: 94, value: view.minPot,
+            oninput: (e) => { view.minPot = +e.target.value; app.refresh(); } })),
+        h('div.field', h('label', 'Maximum wage'),
+          h('select.input', { onchange: (e) => { view.maxWage = +e.target.value; app.refresh(); } },
+            [[0, 'Any'], [5000, '€5k'], [10000, '€10k'], [25000, '€25k'],
+             [50000, '€50k'], [100000, '€100k'], [250000, '€250k']]
+              .map(([v, label]) => h('option', {
+                value: v, selected: view.maxWage === v,
+              }, label)))),
+        h('div.field', h('label', 'Sort list by'),
+          h('select.input', { onchange: (e) => { view.sort = e.target.value; app.refresh(); } },
+            [['ovr', 'Overall'], ['pot', 'Potential'], ['wage', 'Lowest wage'],
+             ['value', 'Market value'], ['age', 'Youngest']]
+              .map(([v, label]) => h('option', { value: v, selected: view.sort === v }, label)))),
+        h('button.btn.sm', { onclick: () => {
+          app.faView = { filter: 'all', minAge: 16, maxAge: 45, minOvr: 40,
+                         minPot: 0, maxWage: 0, sort: 'ovr' };
+          app.refresh();
+        } }, 'Reset filters'))),
+    h('div.tiny.muted', { style: { margin: '-4px 0 10px' } },
+      `${filtered.length} of ${agents.length} available players`),
     h('div.panel', { style: { overflow: 'hidden' } },
       filtered.length
         ? dataTable(filtered, cols, {
-            sortKey: 'ovr', sortDir: -1,
+            sortKey: view.sort, sortDir: view.sort === 'wage' || view.sort === 'age' ? 1 : -1,
             onRow: (p) => openPlayer(app, p.id),
             empty: 'Nobody here.',
           })
@@ -213,14 +265,15 @@ function signFreeDialog(app, p) {
 function searchTab(app) {
   const g = app.game;
   const f = app.marketFilter || (app.marketFilter = {
-    text: '', pos: '', maxValue: 0, maxAge: 40, minOvr: 60, minPot: 0, league: '', sort: 'ovr',
+    text: '', pos: '', maxValue: 0, maxAge: 40, minOvr: 60, minPot: 0,
+    league: '', nation: '', sort: 'ovr',
   });
 
   const apply = () => app.refresh();
 
   const controls = h('div.panel', { style: { marginBottom: '14px' } },
     h('div.panel-body', h('div', {
-      style: { display: 'grid', gridTemplateColumns: 'minmax(160px,1.4fr) repeat(5, minmax(0,1fr)) auto',
+      style: { display: 'grid', gridTemplateColumns: 'minmax(160px,1.4fr) repeat(7, minmax(0,1fr)) auto',
                gap: '10px', alignItems: 'end' },
     },
       h('div.field', h('label', 'Name'),
@@ -236,9 +289,18 @@ function searchTab(app) {
           h('option', { value: '' }, 'All leagues'),
           g.data.leagues.filter((l) => l.playable).map((l) =>
             h('option', { value: l.name, selected: f.league === l.name }, l.name)))),
+      h('div.field', h('label', 'Nationality'),
+        h('select.input', { onchange: (e) => { f.nation = e.target.value; apply(); } },
+          h('option', { value: '' }, 'Any nation'),
+          [...new Set(g.data.players.map((p) => p.nat))].sort().map((n) =>
+            h('option', { value: n, selected: f.nation === n }, n)))),
       h('div.field', h('label', `Min rating ${f.minOvr}`),
         h('input.input', { type: 'range', min: 40, max: 94, value: f.minOvr,
           oninput: (e) => { f.minOvr = +e.target.value; clearTimeout(app._t);
+            app._t = setTimeout(apply, 180); } })),
+      h('div.field', h('label', `Min potential ${f.minPot || 'Any'}`),
+        h('input.input', { type: 'range', min: 0, max: 94, value: f.minPot,
+          oninput: (e) => { f.minPot = +e.target.value; clearTimeout(app._t);
             app._t = setTimeout(apply, 180); } })),
       h('div.field', h('label', `Max age ${f.maxAge}`),
         h('input.input', { type: 'range', min: 16, max: 40, value: f.maxAge,
@@ -252,7 +314,7 @@ function searchTab(app) {
       h('button.btn', {
         onclick: () => {
           app.marketFilter = { text: '', pos: '', maxValue: 0, maxAge: 40, minOvr: 60,
-                               minPot: 0, league: '', sort: 'ovr' };
+                               minPot: 0, league: '', nation: '', sort: 'ovr' };
           apply();
         },
       }, 'Reset'))));
@@ -284,8 +346,10 @@ function searchPlayers(app, f) {
     if (!clubId) continue;
 
     const ovr = ps?.ovr ?? base.ovr;
+    const pot = ps?.pot ?? base.pot;
     const age = ps?.age ?? base.age;
-    if (ovr < f.minOvr || age > f.maxAge) continue;
+    if (ovr < f.minOvr || pot < (f.minPot || 0) || age > f.maxAge) continue;
+    if (f.nation && base.nat !== f.nation) continue;
     if (f.pos && base.pos !== f.pos && !(base.alt || []).includes(f.pos)) continue;
     if (text && !base.name.toLowerCase().includes(text)
         && !(base.fullName || '').toLowerCase().includes(text)) continue;

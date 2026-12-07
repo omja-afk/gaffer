@@ -2,7 +2,7 @@
  * season numbers, contract, and the actions you can take on him. */
 
 import { h, icon, clear } from '../../core/dom.js';
-import { money, wage, ovrClass, pct } from '../../core/fmt.js';
+import { money, wage, ovrClass, pct, posGroup } from '../../core/fmt.js';
 import { ATTR_GROUPS, ATTR_LABELS } from '../../core/data.js';
 import { attrValue } from '../../game/development.js';
 import { portrait, flag, crest, ovrPill, posPill, meter, modal, closeModal, toast, sixValues, ratingWord, matchRatingColour }
@@ -28,6 +28,9 @@ export function openPlayer(app, playerId) {
     card(app, p, club),
     ps ? modifiers(p, ps) : null,
     sixStats(p),
+    h('div.grid.g2',
+      playerRadarPanel(p),
+      similarPlayersPanel(app, p)),
     h('div.grid.g2',
       h('div.panel', h('h3', 'Attributes'),
         h('div.panel-body', attributes(p, app))),
@@ -156,6 +159,115 @@ function sixStats(p) {
   return h('div.six', sixValues(p).map(([label, v]) => h('div',
     h('label', label),
     h('b', { style: { color: `var(--r-${ratingWord(v)})` } }, String(v)))));
+}
+
+/* ---------------------------------------------------- scouting analysis */
+
+/**
+ * Six-axis player radar. These are GAFFER's familiar headline groups, derived
+ * from the detailed source attributes; they are not an extra official rating.
+ */
+function playerRadarPanel(p, compare = null) {
+  const a = sixValues(p);
+  const b = compare ? sixValues(compare) : null;
+  const point = (value, i, radius = 68) => {
+    const angle = -Math.PI / 2 + i * Math.PI / 3;
+    const r = radius * Math.max(0, Math.min(1, value / 100));
+    return `${(90 + Math.cos(angle) * r).toFixed(1)},${(90 + Math.sin(angle) * r).toFixed(1)}`;
+  };
+  const ring = (ratio) => a.map((_, i) => point(ratio * 100, i)).join(' ');
+  const shape = (vals) => vals.map(([, v], i) => point(v, i)).join(' ');
+  const labels = a.map(([label], i) => {
+    const angle = -Math.PI / 2 + i * Math.PI / 3;
+    const x = 90 + Math.cos(angle) * 82;
+    const y = 90 + Math.sin(angle) * 82 + 3;
+    return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle">${label}</text>`;
+  }).join('');
+  const svg = `<svg viewBox="0 0 180 180" role="img" aria-label="Player attribute radar">
+    <polygon class="pr-grid" points="${ring(.33)}"/><polygon class="pr-grid" points="${ring(.66)}"/>
+    <polygon class="pr-grid" points="${ring(1)}"/>
+    ${b ? `<polygon class="pr-shape compare" points="${shape(b)}"/>` : ''}
+    <polygon class="pr-shape" points="${shape(a)}"/>${labels}</svg>`;
+
+  const values = h('div.radar-values',
+    a.map(([label, value], i) => h('div',
+      h('span', label),
+      h('b', { style: { color: `var(--r-${ratingWord(value)})` } }, String(value)),
+      b ? h('i', { style: { color: b[i][1] > value ? 'var(--cyan)'
+        : b[i][1] < value ? 'var(--hi)' : 'var(--ink-3)' } }, String(b[i][1])) : null)),
+    compare ? h('div.radar-legend',
+      h('span', h('i.mine'), p.name),
+      h('span', h('i.other'), compare.name)) : null);
+
+  return h('div.panel',
+    h('h3', compare ? 'Attribute comparison' : 'Player DNA'),
+    h('div.panel-body.player-radar-wrap',
+      h('div.player-radar', { html: svg }), values));
+}
+
+/** Attribute-nearest players in the same broad position family. */
+function similarPlayers(app, p, limit = 6) {
+  const source = sixValues(p).map((x) => x[1]);
+  const group = posGroup(p.pos);
+  return app.game.data.players
+    .filter((q) => q.id !== p.id && posGroup(q.pos) === group)
+    .map((base) => {
+      // Compute against the immutable record so opening a profile does not
+      // allocate ~18,000 merged UI players. Only the six winners are hydrated.
+      const values = sixValues(base).map((x) => x[1]);
+      const distance = Math.sqrt(values.reduce((sum, v, i) => sum + (v - source[i]) ** 2, 0) / 6);
+      const positionPenalty = base.pos === p.pos || (p.alt || []).includes(base.pos) ? 0 : 2.5;
+      return { id: base.id, ovr: base.ovr, distance: distance + positionPenalty };
+    })
+    .sort((x, y) => x.distance - y.distance || y.ovr - x.ovr)
+    .slice(0, limit)
+    .map((x) => ({
+      player: app.game.player(x.id) || app.game.base(x.id),
+      distance: x.distance,
+      similarity: Math.max(0, Math.round(100 - x.distance * 2.25)),
+    }));
+}
+
+function similarPlayersPanel(app, p) {
+  const rows = similarPlayers(app, p);
+  return h('div.panel', h('h3', h('span', 'Similar players'), h('div.grow'),
+      h('span.tiny.muted', 'GAFFER attribute match')),
+    h('div.similar-list', rows.map(({ player: q, similarity }) =>
+      h('button.similar-row', { onclick: () => comparePlayers(app, p, q) },
+        portrait(q, 34, app.game.data),
+        h('span.similar-name', h('b', q.name),
+          h('i', `${q.pos} · ${q.live?.age ?? q.age} years`)),
+        ovrPill(q.ovr),
+        h('span.similar-score', `${similarity}%`, h('i', 'match'))))));
+}
+
+function comparePlayers(app, a, b) {
+  const valuesA = sixValues(a), valuesB = sixValues(b);
+  const body = h('div.compare-player',
+    h('div.compare-head', compareIdentity(app, a), h('div.compare-vs', 'VS'), compareIdentity(app, b)),
+    playerRadarPanel(a, b),
+    h('div.compare-lines', valuesA.map(([label, av], i) => {
+      const bv = valuesB[i][1];
+      return h('div.compare-line',
+        h('b', { className: av >= bv ? 'winner' : '' }, String(av)),
+        h('span', label),
+        h('b', { className: bv >= av ? 'winner' : '' }, String(bv)));
+    })),
+    h('p.tiny.muted',
+      'Similarity and the radar are GAFFER calculations from the underlying attributes, '
+      + 'not official FC 27 labels.'));
+
+  modal({ title: 'Compare players', size: 'wide', body, actions: [
+    h('button.btn', { onclick: () => openPlayer(app, a.id) }, `Back to ${a.name}`),
+    h('button.btn', { onclick: () => openPlayer(app, b.id) }, `Open ${b.name}`),
+    h('button.btn.pri', { onclick: () => closeModal() }, 'Done'),
+  ] });
+}
+
+function compareIdentity(app, p) {
+  return h('div.compare-id', portrait(p, 62, app.game.data),
+    h('div', h('b', p.name), h('span', `${p.pos} · ${p.live?.age ?? p.age} years`)),
+    ovrPill(p.ovr));
 }
 
 function attributes(p, app) {

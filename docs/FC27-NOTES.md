@@ -7,6 +7,13 @@ it up next, including me.
 Live at <https://omja-afk.github.io/gaffer/>. The FIFA 18 edition is the same
 code at <https://omja-afk.github.io/gaffer/fifa18/>.
 
+**Research status — 7 December 2026.** This notebook separates three kinds of
+claim: **verified FC 27** facts from a database, page or transcript;
+**community intelligence** from creator play and commentary; and **GAFFER
+logic**, which is our own model even when it is inspired by the game. A source
+being listed does not turn an inference into an official mechanic. The audit
+scope and every access limitation are recorded in Section 7.
+
 ---
 
 ## 1. The shape of it
@@ -275,6 +282,28 @@ state to release.
 free agents in FC 27, so the modelled pool is the right size and shape without
 being copied from anywhere.
 
+### Scouting, comparison and player search
+
+The player record carries 35 individual outfield/goalkeeping attributes plus
+overall, potential, primary and secondary positions, preferred foot, height,
+weight, skill moves, weak foot, work rates, value and wage. The profile shows
+the full breakdown and now adds a six-axis **Player DNA** radar derived from
+the same PAC/SHO/PAS/DRI/DEF/PHY groups printed on the card.
+
+**Similar players** are found by Euclidean distance across those six groups,
+restricted to the same broad position family and with a small penalty for a
+different natural position. It is explicitly labelled a GAFFER attribute
+match: FIFACM publishes attributes and real-position ratings, but it does not
+publish this similarity score. Selecting a result opens a two-player radar and
+line-by-line comparison.
+
+Transfer search filters rating, potential, age, position, league, nationality
+and price. Free-agent search independently filters age range, rating,
+potential, wage and position, and sorts by overall, potential, age, wage or
+value. These fields mirror the useful discovery dimensions exposed by
+FIFACM's player/free-agent pages; they do not imply that GAFFER bulk-copied
+those pages.
+
 ---
 
 ## 4. The look
@@ -379,14 +408,41 @@ The harnesses run in Node against the same modules the browser loads, with a
 
 ## 7. Where the FC 27 facts came from
 
-Everything in this game that claims to match FC 27 traces to one of these, and
-nothing in it was taken from memory.
+Research/update date: **7 December 2026**. “Verified” below means the named
+source was directly readable; it does not mean EA itself published the source.
+Creator interpretation remains creator interpretation even when its transcript
+is available.
 
-| Source | What it settled |
-|---|---|
-| [fut.gg/tactics](https://www.fut.gg/tactics/) | All **29 formations** with EA's own slot lists, the role names, their focuses, and the role descriptions. The pages embed the game's tactics data, so the slot order is EA's rather than a reading of a picture. |
-| [fifacm.com](https://www.fifacm.com/) | A cross-check on the ratings database and on how many free agents FC 27 actually has (208). |
-| Career-mode footage (4 videos) | The palette, measured from 33 sampled frames; the Squad Hub, Team Management, Player Profile, Calendar, Standings and club-selection layouts. |
+### Evidence ledger
+
+| Source | Access and classification | What it supports |
+|---|---|---|
+| [FUT.GG tactics index](https://www.fut.gg/tactics/) | Directly read; third-party structured game data; high confidence for names/slots, medium for popularity | 29 current formations; build-up and defensive approaches; role/focus names; community/pro usage. The index reported 4-3-1-2, 4-2-1-3 and 4-3-3 Holding as the three most-used community shapes at research time. Popularity is a changing community statistic, not a Career Mode rule. |
+| [FUT.GG 4-3-1-2](https://www.fut.gg/tactics/4-3-1-2/) | Directly read; community/pro tactic aggregation | Exact example: Balanced build-up, Balanced defensive line, height 60; GK Goalkeeper/Defend, full-backs Fullback/Balanced, CB Defender/Defend, CM Holding/Defend, CAM Shadow Striker/Attack and two Advanced Forwards/Attack. It also exposes alternatives and usage percentages. GAFFER uses the names and tactical concepts, not FUT popularity as a simulation buff. |
+| [FIFACM player database](https://www.fifacm.com/players) and [free agents](https://www.fifacm.com/players/free-agents) | Directly read; third-party database; updated 3 Dec 2026 on the site | Search dimensions: position and real-position rating, role familiarity, OVR, potential, growth, value, wage, clause, contract, skill/weak foot, preferred foot, PlayStyles and individual attributes. This guided GAFFER's search/filter and profile completeness. No bulk scrape was imported in this update. |
+| [FIFACM Mbappé record](https://www.fifacm.com/player/231747/kylian-mbappe) | Directly read; one record used as a schema/value cross-check | Demonstrates full attribute groups, real-position ratings, roles, PlayStyles, value, wage, clause, contract, age, foot, dimensions and nationality. On 7 Dec it showed 91 OVR, 94 POT, €170m and €520k/week. One profile is not evidence for every record. |
+| [CaniSports FC27 deep dive](https://www.youtube.com/watch?v=3cJ_-sSa_TE), 1 Aug 2026, 31:43 | Full YouTube transcript and 14 chapters accessible; creator commentary over FC documentation; medium/high confidence where the footage/document is visible | 0:48 transfer overhaul/XTV; 2:30 staged negotiations and future start date; 4:31 loan-back, buy-back and performance clauses; 7:51 bidding wars; 9:20 sign-on and agent fees; 11:26 transfer presentation; 12:36 club philosophy, youth-budget preference and rivalry-aware AI. Later chapters cover dynamic OVR, unexpected events/press, deeper simulation rising from five to ten leagues, and rivalry/gameplay discussion. GAFFER already models instalments, sell-ons, bidding pressure and match-day OVR modifiers; future start dates, agent fees, buy-backs and ten-league deep simulation remain gaps. |
+| [CaniSports free-agent challenge](https://www.youtube.com/watch?v=_uN1WnTJWBk), 40:04 | Page and complete duration inspected; captions unavailable; creator challenge, not a database | Title and challenge format verified. It was not used to assert exact free-agent records because the accessible page had no transcript and the video is a playthrough, while FIFACM provides structured records. |
+| [BFordLancer Chelsea FC27 career](https://www.youtube.com/watch?v=EnXDvcc3TqM), 37:28 | Page/description inspected; captions unavailable; creator playthrough | Useful visual/workflow reference for signings, match flow and Career Mode pacing. No unsupported mechanic was extracted from title or thumbnail. |
+| [S2G Barcelona ten seasons](https://www.youtube.com/watch?v=avh96p81Rnw), 49:07 | Page/description inspected; captions unavailable; creator playthrough | Long-horizon squad turnover, development and season pacing as community observation only. |
+| [S2G poorest club](https://www.youtube.com/watch?v=bcoGCcD3aQM), 41:59 | Page/description inspected; captions unavailable; creator playthrough | Low-budget career presentation and constraints as community observation only. |
+| [S2G Manchester United full movie](https://www.youtube.com/watch?v=eblThPtbGV0), 3:23:35 | Page/duration inspected; captions unavailable in the accessible player | Multi-season presentation reference only; no transcript-derived claim. |
+| [S2G channel](https://www.youtube.com/@S2G/videos) | 30 current long-form listing entries title-screened on 7 Dec 2026 | The accessible first listing included FC27 careers for Manchester United, Barcelona, Real Madrid, Bayern, Brighton and the “poorest club”, plus player-career and non-Career material. Only the supplied relevant videos above were inspected deeply. |
+| [CaniSports channel](https://www.youtube.com/@CaniSports/videos) | 30 current long-form listing entries title-screened on 7 Dec 2026 | The accessible first listing included youth-academy-only, 16-year-old wonderkid, transfer-budget, club rebuild and Career Mode pack-opening themes. Titles were used to classify candidates, never as proof of mechanics. |
+
+### Channel-crawl limitation
+
+The specification requested a complete crawl of all uploads, Shorts,
+livestreams and archives. YouTube exposed 30 current long-form entries per
+channel in the accessible listing before further client-side pagination. This
+update therefore records an exact **60 title-screened channel entries**, not a
+complete archive crawl. It does not claim that every historical video was
+watched. The six supplied individual videos were each opened; only the FC27
+deep dive exposed a usable full transcript in this environment. The other five
+are explicitly marked transcript-unavailable above. No login, CAPTCHA,
+download restriction or access control was bypassed.
+
+### Verified facts reconciled with the implementation
 
 **Formations.** The named variants of one shape are different sides and are all
 present: 4-3-3 **Holding** sits a midfielder in front of the back four, 4-3-3
@@ -406,13 +462,20 @@ was missing, and the two full-back variants are **Attacking Wingback** and
 
 **Ratings.** Our top ten by overall, against FIFACM's, in order: Mbappé,
 Haaland, Courtois, Kane, Dembélé, Rodri, Olise, Pedri, Bellingham, Vitinha —
-identical. Their database holds 20,834 players to our 17,849; the difference is
-the women's game, which this does not include.
+identical at the earlier data-build date. FIFACM is live and showed later
+updates during this audit, so the claim is historical rather than a promise
+that every rating will forever match. Its combined database includes women;
+GAFFER's 17,849-record FC27 edition is deliberately men-only.
 
-What was **not** used: the free-agent and FC 27 walkthrough videos were not
-sampled frame by frame this time. Free agents were built from the game's own
-model — the contracts were already expiring — and sized against FIFACM's count
-rather than against the video.
+### Research-to-website mapping and remaining parity gaps
+
+| Evidence | Implemented here | Still outstanding |
+|---|---|---|
+| FIFACM player schema/search | Full individual attributes, six-axis radar, comparison, attribute-nearest similar players; rating/potential/age/position/league/nation/price filters | Native PlayStyle+ and body-type fields are absent from GAFFER's source dataset; do not invent them. |
+| FIFACM free-agent discovery | Position, age range, OVR, POT, maximum wage and sort controls; profile, shortlist and contract flow | Opening pool is modelled from expiring contracts, so exact names/status can differ from FIFACM. |
+| FUT.GG tactics | 29 formations, position roles/focuses, presets, draggable pitch and engine effects | Saved side-by-side tactic comparison and an explicit opponent-counter report. |
+| FC27 deep dive | Staged negotiations, instalments, add-ons, sell-ons, bidding pressure, transfer splash, dynamic effective OVR | Future start dates, loan-back/buy-back clauses, agent fees, XTV display, club relationship graph and ten-league deep simulation. |
+| Creator footage | FC-like hierarchy, palette, cards, squad/performance lists, match presentation | Original assets only; no claim of pixel-identical proprietary UI. |
 
 ---
 
@@ -443,6 +506,10 @@ redeploy.
   actual unattached list, so the names will not match the real game's.
 - The transfer AI values players well but negotiates fairly simply; it will not
   hijack a deal you are close to.
+- FC27's transcript-verified future start date, buy-back/loan-back clauses,
+  agent fees and ten-league deep simulation are not yet modelled.
+- PlayStyles shown as `traits` come from the existing source conversion; the
+  data does not reliably distinguish every FC27 PlayStyle from PlayStyle+.
 - Cup competitions are modelled as brackets with results, not as a full
   separate fixture calendar.
 - Some club colours in the source data are a club's change strip rather than
