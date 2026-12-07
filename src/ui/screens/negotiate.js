@@ -68,7 +68,7 @@ function transcript(app, neg) {
     h('div.neg-log',
       log.length
         ? log.map((e) => h(`div.neg-msg.${e.who}`,
-            h('div.neg-when', fmtDate(g.startYear, e.day, 'short')),
+            h('div.neg-when', (e.who==='you'?'Your office':'Their representative')+' · '+fmtDate(g.startYear, e.day, 'short')),
             h('div.neg-text', e.text)))
         : h('div.empty.tiny', 'Nothing said yet.')));
 }
@@ -118,9 +118,9 @@ function feeDesk(app, p, neg, stance) {
       h('label', { style: { display: 'flex', justifyContent: 'space-between' } },
         h('span', label), out),
       h('input.input', {
-        type: 'range', min, max, step, value: st[key],
+        type: 'range','aria-label':label,min, max, step, value: st[key],
         oninput: (e) => { st[key] = +e.target.value; out.textContent = fmt(st[key]); refresh(); },
-      }));
+      }),h('div.range-ends',h('small',fmt(min)),h('small',fmt(max))));
   };
 
   const instalmentBtns = h('div', { style: { display: 'flex', gap: '5px' } },
@@ -241,10 +241,10 @@ function termsDesk(app, p, neg) {
           h('label', { style: { display: 'flex', justifyContent: 'space-between' } },
             h('span', 'Weekly wage'), wageOut),
           h('input.input', {
-            type: 'range', min: Math.round(demand.wage * 0.5),
+            type: 'range','aria-label':'Weekly wage', min: Math.round(demand.wage * 0.5),
             max: Math.round(demand.wage * 1.9), step: 500, value: st.wage,
             oninput: (e) => { st.wage = +e.target.value; wageOut.textContent = wage(st.wage); refresh(); },
-          })),
+          }),h('div.range-ends',h('small',wage(Math.round(demand.wage*.5))),h('small',wage(Math.round(demand.wage*1.9))))),
 
         h('div.grid.g2', { style: { gap: '10px' } },
           h('div.field', h('label', 'Length'),

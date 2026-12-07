@@ -53,18 +53,6 @@ export const posGroup = (p) =>
   : ['CDM', 'CM', 'CAM', 'LM', 'RM'].includes(p) ? 'mf'
   : 'fw';
 
-/** 0–100 to a 0.5-step star rating, the way the game shows club strength. */
-export function stars(v) {
-  const n = Math.max(0.5, Math.min(5, Math.round((v / 100) * 10) / 2));
-  const full = Math.floor(n);
-  const half = n - full >= 0.5;
-  let s = '';
-  for (let i = 0; i < 5; i++) {
-    s += i < full ? '★' : (i === full && half ? '⯨' : '☆');
-  }
-  return s;
-}
-
 export const pct = (v) => `${Math.round(v * 100)}%`;
 
 export const ordinal = (n) => {

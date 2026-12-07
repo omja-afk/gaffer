@@ -6,6 +6,7 @@ import { makeRng } from '../src/core/rng.js';
 import { buildCalendar, buildCup, buildFixtures } from '../src/game/season.js';
 import { buildEurope, continentalFields, europeanTable, decisiveMargin, closeEuropeanRound, recordEuropeanResult } from '../src/game/europe.js';
 import { dailyWeather, fixtureFacts } from '../src/game/matchfacts.js';
+import { kits, shirtOptions } from '../src/game/kits.js';
 import { Game } from '../src/game/world.js';
 import { createMatch } from '../src/game/match.js';
 
@@ -45,6 +46,8 @@ for (const edition of ['fc27','fifa18']) {
       const facts=fixtureFacts(game,{...t,cup:c.id});
       assert.ok(facts.exact.url.endsWith('/'+t.report+'/'));
       assert.ok(facts.venue?.[0]);
+      assert.match(facts.exact.kickoff, /^(?:[01]\d|2[0-3]):[0-5]\d$/);
+      for (const colour of Object.values(facts.exact.shirts || {})) assert.match(colour, /^#[0-9A-F]{6}$/i);
       fixtures++;
     }
     for (const club of Object.keys(c.table)) {
@@ -121,6 +124,7 @@ for (const edition of ['fc27','fifa18']) {
   const fact=fixtureFacts(game,{type:'league',day:dayOf(data.startYear,date),home,away});
   assert.equal(fact.exact.attendance,attendance);assert.ok(fact.exact.url.endsWith('/'+id));
   const subsequent=fixtureFacts(game,{type:'friendly',day:dayOf(data.startYear,date)+1,home,away});
+  assert.match(fact.exact.kickoff, /^\d{2}:\d{2}$/);
   assert.equal(subsequent.exact,undefined);assert.equal(subsequent.reference.attendance,attendance);
   assert.ok(subsequent.daily || subsequent.coords);
   const neutral=fixtureFacts(game,{cup:'champions',neutral:true,home,away,day:330});
@@ -154,6 +158,14 @@ const res=tie.result();
 assert.equal(tie.state.finished,true);assert.ok(res.shootout);
 assert.equal(res.penWinner,res.shootout[0]>res.shootout[1] ? res.homeId : res.awayId);
 assert.ok(res.players.home.some(p=>p.minutes===120));
+const unknown = { colours: ['hsl(250 50% 40%)', 'hsl(40 50% 80%)'] };
+assert.equal(shirtOptions(unknown)[0].name, 'Simulation strip');
+const side = { shirts: { home: ['#bb1616'], away: ['#e4e4e4'] } };
+assert.equal(kits(side, side, {away:'home'}).away.kit, '#bb1616');
+assert.equal(kits(side, side, {away:'home'}).home.kit, '#e4e4e4');
+const recorded = kits(side, side, {}, {home:'#225189',away:'#e4e4e4'});
+assert.equal(recorded.home.kit, '#225189');
+assert.equal(recorded.away.kit, '#e4e4e4');
 let calls=0;
 globalThis.fetch=async url => {calls++; const date=new URL(url).searchParams.get('start_date');
   return {ok:true,json:async()=>({daily:{time:[date],weather_code:[2],temperature_2m_min:[1],temperature_2m_max:[8]}})};};

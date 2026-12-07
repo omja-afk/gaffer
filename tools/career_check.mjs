@@ -28,6 +28,16 @@ assert.equal(clubProfile(g, data.clubs.find(c => c.name === 'Everton'))[0], 'Hil
 assert.deepEqual(g.save.friendlies,fresh().save.friendlies);
 assert.equal(g.save.tactics.lineup.length,11);
 assert.equal(g.save.manager.name,'Morgan Vale');
+const oldInbox = structuredClone(g.save);
+oldInbox.inbox = [
+  { id:'1', season:0, day:2, kind:'transfer', title:'Smith on the move', body:'Club A have signed Smith from Club B', read:true },
+  { id:'2', season:0, day:2, kind:'transfer', title:'Lee on the move', body:'Club C have signed Lee from Club D', read:false },
+  { id:'3', season:0, day:2, kind:'transfer', title:'Transfer offer', body:'An offer for your player', action:'offer' }
+];
+const mail = new Game(g.data, oldInbox).save.inbox;
+assert.deepEqual(mail.map(m => m.id), ['1','3']);
+assert.ok(mail[0].digest && !mail[0].read && mail[0].body.includes('Lee'));
+assert.deepEqual(new Game(g.data, oldInbox).save.inbox, mail);
 const damaged = g.save.tactics.lineup.slice(1,3);
 g.state(damaged[0]).injury = {days:6};
 g.state(damaged[1]).bannedMatches = 2;

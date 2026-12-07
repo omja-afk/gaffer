@@ -49,7 +49,7 @@ export const ATTR_GROUPS = [
 
 /* Bumped whenever tools/build_data.py changes what it writes. Without it a browser
  * that has the old data files cached keeps using them after a redeploy. */
-export const DATA_VERSION = '15';
+export const DATA_VERSION = '16';
 
 const cache = new Map();
 
@@ -129,6 +129,7 @@ export async function loadEdition(editionId, onProgress) {
     portraitBase: meta.portraitBase,
   };
   addEuropeanVisitors(data);
+  for (const club of clubById.values()) club.shirts={...europe.shirts?.[club.id],...europe.premierLeague?.kits?.[club.id]};
   cache.set(editionId, data);
   return data;
 }

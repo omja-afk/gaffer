@@ -22,6 +22,7 @@ export function renderSquad(app) {
   const squad = g.mySquad();
   const view = app.squadView || (app.squadView = { tab: window.matchMedia('(max-width:700px)').matches ? 'hub' : 'pitch', hub: 'status', filter: 'all' });
   // 'list' was what the hub used to be called; an open screen must not break.
+  view.hub ||= 'status';view.filter ||= 'all';
   if (view.tab === 'list') view.tab = 'hub';
 
   const available = squad.filter((p) => p.available !== false).length;
@@ -42,7 +43,7 @@ export function renderSquad(app) {
     view.tab !== 'pitch' && statStrip(
       ['Squad', String(squad.length), squad.length < 18 ? 'var(--amber)' : null,
         `${available} available`],
-      ['Best XI', String(Math.round(avgOvr)), 'var(--good)', 'average rating'],
+      ['Top 11 base OVR', String(Math.round(avgOvr)), 'var(--good)', 'average rating'],
       ['Average age', avgAge.toFixed(1), null, 'across the squad'],
       ['Injured', String(injured), injured ? 'var(--red)' : null,
         injured ? 'out of contention' : 'nobody out'],
@@ -60,7 +61,10 @@ export function renderSquad(app) {
 function listView(app, squad, view) {
   const g = app.game;
 
+  const reported=new Set(g.lineupIssues().map(i=>i.playerId));
+  const issues=p=>p.available===false || p.condition<.72 || reported.has(p.id);
   const counts = {
+    issues:squad.filter(issues).length,
     all: squad.length,
     gk: squad.filter((p) => posGroup(p.pos) === 'gk').length,
     df: squad.filter((p) => posGroup(p.pos) === 'df').length,
@@ -68,7 +72,7 @@ function listView(app, squad, view) {
     fw: squad.filter((p) => posGroup(p.pos) === 'fw').length,
   };
   const filtered = view.filter === 'all'
-    ? squad : squad.filter((p) => posGroup(p.pos) === view.filter);
+    ? squad : view.filter==='issues' ? squad.filter(issues) : squad.filter((p) => posGroup(p.pos) === view.filter);
 
   const filterBtn = (id, label) => h(`button.btn.sm${view.filter === id ? '.on' : ''}`,
     { onclick: () => { view.filter = id; app.refresh(); } }, `${label} ${counts[id]}`);
@@ -94,7 +98,8 @@ function listView(app, squad, view) {
 
   const set = COLUMN_SETS[view.hub] || COLUMN_SETS.status;
   const table = dataTable(filtered, set.columns(app, squad), {
-    sortKey: set.sort, sortDir: -1,
+    sortKey:view.sort?.[view.hub]?.key || set.sort,sortDir:view.sort?.[view.hub]?.dir || -1,
+    onSort:(key,dir)=>{(view.sort ||= {})[view.hub]={key,dir};},
     onRow: (p) => { view.sel = p.id; app.refresh(); },
     rowId: (p) => p.id,
     selected: view.sel,
@@ -107,7 +112,7 @@ function listView(app, squad, view) {
       hubTabs,
       h('div.grow'),
       filterBtn('all', 'All'), filterBtn('gk', 'GK'), filterBtn('df', 'DEF'),
-      filterBtn('mf', 'MID'), filterBtn('fw', 'FWD')),
+      filterBtn('mf', 'MID'), filterBtn('fw', 'FWD'),filterBtn('issues','Only issues')),
     h('div.hub-split',
       h('div.hub-list', table),
       h('div.grid', { style: { gap: '12px', alignContent: 'start' } },
@@ -271,7 +276,7 @@ function trainingView(app, squad) {
       } },
     { key: 'fit', label: 'Fitness', width: '82px',
       value: (p) => p.live?.fitness ?? 1,
-      render: (p) => meter(p.live?.fitness ?? 1, 1, 0.78, 0.6) },
+      render: (p) => h('div',Math.round((p.live?.fitness ?? 1)*100)+'%',meter(p.live?.fitness ?? 1, 1, 0.78, 0.6)) },
     { key: 'status', label: '', width: '104px', sortable: false,
       render: (p) => statusChip(p) || '' },
     { key: 'reg', label: 'Programme', width: '172px', sortable: false,

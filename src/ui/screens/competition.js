@@ -3,7 +3,7 @@ import { europeanTable, cupFixtures } from '../../game/europe.js';
 
 import { h, icon } from '../../core/dom.js';
 import { fmtDate, ordinal } from '../../core/fmt.js';
-import { crest, formRun, panel, pageHead, starRow, statStrip } from '../components.js';
+import { crest, formRun, panel, pageHead, statStrip } from '../components.js';
 import { standings, entriesOn, cupRoundName } from '../../game/season.js';
 
 /* ----------------------------------------------------------------- table */
@@ -19,15 +19,10 @@ export function renderTable(app) {
   const rows = standings(g.save.table);
   const size = rows.length;
 
-  const zone = (i) => {
-    if (i === 0) return 'champion';
-    if (i < (Object.values(g.save.cups).filter((c) => c.id !== 'domestic').reduce((n, c) => n + (c.berths || 0), 0))) return 'continental';
-    if (i >= size - 3) return 'relegation';
-    return '';
-  };
-  const zoneColour = { champion: 'var(--gold)', continental: 'var(--good)',
-                       relegation: 'var(--red)', '': 'transparent' };
-
+  const places=cups.flatMap(c=>Array(c.berths || 0).fill(c.name));
+  const zone=i=>places[i] || (i>=size-3?'Relegation':'');
+  const zoneColour={'Champions League':'#67a2ff','Europa League':'#ffad63','Conference League':'#59e4a3',Relegation:'var(--red)','':'transparent'};
+  const started=rows.some(r=>r.p);
   const table = h('table.tbl',
     h('thead', h('tr',
       h('th', { style: { width: '42px' } }, '#'),
@@ -40,15 +35,14 @@ export function renderTable(app) {
       h('th.right', { style: { width: '48px' } }, 'GA'),
       h('th.right', { style: { width: '50px' } }, 'GD'),
       h('th.right', { style: { width: '52px' } }, 'Pts'),
-      h('th', { style: { width: '126px' } }, 'Form'),
-      h('th.right', { style: { width: '92px' } }, 'Squad'))),
+      h('th', { style: { width: '126px' } }, 'Form'))),
     h('tbody', rows.map((r, i) => {
       const c = g.data.clubById.get(r.clubId);
       return h(`tr${r.clubId === me ? '.me' : ''}`,
         h('td', h('div', { style: { display: 'flex', alignItems: 'center', gap: '7px' } },
-          h('span', { style: { width: '3px', height: '18px', borderRadius: '2px',
-                               background: zoneColour[zone(i)] } }),
-          h('span.num', String(i + 1)))),
+          h('span', { title:started?zone(i):'', 'aria-label':started?zone(i):'',style: { width: '3px', height: '18px', borderRadius: '2px',
+                               background: started?zoneColour[zone(i)]:'transparent' } }),
+          h('span.num', started?String(i + 1):'—'))),
         h('td', h('div', { style: { display: 'flex', alignItems: 'center', gap: '9px' } },
           crest(c, 22),
           h('span', { style: { fontWeight: r.clubId === me ? 700 : 400 } }, c?.name))),
@@ -57,8 +51,7 @@ export function renderTable(app) {
         h('td.right.num', String(r.gf)), h('td.right.num', String(r.ga)),
         h('td.right.num', (r.gf - r.ga > 0 ? '+' : '') + (r.gf - r.ga)),
         h('td.right.num', { style: { fontSize: '16px' } }, String(r.pts)),
-        h('td', formRun(r.form, 6)),
-        h('td.right', starRow(c?.rep ?? 50)));
+        h('td', formRun(r.form, 6)));
     })));
 
   return h('div',
@@ -80,17 +73,16 @@ export function renderTable(app) {
     })(),
     h('div.grid.g-main',
       h('div.panel', table),
-      h('div.grid', Object.values(g.save.cups).map((cup) => cupPanel(app, cup)), legend())));
+      h('div.grid', Object.values(g.save.cups).map((cup) => cupPanel(app, cup)), legend(places,zoneColour))));
 }
 
-function legend() {
+function legend(places,colours) {
   const line = (colour, text) => h('div', {
     style: { display: 'flex', alignItems: 'center', gap: '9px', padding: '4px 0' },
   }, h('span', { style: { width: '3px', height: '14px', background: colour, borderRadius: '2px' } }),
      h('span.tiny.dim', text));
   return panel('Key', h('div.panel-body',
-    line('var(--gold)', 'Champions'),
-    line('var(--good)', 'Continental qualification'),
+    [...new Set(places)].map(name=>line(colours[name],name+' · '+places.filter(v=>v===name).length+' places')),
     line('var(--red)', 'Relegation')));
 }
 

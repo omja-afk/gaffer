@@ -7,7 +7,7 @@ import { replyOptions, reply } from '../../game/story.js';
 
 import { h, icon } from '../../core/dom.js';
 import { fmtDate } from '../../core/fmt.js';
-import { panel, pageHead, statStrip, subTabs, toast } from '../components.js';
+import { crest, portrait, panel, pageHead, statStrip, subTabs, toast } from '../components.js';
 
 const ICONS = { board: 'board', transfer: 'transfer', injury: 'injury',
                 result: 'ball', training: 'train', news: 'doc' };
@@ -61,7 +61,7 @@ export function renderInbox(app) {
       h('div.panel', { style: { maxHeight: '68vh', overflowY: 'auto' } },
         items.length
           ? items.map((m) => h(
-              `div.mail${m.read ? '' : '.unread'}${m.id === selected?.id ? '.on' : ''}`,
+              `button.mail${m.read ? '' : '.unread'}${m.id === selected?.id ? '.on' : ''}`,
               { onclick: () => { app.inboxSel = m.id; app.refresh(); } },
               h(`div.mail-ic.${m.kind}`, icon(ICONS[m.kind] || 'doc')),
               h('div.mail-b',
@@ -77,7 +77,10 @@ export function renderInbox(app) {
                 icon(ICONS[selected.kind] || 'doc', 16)),
               h('span', selected.title), h('div.grow'),
               h('span.tiny.muted', fmtDate(g.data.startYear + (selected.season ?? g.save.seasonNo), selected.day))),
-            h('div.panel-body',
+            h('div.panel-body.mail-detail',
+              h('div.mail-sender',selected.action?.player && g.base(selected.action.player)
+                ? portrait(g.base(selected.action.player),48,g.data):crest(g.club,44),
+                h('div',h('small','From'),h('strong',({board:'Board office',transfer:'Recruitment desk',training:'Academy staff',injury:'Medical team',result:'Match analyst'})[selected.kind] || 'Club communications'))),
               h('p', { style: { lineHeight: 1.8, fontSize: '14px' } }, selected.body),
               selected.reply ? h('p.chip.good', selected.reply) : null,
               choices.map(([id,label]) => h('button.btn', {onclick: () => {
@@ -85,8 +88,8 @@ export function renderInbox(app) {
               }},label)),
               !choices.length && !selected.reply && selected.action ? h('p.tiny.muted','This request has closed.') : null,
               ['transfer','training','injury','board'].includes(selected.kind) ? h('button.btn.sm', {onclick: () => {
-                if (selected.kind === 'transfer') app.marketTab = 'talks';
+                if (selected.kind === 'transfer') app.marketTab = selected.digest?'search':'talks';
                 app.go(({transfer:'market',training:'academy',injury:'squad',board:'board'})[selected.kind]);
-              }}, ({transfer:'Open negotiations',training:'Open academy',injury:'Review squad',board:'Review objectives'})[selected.kind]) : null))
+              }}, ({transfer:selected.digest?'Open scouting':'Open negotiations',training:'Open academy',injury:'Review squad',board:'Review objectives'})[selected.kind]) : null))
         : h('div.panel', h('div.empty', 'Select a message.'))));
 }

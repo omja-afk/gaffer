@@ -1,9 +1,12 @@
+import { renderSetup } from '../src/ui/screens/setup.js';
+import { closeModal } from '../src/ui/components.js';
+import { openPlayer } from '../src/ui/screens/player.js';
 // A real DOM, the production screens, an isolated save store and a controllable match clock.
 import { audioGesture, crowd } from '../src/core/audio.js';
 import { App } from '../src/ui/app.js';
 import { Game } from '../src/game/world.js';
 import { loadEdition } from '../src/core/data.js';
-import { setSetting, loadSave } from '../src/game/save.js';
+import { setSetting, loadSave, saveGame, getSettings } from '../src/game/save.js';
 
 const output = document.querySelector('#check');
 const root = document.querySelector('#app');
@@ -25,13 +28,85 @@ let nextId = 1;
 const nativeInterval = window.setInterval, nativeClear = window.clearInterval;
 window.setInterval = (fn,ms) => { const id = nextId++; intervals.set(id,{fn,ms}); return id; };
 window.clearInterval = id => intervals.delete(id);
+// A gallery view pauses the test on a real career screen, using the isolated store above.
+const gallery=new URLSearchParams(location.search).get('view');
+async function scene(name) {
+  if (name!==gallery) return;
+  output.hidden=true;
+  await document.fonts.ready;
+  // Let transient notifications finish before recording a still.
+  await pause(['fulltime','halftime','match','transfers','academy','anfield'].includes(name) ? 3800 : 420);
+  document.body.dataset.scene=name;
+  await new Promise(()=>{});
+}
+const close = () => document.querySelector('.modal .x')?.click();
+const box = selector => root.querySelector(selector)?.getBoundingClientRect();
 async function run() {
   const data = await loadEdition('fc27');
   const club = data.clubs.find(c => c.name === 'Liverpool');
   const game = Game.create(data,{clubId:club.id,managerName:'Regression Manager',seed:2707});
   const app = new App(root,game,data);
-  setSetting('watchOnly',true); setSetting('portraits',false); setSetting('cloudSync',false); setSetting('tacticalView',false);
+  setSetting('watchOnly',true); setSetting('portraits',!!gallery); setSetting('cloudSync',false); setSetting('tacticalView',false);
+  saveGame(game);
+  renderSetup(root,{onStart:()=>{},onLoad:()=>{}});
+  await pause(60);
+  check(root.querySelectorAll('h1').length===1 && root.querySelector('.save-open')?.textContent.includes('Next ·') && !!root.querySelector('.save-open .crest'),'Entry resolves crest, next opponent and season from the saved career');
+  const entryTitles = [...root.querySelectorAll('.entry-action-copy b')];
+  check(entryTitles.length === 2 && entryTitles.every(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1), 'Continue and new career titles fit their buttons');
+  await scene('entry');
+  press(/New career/i); await pause(40);
+  check(root.querySelectorAll('.league-picks .pick').length===data.leagues.filter(l=>l.playable).length,'League groups contain every playable division');
+  root.querySelector('.league-picks button').click();
+  root.querySelector('button.pick, .pick').click();
+  const nation=root.querySelector('[list="manager-nations"]');
+  check(!!nation && !!document.getElementById('manager-nations') && !!root.querySelector('.manager-avatar'),'Manager setup provides searchable countries and an outfit preview');
   app.render();
+  check(root.textContent.includes('Pre-season predictions') && !!root.querySelector('.hub-diary .crest'),'Hub opens with predictions and a fixture diary with badges');
+  const fixturePanel = box('.hub-matchlead > .panel');
+  const fixtureItems = [box('.nextfix > div:last-child'), box('.hub-matchlead .panel-body button')];
+  check(fixtureItems.every(r => r && r.left >= fixturePanel.left && r.right <= fixturePanel.right + 1), 'Fixture date and team setup action fit inside the fixture card');
+  await scene('hub');
+  app.squadView={tab:'pitch',hub:'status',filter:'all'};app.go('squad');await pause(90);
+  const allCards=[...root.querySelectorAll('.sq-slot')].map(el=>el.getBoundingClientRect());
+  const field=box('.sq-pitch');
+  if(innerWidth>=1000){
+    check(allCards.length===11 && allCards.every(b=>b.top>=field.top-1 && b.bottom<=field.bottom+1 && b.left>=field.left-1 && b.right<=field.right+1) && box('.bench-strip').bottom<=innerHeight,'All eleven cards and the complete bench fit inside the desktop viewport');
+    check(!allCards.some((a,i)=>allCards.slice(i+1).some(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>2 && Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2)),'No formation cards overlap');
+  }
+  await scene('team');
+  const formation=game.save.tactics.formation;
+  if(innerWidth>=1000){
+    const choices=[...root.querySelector('[aria-label=Formation]').options].map(o=>o.value);
+    for(const value of choices){
+      const menu=root.querySelector('[aria-label=Formation]');menu.value=value;menu.dispatchEvent(new Event('change'));await pause(7);
+      const boxes=[...root.querySelectorAll('.sq-slot')].map(el=>el.getBoundingClientRect());
+      if(boxes.length!==11 || boxes.some((a,i)=>boxes.slice(i+1).some(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>2 && Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2))) throw Error('Overlapping slots in '+value);
+    }
+    const menu=root.querySelector('[aria-label=Formation]');menu.value=formation;menu.dispatchEvent(new Event('change'));
+    check(true,'Every supported formation keeps eleven distinct desktop slots');
+  }
+  const dragSource=root.querySelector('.bench-strip [draggable=true]');
+  const dragTarget=root.querySelector('.sq-slot[data-index="3"]');
+  const entrant=+dragSource.dataset.id, dataTransfer=new DataTransfer();
+  dragSource.dispatchEvent(new DragEvent('dragstart',{dataTransfer,bubbles:true}));
+  check(dragTarget.classList.contains('valid-drop'),'Dragging a substitute marks valid targets');
+  dragTarget.dispatchEvent(new DragEvent('drop',{dataTransfer,bubbles:true,cancelable:true}));
+  check(game.save.tactics.lineup[3]===entrant,'Dropping a player updates the selected slot');
+  dragSource.dispatchEvent(new DragEvent('dragend',{dataTransfer,bubbles:true}));
+  game.state(entrant).bannedMatches=1;app.refresh();press(/selection issues?/i);press(/^Choose replacement$/);check(document.querySelector('.modal select').value===String(entrant),'Issue action targets the unavailable player');
+  close();game.state(entrant).bannedMatches=0;game.autoSelect();app.refresh();
+  root.querySelector('.sheet-drawer summary').click();check(root.querySelector('.sheet-drawer').open,'Reserves drawer opens');
+  press(/^Swap players$/);const original=game.save.tactics.lineup[0],backup=game.save.tactics.bench[0];press(/^Swap$/,document.querySelector('.modal'));
+  check(game.save.tactics.lineup[0]===backup && game.save.tactics.bench.includes(original),'Keyboard swap exchanges an XI player and a substitute in the save');
+  game.autoSelect();app.go('squad');root.querySelector('.sq-slot .fc').click();
+  const radar=document.querySelector('.player-radar polygon.pr-shape');
+  check(radar?.getAttribute('points').split(' ').length===6 && !radar.getAttribute('points').includes('NaN') && document.querySelector('.player-book').firstChild.classList.contains('pcard'),'Player identity and six measured attributes open together');
+  await scene('profile');
+  for(const tab of ['Attributes','Season','Contract','Development']) {press(new RegExp('^'+tab+'$'),document.querySelector('.profile-nav'));check(!!document.querySelector('.profile-content').firstElementChild,'Player tab opens · '+tab);}
+  close();
+  app.go('tactics');check(!!root.querySelector('.coaching-grid') && root.textContent.includes('Set pieces'),'Coaching, shape and set pieces open in Tactics');
+  await scene('tactics');
+  app.go('hub');
   check(root.textContent.includes('Regression Manager'),'Fresh career opens on its manager and club');
   const first = root.querySelector('.btn-advance');
   first.click(); first.click(); await pause(60);
@@ -46,10 +121,26 @@ async function run() {
   await Promise.all([app.runTo(100),app.runTo(100)]);
   check(game.day === 12 && app.screen === 'prematch' && !game.save.results.some(r=>r.mine),'A long jump stops at pre-match');
   check(root.textContent.includes('Team sheets and previous meetings'),'Both team sheets render in pre-match');
-  press(/^Back the players$/);
+  await scene('prematch');
+  if(innerWidth>=1000) check([...root.querySelector('.brief-columns').children].every(el=>el.getBoundingClientRect().bottom<=innerHeight),'All three pre-match panels fit the desktop viewport');
+  const kitSelect=root.querySelector('.strip-choice select'),opt=[...kitSelect.options].find(o=>o.value==='home');
+  kitSelect.value=opt.value;kitSelect.dispatchEvent(new Event('change'));
+  check(game.save.pendingMatch.kitSelection.home==='home','Pre-match saves the selected home shirt');
+  check(root.querySelectorAll('.brief-columns>.panel').length===3 && !!root.querySelector('.mini-xi') && !root.querySelector('.btn-jump'),'Matchday shows three preparation areas and reserves advance for the fixture');
+  check([...root.querySelectorAll('.talk')].every(b=>b.scrollHeight<=b.clientHeight+2),'Team-talk quotes fit their buttons');
+  press(/^Meet the press$/);
+  check(document.querySelectorAll('.press-room button').length===3,'Press room offers three consequential replies'); press(/^Back the players$/);
+  document.querySelector('.modal .x').click();
   check(game.save.manager.style === 'Player advocate','Pre-match press response changes manager identity');
   press(/^Kick off/);
   const match = app.liveMatch, ui = app.matchUI;
+  press(/^Tactical View$|^Commentary Only$/); // enable the previously disabled tactical pitch
+  check(match.colours.home.kit===game.data.clubById.get(game.save.pendingMatch.home).shirts.home[0],'The live engine view wears the shirt selected before kick-off');
+  const pitchBefore=box('.md-stage').height;
+
+  press(/^Lineups$/);check(!!root.querySelector('.md-sheet'),'Lineups expose live performance');
+  press(/^Momentum$/);check(root.querySelectorAll('.momentum-row').length===6,'Momentum bins span 90 minutes');
+  press(/^Stats$/);
   check(intervals.get(ui.timer)?.ms === 1150,'Normal match pace is 1,150 ms per minute');
   // Exercise the embedded browser's alternative to native fullscreen deterministically.
   const nativeFullscreen = document.documentElement.requestFullscreen;
@@ -61,8 +152,11 @@ async function run() {
   check(root.querySelector('.md-sb-clock').textContent === '01:00','Event minute and scoreboard agree');
   press(/^Fast$/);
   check(intervals.get(ui.timer)?.ms === 470,'Fast match pace is 470 ms per minute');
+  if (gallery==='match') {while(ui.playing && match.state.minute<17) intervals.get(ui.timer).fn();await scene('match');}
   while (ui.playing && match.state.minute < 55) intervals.get(ui.timer).fn();
   check(match.state.minute === 45 && !ui.playing && !ui.timer,'Watch-only stops at half-time');
+  check(Math.abs(pitchBefore-box('.md-stage').height)<2 && !root.querySelector('.md-moment.on') && root.querySelectorAll('.interval-ratings>div').length>0,'Interval preserves pitch dimensions and displays first-half ratings');
+  await scene('halftime');
   const side = match.state.home.isUser ? match.state.home : match.state.away;
   const subsBefore = side.subsLeft;
   press(/^Encourage$/);
@@ -71,6 +165,7 @@ async function run() {
   lists[0].querySelectorAll('.sub-row')[1].click();
   lists[1].querySelector('.sub-row').click();
   press(/^Make the change$/);
+  check(app.matchSim.men.some(p=>p.id===side.subsMade.at(-1).on) && !app.matchSim.men.some(p=>p.id===side.subsMade.at(-1).off),'Tactical pitch swaps the same players as the match engine');
   check(side.subsLeft === subsBefore - 1,'Half-time substitution changes the live team');
   press(/^Back to Match$/);
   press(/^Touchline/);
@@ -81,6 +176,10 @@ async function run() {
   await pause(550);
   const result = game.save.results.find(r=>r.mine);
   check(game.save.pendingMatch === null && match.state.finished && result.hg === match.state.home.goals && result.ag === match.state.away.goals,'Full-time recorded once and agrees with scoreboard');
+  check(document.querySelectorAll('.ft-stat .fact-track').length===6 && document.querySelectorAll('.consequence-grid>div').length===4,'Full-time facts and career consequences render');
+  check(document.querySelectorAll('.final-score .goal-list').length===2 && [...document.querySelectorAll('.final-score .goal-list')].map(el=>el.textContent).join(' ').split('′').length-1===result.hg+result.ag,'Final scorer rows have one minute for every goal');
+  await scene('fulltime');
+  press(/^Post-match interview$/);check(!!document.querySelector('.modal .press-room'),'Post-match press opens separately');press(/^Return to report$/);
   check(loadSave(game.save.id).lastMatchReport.homeGoals === result.hg,'Saved report matches score');
   press(/^Continue$/,document.querySelector('.modal'));
   check(root.textContent.includes('Last match report') && !root.textContent.includes('No matches played yet'),'Hub displays form and report after one appearance');
@@ -90,6 +189,22 @@ async function run() {
   for (const id of ['squad','stats','market','academy','inbox','club','board','settings']) {
     app.go(id); check(!root.textContent.includes('Something went wrong drawing'),'Renders '+id);
   }
+  app.go('settings'); press(/^Keyboard shortcuts/);check(!!document.querySelector('.shortcuts'),'Options lists keyboard controls');close();
+  const size=root.querySelector('label select.input');size.value='large';size.dispatchEvent(new Event('change'));check(getSettings().textSize==='large' && document.documentElement.classList.contains('large-text'),'Text preference persists and applies');size.value='standard';setSetting('textSize','standard');app.render();
+  app.go('market'); check(root.querySelectorAll('.range-ends').length===3 && !!root.querySelector('.fit-report'),'Recruitment exposes slider endpoints and tactical fit');
+  if(innerWidth>=1000) check(box('.recruit-actions').bottom<=innerHeight && box('.recruit-actions').top>=0,'Recruitment actions are visible on arrival');
+  check(!!root.querySelector('.over-budget'),'Unaffordable fees are identified in search results');
+  await scene('transfers');
+  press(/^Approach to Buy$/);check(app.screen==='negotiate' && !!root.querySelector('.neg-log'),'Transfer approach opens a dated negotiation transcript');
+  app.go('academy');check(!!root.querySelector('.scout-brief') && !!root.querySelector('.growth-bars'),'Academy shows scout assignments, intake and observed growth');
+  await scene('academy');
+  for(const id of ['hub','inbox','calendar','table','stats','club','board','settings']){
+    app.go(id);
+    check(root.scrollWidth<=innerWidth+2 && !root.textContent.includes('Something went wrong drawing'),'Viewport and route · '+id);
+  }
+  app.go('inbox'); game.marketNews('First transfer');game.marketNews('Second transfer');app.inboxSel=game.save.inbox[0].id;app.refresh();
+  check(game.save.inbox.filter(m=>m.digest && m.day===game.day).length===1 && root.querySelector('.mail-detail').textContent.includes('Second transfer'),'Two market bulletins share one daily digest');
+  app.go('board');check(!!root.querySelector('.confidence-chart span'),'Board history uses recorded match confidence');
   const context = new OfflineAudioContext(1,44100,44100);
   const nativeAudio = window.AudioContext;
   window.AudioContext = function(){ return context; };
@@ -119,6 +234,8 @@ async function run() {
   }
   check(game.save.pendingMatch?.report==='2049560','Career stops for Liverpool against Atlético on the published matchday');
   app.go('prematch');
+  check(root.textContent.includes('Kick-off · '+data.europe.kickoffs['2049560']+' UTC'),'Exact UEFA match carries its published UTC kick-off');
+  await scene('anfield');
   const attendance=data.europe.reports['2049560'][0].toLocaleString('en-GB');
   check(root.textContent.includes('Reported attendance · '+attendance) && root.textContent.includes('Reported weather') && !!root.querySelector('a[href*="2049560"]'),'Pre-match shows the sourced Anfield crowd and weather');
   game.autoSelect(); press(/^Kick off/); press(/^Sim to End$/); press(/^Simulate to full time$/); await pause(550);
@@ -126,6 +243,23 @@ async function run() {
   press(/^Continue$/,document.querySelector('.modal')); press(/^Last match report$/);
   check(document.querySelector('.modal').textContent.includes('Reported attendance · '+attendance),'Saved European match report retains its fixture evidence');
   press(/^Close report$/);
+  const practice=Game.create(data,{clubId:club.id,managerName:'Touchline check',seed:476});
+  const lab=new App(root,practice,data);setSetting('watchOnly',false);
+  while(!practice.save.pendingMatch)practice.advance();
+  practice.autoSelect();lab.go('prematch');press(/^Kick off/);
+  const live=lab.liveMatch,touch=lab.matchUI;
+  while(!live.pending() && !live.state.finished){
+    if(live.state.minute===45 && !touch.halfReleased)press(/^Start second half$/);
+    intervals.get(touch.timer)?.fn();
+  }
+  check(!!live.pending() && root.querySelector('.chance-count') && [...root.querySelectorAll('.md-call i')].every(el=>el.textContent.includes('%')) && button(/^Fast$/).disabled,'Key chance shows its clock, model probabilities and speed lock');
+  document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'2',bubbles:true}));
+  check(!live.pending() && !!lab.matchSim.state.decisionPath && !root.querySelector('.md-chance.on'),'Keyboard decision resolves the actual chance');
+  press(/^Sim to End$/);document.querySelector('.modal input[type=checkbox]').click();press(/^Simulate to full time$/);await pause(550);
+  check(!getSettings().confirmQuickSim && practice.save.lastMatchReport.events.filter(e=>e.type==='goal').length===live.state.home.goals+live.state.away.goals,'Sim to End remembers preference and records every scorer');
+  closeModal();setSetting('watchOnly',true);lab.go('settings');
+  root.querySelector('[aria-label="Confirm Sim to End"]').click();
+  check(getSettings().confirmQuickSim,'Options restores the Sim to End confirmation');
   const oldData=await loadEdition('fifa18'), madrid=oldData.clubs.find(c=>c.name.includes('Real Madrid') && !c.name.includes('Castilla'));
   const old=new App(root,Game.create(oldData,{clubId:madrid.id,managerName:'Classic Manager',seed:1817}),oldData);
   old.go('table');press(/^Champions League$/);

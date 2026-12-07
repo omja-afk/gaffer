@@ -60,6 +60,7 @@ export function tacticalView(pitchSim, opts) {
     lastPaint = now;
     if (!w) { resize(); if (!w) return; }
     if (!opts.paused?.()) { pitchSim.tick(dt); opts.onFrame?.(); }
+    if (pitchSim.flash && !pitchSim.flash.expires) pitchSim.flash.expires = now + pitchSim.flash.left;
     draw(ctx, w, hgt, pitchSim, opts);
   }
 
@@ -175,12 +176,22 @@ function draw(ctx, w, h, sim, opts) {
         ctx.strokeStyle = beat.t === 'shot' ? '#ffdf79' : 'rgba(229,255,250,.65)';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(-Math.hypot(dx, dy), 0); ctx.lineTo(0, 0);
+        const distance=Math.hypot(dx,dy);
+        ctx.moveTo(-distance,0);
+        if (beat.t==='shot') ctx.quadraticCurveTo(-distance/2,-Math.min(16,distance/8),0,0);
+        else ctx.lineTo(0,0);
         ctx.moveTo(-7, -4); ctx.lineTo(0, 0); ctx.lineTo(-7, 4);
         ctx.stroke();
         ctx.restore();
       }
     }
+  }
+  const path=sim.state.decisionPath;
+  if(path && path.expires>performance.now()){
+    const x=X(path.to.x),y=Y(path.to.y);
+    ctx.save();ctx.strokeStyle='#fff6bc';ctx.lineWidth=3;ctx.setLineDash([5,4]);ctx.beginPath();
+    ctx.moveTo(X(path.from.x),Y(path.from.y));ctx.lineTo(x,y);ctx.stroke();
+    ctx.setLineDash([]);ctx.fillStyle='#fff6bc';ctx.font='bold 14px system-ui';ctx.fillText(path.label,x-15,y-10);ctx.restore();
   }
   const tr = sim.state.trail;
   if (tr.length > 1) {
@@ -196,15 +207,22 @@ function draw(ctx, w, h, sim, opts) {
     }
   }
 
-  const r = Math.max(7, Math.min(17, Math.min(pw * 0.016, ph * 0.025)));
+  const r = Math.max(8, Math.min(18, Math.min(pw * 0.02, ph * 0.034)));
   const holder = sim.state.holder;
 
   // Away first so the home side reads on top when they overlap — the user's own
   // team is the one being watched.
   const order = [...sim.men].sort((a, b) => (a.side === 'home' ? 1 : 0) - (b.side === 'home' ? 1 : 0));
+  const drawn=[];
   for (const m of order) {
     if (m.off) continue;
-    const cx = X(m.x), cy = Y(m.y);
+    let cx=X(m.x), cy=Y(m.y);
+    if (holder!==m) for (const p of drawn) {
+      const dx=cx-p.x, dy=cy-p.y, d=Math.hypot(dx,dy), gap=2*r-d;
+      if (gap>0) { cx+=gap*(d?dx/d:1); cy+=gap*(d?dy/d:0); }
+    }
+    cx=Math.min(padX+pw-r,Math.max(padX+r,cx));
+    cy=Math.min(padY+ph-r,Math.max(padY+r,cy)); drawn.push({x:cx,y:cy});
     const col = m.side === 'home' ? opts.home : opts.away;
     man(ctx, cx, cy, r, col, m, holder === m);
   }
@@ -212,7 +230,7 @@ function draw(ctx, w, h, sim, opts) {
   ball(ctx, X(sim.ball.x), Y(sim.ball.y), sim.ball.z, r);
   ctx.restore();
 
-  if (sim.flash) flash(ctx, w, h, sim.flash, opts);
+  if (sim.flash && (!opts.paused || performance.now() < sim.flash.expires)) flash(ctx, w, h, sim.flash, opts);
 }
 
 function grass(ctx, w, h, padX, padY, pw, ph) {
@@ -303,7 +321,7 @@ function man(ctx, x, y, r, col, m, onBall) {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(String(m.num), x, y + 0.5);
 
-  if (r >= 7) {
+  if (onBall) {
     const surname = (m.name || '').split(' ').pop();
     ctx.font = `600 ${Math.round(r * 0.78)}px Barlow, system-ui, sans-serif`;
     ctx.textBaseline = 'top';

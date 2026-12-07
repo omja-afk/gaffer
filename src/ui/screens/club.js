@@ -1,3 +1,5 @@
+import { shirtOptions } from '../../game/kits.js';
+import { venueImage } from './venue.js';
 import { honourSources } from '../../game/matchfacts.js';
 import { clubProfile } from '../../game/clubdata.js';
 /* The club itself: who you are managing, what they are worth, and what the
@@ -9,7 +11,7 @@ import { clubProfile } from '../../game/clubdata.js';
  * each of the three standings says in a line what it was read from.
  */
 
-import { h } from '../../core/dom.js';
+import { h, icon } from '../../core/dom.js';
 import { money, wage } from '../../core/fmt.js';
 import { crest, panel, pageHead, starRow, statStrip } from '../components.js';
 import { academy } from '../../game/academy.js';
@@ -92,14 +94,12 @@ export function renderClub(app) {
         h('h2', club.name),
         h('div.cl-stars', starRow(club.rep || 60)),
         h('div.cl-league', club.league),
-        h('div.cl-kit',
-          (club.colours || []).slice(0, 2).map((c) => h('i', { style: { background: c } })),
-          h('span', 'Club colours'))),
+        h('div.club-strip',h('span',{style:{background:'repeating-linear-gradient(90deg,'+club.colours[0]+' 0 24px,'+club.colours[1]+' 24px 36px)'}}),h('small',club.visitor || club.colours[0].startsWith('hsl') ? 'Simulation colours' : 'Club colours'),h('div.shirt-samples',shirtOptions(club).map(o=>h('span',{style:{borderLeft:'12px solid '+o.colour}},o.name))))),
 
       /* --- the facts ------------------------------------------------ */
       h('div.cl-facts',
         h('h3','Trophies in this career'),
-        h('div.cl-trophies',
+        !g.save.trophies.length ? h('div.empty-shelf',icon('star',30),h('p','Win your first trophy to fill this shelf.')) : h('div.cl-trophies',
           h('div.cl-trophy',
             h('b', String(leagues)),
             h('span', 'League titles')),
@@ -131,6 +131,7 @@ export function renderClub(app) {
               + (wageBill > cs.wageBudget ? ', and over the wage budget.' : '.')
             : 'No wage bill to speak of.'))),
 
+    venueImage(ground?.[0],g.data.id),
     h('div.grid.g2', panel('Club honours archive', h('div.panel-body',
       ...clubHonours(g,club,profile))),
       panel('Manager career', h('div.panel-body', managerIdentity(g),
@@ -178,6 +179,6 @@ function clubHonours(g,club,profile) {
     h('a.tiny',{href:honourSources[id][1],target:'_blank',rel:'noopener noreferrer'},'Source archive')));
   const extra=profile?.[3]?.split(' · ').filter(x => /FA Cup/.test(x));
   if (extra?.length && !entries.some(([id])=>id==='facup')) rows.push(h('p',extra.join(' · ')));
-  return rows.length ? [h('p.tiny.dim','Selected honours through '+g.data.startYear+' · expand a competition for winning years'),...rows] :
+  return rows.length ? [h('p.tiny.dim','Selected honours through '+g.data.startYear+' · expand a competition for winning years'),...rows,h('details',h('summary','Notable seasons'),Object.entries(entries.flatMap(([id,years])=>years.map(year=>({year,id}))).reduce((acc,r)=>{(acc[r.year] ||= []).push(r);return acc;},{})).sort((a,b)=>b[0].localeCompare(a[0])).slice(0,8).map(([year,rows])=>h('p',h('b',year+' · '),rows.map(r=>honourSources[r.id][0]).join(' / '))))] :
     [h('p','Historical honours have yet to be catalogued for this club and edition.')];
 }

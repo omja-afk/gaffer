@@ -57,11 +57,19 @@ The Hub leads with the next fixture and its competition. The manager’s outfit,
 
 The opening board message offers a choice between five league points and 180 under-22 minutes over 56 days. A playing-time promise is worth 90 minutes in 21 days. Completed player lines supply the minutes, a daily check settles missed promises and the inbox records the outcome. Replies also use the real sale, loan, shortlisting, recovery and renewal operations. The frequency of press and dressing-room events is a career setting.
 
+Manager Central puts the next fixture and unanswered requests first. A decision card opens the same reply as the originating message. The fixture diary gives the opponent, competition and home/away status. Pre-season predictions use base squad ratings until a match produces a table. Board and fan changes compare successive completed matches. Routine AI signings share a dated digest. Personal offers and player requests retain their own replies.
+
+The team sheet shows the starting XI and bench together. Open Reserves for the rest of the squad. Selection issues identify the affected player and offer a replacement or recovery action. Drag a card to a highlighted slot or use **Swap players** with the keyboard. The Tactics tab holds team instructions, position roles, the analysis radar and set pieces. A player opens on identity and an attribute radar, with separate Attributes, Season, Contract and Development tabs. Goalkeepers use six goalkeeper attributes. A scout report can place a candidate in the current XI and identify the incumbent.
+
 ### Matchday, interval and report
 
 The team sheet, opposition report, venue archive and previous meetings are available before kick-off. Normal advances one engine minute every 1.15 seconds and Fast every 0.47 seconds. Watch-only delegates scoring decisions. Both modes stop after minute 45. Make substitutions, change instructions or give one interval talk before starting the second half. Confirming Sim to End resolves the rest with the same engine. The last report survives a reload, including ratings, fitness, injuries, tactical instructions and the board’s response.
 
 The pitch draws a ball trail and a direction arrow on passes and shots. Live highlights retain the displayed motion of a shot or goal in memory. The replay uses those frames and the recorded event text. Instant results without recorded frames have commentary. The procedural Web Audio crowd and whistle begin after a user gesture when sound is enabled. Match, interface and master volumes persist separately.
+
+Before kick-off, both managers’ team shapes, the opposition report and the team talk sit together. Press answers and team talks display the change they actually made. The press correspondents are original fictional characters. The selected shirts carry through the live pitch, comparison bars and match report. A clash can trigger a labelled change strip.
+
+The live scoreboard lists scorers and minutes from the event log. Stats, Lineups and Momentum share a side panel. Momentum counts match events in six intervals. A playable chance shows its engine probabilities and a timed choice. The interval keeps the score and pitch in place while the manager reviews ratings, gives a talk and prepares a change. The full-time report covers scorers, match facts, player of the match and career consequences. A post-match interview can be taken or skipped.
 
 ### Match engine (`src/game/match.js`)
 
@@ -318,6 +326,10 @@ those pages.
 
 ## 4. The look
 
+The save menu gives each career a crest, manager, season, result and next fixture where available. Division flags and CSS-drawn half stars survive missing badge assets and fonts. Loading feedback follows the data request. A live outfit preview and a country picker complete the manager setup. Tunnel ambience starts on request and tunnel movement respects reduced motion.
+
+At 1280 × 720 the pitch is 387 px tall and the bench ends at y=670. The pitch uses short role codes, 12 px names and 20 px ratings. Fitness, morale and availability also have text descriptions. The pre-match report uses three columns on desktop. The phone fixture card wraps its date and puts the team setup action on its own row. The Anfield image is dated and credited in the venue view. [Browser measurements and screenshots](FC-EXPERIENCE-AUDIT.md#interface-verification)
+
 The front door uses an original image of a floodlit ground viewed from the touchline. It was generated with OpenAI ImageGen for the game and exported as a 1,500-pixel JPEG. The image brief called for a realistic night stadium, grass in the foreground, no text and no branding. Career identity and interactive controls are live HTML. The team sheet gives the pitch the main column, and the inspector groups roles, instructions, defensive height and saved plans. Training, form lists and negotiations retain layouts suited to their own tasks. [Menu artwork](../assets/touchline.jpg) · [Visual audit and gallery](FC-EXPERIENCE-AUDIT.md)
 
 
@@ -406,7 +418,7 @@ with the invariants held at the end of each.
 | Harness | What it holds |
 |---|---|
 | `career_check.mjs` | Seeded career, eligible XI, match accounting, promises kept/broken, board and media, permission, delegated transfer, dates, cash, club records, save and sound preferences. Checks calendar order and collisions across both editions. |
-| [Browser integration suite](../tools/career_browser.html) | Runs in a real browser with isolated storage and a controlled clock. 39 checks cover the modern and classic competition screens, archive cutoffs, the match report source link, the crowd and weather before and after a European fixture, Advance, duplicate clicks, clipboard writes, watch pace, the embedded fullscreen fallback, half-time changes, full-time, form, visible fixture counts and a rendered crowd-audio signal. |
+| [Browser integration suite](../tools/career_browser.html) | Uses isolated storage and a controlled match clock. Checks setup, usable labels, all desktop formations, drag and keyboard swaps, selection issues, profile tabs, tactical fit, kit choice, chance odds, half-time substitutions, speed, score accounting, pressure and consequences, transfers and options. Reopens a saved European report with its original crowd and weather. Runs 94 checks at each desktop size and 89 at each companion size. |
 | `europe_check.mjs` | All 636 opening fixtures, five tournaments played to a winner, ranked play-offs, group restrictions, third-place transfers, both legs, neutral finals, extra time, penalties, duplicate results, archive dates, crowds and weather failure paths. Also checks the actual calendar across both editions’ divisions. |
 | `sim_check.mjs` | 16 calibration measures per edition |
 | `tactics_check.mjs` | every tactical lever moves the result, with the numbers |
@@ -424,7 +436,7 @@ The harnesses run in Node against the same modules the browser loads, with a
 
 ## 7. Where the FC 27 facts came from
 
-Research/update date: **7 December 2026**. “Verified” below means the named
+Research and updates through **8 December 2026**. “Verified” below means the named
 source was directly readable; it does not mean EA itself published the source.
 Creator interpretation remains creator interpretation even when its transcript
 is available.
@@ -454,6 +466,9 @@ is available.
 | [France](https://rsssf.org/tablesf/franchamp.html), [Germany](https://rsssf.org/tablesd/duitchamp.html), [Netherlands](https://rsssf.org/tablesn/nedchamp.html), [Portugal](https://rsssf.org/tablesp/portchamp.html), [Scotland](https://rsssf.org/tabless/scotchamp.html) | RSSSF. François Mazet, Frédéric Pauron, Karel Stokkermans, Andreas Werner, Tamás Kárpáti, Paulo Claro and James M. Ross | French professional champions, Bundesliga and Eredivisie winners, Portuguese league winners and official Scottish titles including the shared 1891 title. |
 | [ESPN match report](https://www.espn.com/soccer/match/_/gameId/480899), [English match dates](https://www.football-data.co.uk/englandm.php) | ESPN reported attendance and venue. Football-Data supplied dates for locating fixtures. | Exact English top-flight reports in the two opening seasons. |
 | [Open-Meteo historical weather](https://open-meteo.com/en/docs/historical-weather-api), [forecast documentation](https://open-meteo.com/en/docs), [geocoding](https://open-meteo.com/en/docs/geocoding-api), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Weather models and reanalysis via Open-Meteo | Bundled UK city-day weather codes and temperature ranges, plus optional online daily weather near known venues. City summaries use local dates. |
+| [UEFA Liverpool–Atlético team sheet](https://match.uefa.com/v5/matches/2049560/lineups), [ESPN English league match data](https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401879301) | Competition organiser and match provider | UTC kick-off times from the dated schedules. Reported outfield shirt colours from UEFA lineups and ESPN uniforms. Identified season shirts keep a sample match reference. |
+| [Premier League 2026/27 kit gallery](https://www.premierleague.com/en/news/4672981/premier-league-club-kits-for-202627-season), [2017/18 kit gallery](https://www.premierleague.com/en/news/402028) | League | Edition and kit identity. Selected historic shirts use representative colour swatches from the illustrated strip. |
+| [Anfield panorama by Yurificacion](https://commons.wikimedia.org/wiki/File:Anfield_stadium_(Liverpool)_panorama_view_from_main_stand.jpg), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Venue photograph, 2019 | The local image is resized and the viewing frame crops it to fit. The image retains its attribution and licence. It appears in FC 27 at Anfield. |
 
 ### Creator footage and catalogue
 
@@ -500,6 +515,8 @@ GAFFER's 17,849-record FC27 edition is deliberately men-only.
 
 `src/game/europe.js` builds the competition stages and resolves qualification. `src/game/matchfacts.js` matches dated observations, and `src/ui/screens/venue.js` displays their provenance. Each edition’s `europe.json` holds the fixture draw, visitor team sheets, match reports, weather and honours.
 
+The pre-match screen, tactical renderer and full-time report share shirt selection through `src/game/kits.js`. The competition and fixture date together identify an archived shirt or kick-off. `src/ui/screens/lineup.js` projects the selected tactics onto the pre-match and scouting pitches. Shirt choice lives with the pending fixture. Match speed, simulation confirmation, text size and audio levels are saved preferences. Academy growth and board confidence are sampled in the career save.
+
 Career decisions and press triggers live in `src/game/story.js`. `src/game/clubdata.js` holds edition-specific reference data. The audio graph lives in `src/core/audio.js`. `src/ui/screens/press.js` and `report.js` render state shared by pre-match, full-time and the Hub. The production UI and test harness import the same modules. The before-and-after gallery is linked from the experience audit.
 
 
@@ -528,10 +545,10 @@ redeploy.
   actual unattached list, so the names will not match the real game's.
 - Rival bids and buy-backs settle only when the simulated buyer can fund them. Outside the selected division, finances and contracts have less detail. A medical is represented by the player’s current injury record. Individual appearance payments and rights use the terms described in Section 3.
 - Ten selectable deep-simulation leagues, the 11v11 Practice Arena, licensed xTV, points-deduction campaigns and a full social network remain outside this build. GAFFER uses internal player values and inbox news.
-- Stadium capacities are verified for the 20 FC 27 Premier League clubs. Other fixtures can have a sourced venue or crowd with no verified capacity. Gate income remains modelled. Match observations cover published records in the edition archive, with coverage through 7 December 2026 for the current season. Online model weather needs a known location and a date within the provider’s range. Referee appointments and kick-off times remain outside the archive.
+- Stadium capacities are verified for the 20 FC 27 Premier League clubs. Other fixtures can have a sourced venue or crowd with no verified capacity. Gate income remains modelled. Match observations cover published records in the edition archive, with coverage through 7 December 2026 for the current season. Online model weather needs a known location and a date within the provider’s range. All 636 UEFA opening-phase fixtures and 474 archived English league fixtures have a published UTC kick-off. Referee appointments remain outside the archive.
 - PlayStyles shown as `traits` come from the existing source conversion; the
   data does not reliably distinguish every FC27 PlayStyle from PlayStyle+.
 - European campaigns start at the main draw. Qualifying rounds and annual recalculation of UEFA association places or club coefficients are outside the simulation. Later seasons use the edition’s national allocation and schedule pattern. Domestic cups use the managed division. International breaks and postponements are outside the calendar.
 - The honours archive covers the named competitions and eras. Unmapped historic clubs, disputed club succession and competitions outside that coverage have no inferred totals.
-- Some club colours in the source data are a club's change strip rather than
-  its first choice, which is why the kit-clash rule earns its keep.
+- The shirt archive includes exact colours for 108 current and 79 classic UEFA fixtures, and for 95 current and one classic English league fixture. Other matches use identified edition shirts, club colours or a labelled simulation strip. The tactical markers reproduce the primary colour. Shirt patterns and verified squad numbers for every player remain outside the data.
+- Historical honours cover 113 current-edition clubs and 115 classic-edition clubs. Club timelines use dated wins from that archive. A newly opened older save begins recording development and confidence when the next eligible event occurs.

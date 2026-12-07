@@ -147,13 +147,20 @@ export function pressQuestion(g, phase, fixture) {
 }
 
 export function answerPress(g, press, choice) {
-  if (!press || g.save.media?.[press.key] || !['protect','challenge'].includes(choice)) return false;
-  const protect = choice === 'protect', cs = g.myClubState();
-  for (const p of g.mySquad()) p.live.morale = bound(p.live.morale + (protect ? 0.025 : -0.01));
-  cs.boardConfidence = bound(cs.boardConfidence + (protect ? -0.005 : 0.02));
-  const effect = protect ? 'Squad morale rose. The board wanted more ambition.' : 'The board welcomed the challenge. The squad felt the pressure.';
-  (g.save.media ||= {})[press.key] = {choice,effect};
-  g.save.manager.style = protect ? 'Player advocate' : 'Demanding';
+  const responses={protect:[.025,-.005,'Player advocate'],challenge:[-.01,.02,'Demanding'],focus:[.008,.008,'Tactician']};
+  if (!press || g.save.media?.[press.key] || !Object.hasOwn(responses,choice)) return false;
+  const [morale,board,style]=responses[choice], cs=g.myClubState(), squad=g.mySquad();
+  const before=cs.boardConfidence;
+  let total=0;
+  for (const p of squad) {
+    const previous=p.live.morale;
+    p.live.morale=bound(previous+morale); total+=p.live.morale-previous;
+  }
+  cs.boardConfidence=bound(before+board);
+  const signed=n=>(n>0?'+':'')+Number(n.toFixed(1));
+  const effect='Average squad morale '+signed(100*total/(squad.length || 1))+' pp · Board confidence '+signed(100*(cs.boardConfidence-before))+' pp.';
+  (g.save.media ||= {})[press.key]={choice,effect};
+  g.save.manager.style=style;
   g.post('news', press.topic + ' · Press room', effect);
   return effect;
 }

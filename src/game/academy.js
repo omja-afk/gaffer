@@ -164,6 +164,7 @@ function addToAcademy(game, player, rng) {
   s.youthPlayers = [...(s.youthPlayers || []), player];
   const ps = initPlayerState(player, rng);
   ps.clubId = ACADEMY;
+  ps.academyGrowth=[[s.seasonNo,s.day,ps.ovr]];
   ps.scouted = 0.12 + stableUnit(player.id, 12) * 0.12;
   ps.contract = { wage: Math.round(player.wage * 0.4 / 100) * 100, years: 3, release: 0 };
   s.states[player.id] = ps;
@@ -227,6 +228,9 @@ export function academyTick(game, rng) {
   for (const id of s.rosters[ACADEMY] || []) {
     const ps = s.states[id];
     if (!ps) continue;
+    const observed=ps.academyGrowth ||= [];
+    if (observed.at(-1)?.[0]!==s.seasonNo || observed.at(-1)?.[1]!==s.day) observed.push([s.seasonNo,s.day,ps.ovr]);
+    if (observed.length>104) observed.shift();
     ps.scouted = clamp((ps.scouted ?? 0) + 0.018 + a.coaching * 0.004, 0, 1);
   }
   for (const p of game.mySquad()) {

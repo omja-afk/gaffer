@@ -22,12 +22,12 @@ function archive(data) {
     for (const [date,home,away,id,venueId] of group) {
       const venue=data.europe.venues[venueId];
       const [attendance,weather,temperature]=data.europe.reports[id] || [];
-      add(comp,date,home,away,{venue,venueId,attendance,weather,temperature,source:'UEFA',url:'https://www.uefa.com/'+uefaPaths[comp]+'/match/'+id+'/'});
+      add(comp,date,home,away,{venue,venueId,attendance,weather,temperature,kickoff:data.europe.kickoffs?.[id],shirts:data.europe.matchKits?.[id],source:'UEFA',url:'https://www.uefa.com/'+uefaPaths[comp]+'/match/'+id+'/'});
     }
   }
   const domestic=data.europe.premierLeague;
   for (const [date,home,away,id,venueId,attendance] of domestic?.fixtures || []) {
-    add('league',date,home,away,{venue:domestic.venues[venueId],attendance,source:'ESPN',url:'https://www.espn.com/soccer/match/_/gameId/'+id});
+    add('league',date,home,away,{venue:domestic.venues[venueId],kickoff:domestic.kickoffs?.[id],shirts:domestic.matchKits?.[id],attendance,source:'ESPN',url:'https://www.espn.com/soccer/match/_/gameId/'+id});
   }
   for (const reports of byHome.values()) reports.sort((a,b) => b.date.localeCompare(a.date));
   const out={fixtures,byHome}; indexed.set(data,out); return out;

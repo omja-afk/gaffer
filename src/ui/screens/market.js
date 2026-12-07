@@ -1,3 +1,5 @@
+import { lineupMap } from './lineup.js';
+import { fitRating,shapeOf } from '../../game/tactics.js';
 /* Transfers: search the whole database, shortlist targets, negotiate a deal, and
  * deal with the offers that come in for your own players. */
 
@@ -123,7 +125,7 @@ function freeAgentTab(app, agents) {
         portrait(p, 30, g.data),
         h('div', h('div', { style: { fontWeight: 600 } }, p.name),
           h('div.tiny.muted', { style: { display: 'flex', alignItems: 'center', gap: '5px' } },
-            flag(p.nat, g.data, 14), `${p.live.age}`,
+            flag(p.nat, g.data, 20), `${p.live.age}`,
             (p.alt || []).length ? ` · ${p.alt.join(' ')}` : ''))) },
     { key: 'ovr', label: 'OVR', width: '56px', align: 'center',
       value: (p) => p.ovr, render: (p) => ovrPill(p.ovr) },
@@ -271,8 +273,16 @@ function searchTab(app) {
 
   const apply = () => app.refresh();
 
+  function range(label,key,min,max) {
+    const output=h('output',String(f[key]));
+    const position=()=>{output.style.left=(100*(f[key]-min)/(max-min))+'%';output.style.transform='translateX(-'+(100*(f[key]-min)/(max-min))+'%)';};
+    position();
+    return h('label.field',label,h('div.slider-value',output),h('input.input',{type:'range',min,max,value:f[key],'aria-label':label,
+      oninput:e=>{f[key]=+e.target.value;output.textContent=e.target.value;position();},onchange:apply}),
+      h('div.range-ends',h('small',min),h('small',max)));
+  }
   const controls = h('div.panel', { style: { marginBottom: '14px' } },
-    h('div.panel-body', h('div', {
+    h('div.panel-body', h('div.scout-filters', {
       style: { display: 'grid', gridTemplateColumns: 'minmax(160px,1.4fr) repeat(7, minmax(0,1fr)) auto',
                gap: '10px', alignItems: 'end' },
     },
@@ -294,18 +304,7 @@ function searchTab(app) {
           h('option', { value: '' }, 'Any nation'),
           [...new Set(g.data.players.map((p) => p.nat))].sort().map((n) =>
             h('option', { value: n, selected: f.nation === n }, n)))),
-      h('div.field', h('label', `Min rating ${f.minOvr}`),
-        h('input.input', { type: 'range', min: 40, max: 94, value: f.minOvr,
-          oninput: (e) => { f.minOvr = +e.target.value; clearTimeout(app._t);
-            app._t = setTimeout(apply, 180); } })),
-      h('div.field', h('label', `Min potential ${f.minPot || 'Any'}`),
-        h('input.input', { type: 'range', min: 0, max: 94, value: f.minPot,
-          oninput: (e) => { f.minPot = +e.target.value; clearTimeout(app._t);
-            app._t = setTimeout(apply, 180); } })),
-      h('div.field', h('label', `Max age ${f.maxAge}`),
-        h('input.input', { type: 'range', min: 16, max: 40, value: f.maxAge,
-          oninput: (e) => { f.maxAge = +e.target.value; clearTimeout(app._t);
-            app._t = setTimeout(apply, 180); } })),
+      range('Min rating','minOvr',40,94),range('Min potential','minPot',0,94),range('Max age','maxAge',16,40),
       h('div.field', h('label', 'Max price'),
         h('select.input', { onchange: (e) => { f.maxValue = +e.target.value; apply(); } },
           [[0, 'Any'], [1e6, '€1m'], [5e6, '€5m'], [15e6, '€15m'], [40e6, '€40m'],
@@ -359,25 +358,32 @@ function recruitmentDossier(app, p) {
 
   const fact = (label, value, tone) => h('div', h('span', label), h('b',
     tone ? { style: { color: tone } } : {}, value));
-  return h('aside.recruit-dossier',
-    h('div.recruit-art', portrait(p, 190, g.data),
-      h('div.recruit-rating', h('b', String(p.ovr)), h('span', p.pos))),
-    h('div.recruit-name', h('small', 'SCOUT REPORT'), h('h2', p.name),
-      h('p', crest(club, 18), club?.name || 'Unknown club', ' · ', flag(p.nat, g.data, 15), p.nat)),
-    h('div.recruit-verdict', h('span', 'SQUAD FIT'), h('b', verdict),
-      h('small', sameGroup.length ? `${sameGroup.length} players compete in this unit` : 'No natural cover in this unit')),
-    h('div.recruit-facts',
-      fact('Age', String(age)), fact('Potential', String(pot), growth >= 5 ? 'var(--good)' : null),
-      fact('Expected fee', money(price)), fact('Weekly wage', wage(ps?.contract.wage ?? p.wage)),
-      fact('Preferred foot', p.foot), fact('Contract', `${ps?.contract?.years ?? '—'} years`)),
-    h('div.recruit-actions',
+  const slots=shapeOf(g.save.tactics), xi=g.save.tactics.lineup.map(id=>id?g.player(id):null);
+  const fits=slots.map(([role],i)=>({i,role,fit:fitRating(p,role),gain:fitRating(p,role)-(xi[i]?fitRating(xi[i],role):0)}))
+    .filter(v=>(p.pos==='GK')===(v.role==='GK')).sort((a,b)=>b.fit-a.fit || b.gain-a.gain);
+  const best=fits[0], proposed=xi.slice();
+  if(best) proposed[best.i]=p;
+  const actions=h('div.recruit-actions',
       h('button.btn', { onclick: () => openPlayer(app, p.id) }, 'Full Scout Report'),
       h('button.btn', { onclick: () => toggleShortlist(app, p) },
         shortlisted ? '★ Shortlisted' : '☆ Add to Shortlist'),
       h('button.btn.pri', {
         disabled: !g.transferWindow(),
         onclick: () => { app.negotiatingId = p.id; app.go('negotiate'); },
-      }, icon('transfer'), 'Approach to Buy')));
+      }, icon('transfer'), 'Approach to Buy'));
+  return h('aside.recruit-dossier',
+    actions, h('div.recruit-art', portrait(p, 190, g.data),
+      h('div.recruit-rating', h('b', String(p.ovr)), h('span', p.pos))),
+    h('div.recruit-name', h('small', 'SCOUT REPORT'), h('h2', p.name),
+      h('p', crest(club, 18), club?.name || 'Unknown club', ' · ', flag(p.nat, g.data, 20), p.nat)),
+    h('div.recruit-verdict', h('span', 'SQUAD FIT'), h('b', verdict),
+      h('small', sameGroup.length ? `${sameGroup.length} players compete in this unit` : 'No natural cover in this unit')),
+    h('div.recruit-facts',
+      fact('Age', String(age)), fact('Potential', String(pot), growth >= 5 ? 'var(--good)' : null),
+      fact('Expected fee', money(price)), fact('Weekly wage', wage(ps?.contract.wage ?? p.wage)),
+      fact('Preferred foot', p.foot), fact('Contract', `${ps?.contract?.years ?? '—'} years`)),
+    best ? h('details.fit-report',h('summary','Fit in my XI · '+best.role),h('p',p.name+' at '+best.role+' · '+Math.round(best.fit)+' position rating · '+(xi[best.i]?'in place of '+xi[best.i].name:'fills a vacancy')),lineupMap(g.save.tactics,proposed,best.i)) : null,
+    price>g.myClubState().budget ? h('p.budget-notice','Over budget by '+money(price-g.myClubState().budget)+'. Negotiate instalments or sell players to cover the fee.') : null);
 }
 
 function searchPlayers(app, f) {
@@ -425,7 +431,7 @@ function targetColumns(app) {
         portrait(p, 28, g.data),
         h('div', h('div', { style: { fontWeight: 600 } }, p.name),
           h('div.tiny.muted', { style: { display: 'flex', alignItems: 'center', gap: '5px' } },
-            flag(p.nat, g.data, 14), `${p.live?.age ?? p.age}`))) },
+            flag(p.nat, g.data, 20), `${p.live?.age ?? p.age}`))) },
     { key: 'club', label: 'Club', value: (p) => g.data.clubById.get(p.clubId)?.name || '',
       defaultDir: 1,
       render: (p) => {
@@ -440,7 +446,7 @@ function targetColumns(app) {
       render: (p) => h('span.num', { style: { color: 'var(--ink-2)' } },
         String(p.live?.pot ?? p.pot)) },
     { key: 'price', label: 'Price', width: '92px', align: 'right',
-      value: (p) => p.price, render: (p) => h('span.num', money(p.price)) },
+      value: (p) => p.price, render: (p) => h('span.num',money(p.price),p.price>g.myClubState().budget?h('small.over-budget','Over budget'):null) },
     { key: 'wage', label: 'Wage', width: '84px', align: 'right',
       value: (p) => p.live?.contract.wage ?? p.wage,
       render: (p) => h('span.num.tiny', wage(p.live?.contract.wage ?? p.wage)) },

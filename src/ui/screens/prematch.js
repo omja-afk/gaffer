@@ -1,3 +1,6 @@
+import { lineupMap } from './lineup.js';
+import { kits,shirtOptions } from '../../game/kits.js';
+import { fixtureFacts } from '../../game/matchfacts.js';
 import { venueBand } from './venue.js';
 import { pressRoom } from './press.js';
 import { rivalry } from '../../game/clubdata.js';
@@ -8,7 +11,7 @@ import { rivalry } from '../../game/clubdata.js';
 
 import { h, icon } from '../../core/dom.js';
 import { fmtDate } from '../../core/fmt.js';
-import { crest, panel, portrait, ovrPill, posPill, toast, formRun, fcCard }
+import { crest, panel, portrait, ovrPill, posPill, toast, modal, formRun, fcCard }
   from '../components.js';
 import { FORMATIONS, fitRating, teamStrength, shapeOf, isCustomShape }
   from '../../game/tactics.js';
@@ -31,7 +34,10 @@ export function renderPreMatch(app) {
   const derby = rivalry(home.name, away.name);
   const given = g.save.lastTalk && g.save.lastTalk.day === g.save.day;
 
-  return h('div',
+  const conference=pressRoom(app,'pre',pm);
+  const recorded=fixtureFacts(g,pm).exact?.shirts;
+  const colours=kits(home,away,pm.kitSelection,recorded);
+  return h('div.match-brief',
     h('div.pm-banner',
       h('div.pm-side',
         crest(home, 72),
@@ -49,9 +55,15 @@ export function renderPreMatch(app) {
         crest(away, 72))),
 
     venueBand(g,pm),
-    pressRoom(app,'pre',pm),
-    h('div.grid', { style: { gridTemplateColumns: '1fr 1fr 1fr', gap: '14px',
-                             alignItems: 'start', marginTop: '14px' } },
+    h('div.brief-actions',
+      h('button.btn-advance.match',{onclick:()=>app.kickoff()},given?'Kick off':'Kick off without a word',icon('play')),
+      conference ? h('button.btn',{onclick:()=>modal({title:'Press conference',body:conference})},'Meet the press') : null,
+      ['home','away'].map((side,i)=>h('label.strip-choice',h('i',{style:{background:colours[side].kit}}),
+        h('span',(i?away:home).name),h('select',{'aria-label':(i?away:home).name+' strip',onchange:e=>{
+          (pm.kitSelection ||= {})[side]=e.target.value;app.autosave();app.refresh();
+        }},[{id:'auto',name:recorded?.[side]?'Recorded match shirt':'Automatic'},...shirtOptions(i?away:home)].map(o=>h('option',{value:o.id,selected:o.id===(pm.kitSelection?.[side] || 'auto')},o.name))))),
+      colours.changed ? h('small', (colours.changed === 'home' ? home : away).name+' uses a change strip for contrast') : null),
+    h('div.brief-columns',
       oppositionReport(app, opp, ctx),
       yourSide(app),
       teamTalkPanel(app, ctx, given)),
@@ -65,12 +77,7 @@ export function renderPreMatch(app) {
       })), h('div.panel-body', (() => {
         const previous = g.save.results.filter((r) => [home.id,away.id].includes(r.homeId) && [home.id,away.id].includes(r.awayId));
         return previous.length ? previous.slice(-3).map((r) => h('p',g.data.clubById.get(r.homeId).name + ' ' + r.hg + '–' + r.ag + ' ' + g.data.clubById.get(r.awayId).name)) : 'First meeting this season.';
-      })())),
-    h('div', { style: { display: 'flex', justifyContent: 'center', marginTop: '18px' } },
-      h('button.btn-advance.match', {
-        style: { fontSize: '19px', padding: '14px 40px' },
-        onclick: () => app.kickoff(),
-      }, given ? 'Kick off' : 'Kick off without a word', icon('play'))));
+      })())));
 }
 
 const tableLine = (g, clubId) => {
@@ -97,6 +104,7 @@ function oppositionReport(app, opp, ctx) {
   const topScorer = [...scorers.entries()].sort((a, b) => b[1] - a[1])[0];
   const topName = topScorer ? g.player(topScorer[0])?.name : null;
 
+  const likely=g.buildSide(opp.id,false);
   const form = recentForm(g, opp.id);
 
   return panel('Opposition report',
@@ -109,8 +117,8 @@ function oppositionReport(app, opp, ctx) {
           h('div.tiny.muted', opp?.league || ''))),
 
       row('Form', form.length ? formRun(form) : h('span.tiny.muted', 'No matches yet')),
-      row(opp.visitor ? 'Modelled squad rating' : 'Squad rating', String(Math.round(avg(squad.slice(0, 11).map((p) => p.ovr))))),
-      row('Likely shape', (g.save.clubs[opp.id]?.formation) || '4-2-3-1'),
+      row(opp.visitor ? 'Modelled base rating' : 'Base club rating', String(Math.round(opp.ovr))),
+      h('details',h('summary','Likely XI · '+likely.tactics.formation),lineupMap(likely.tactics,likely.onPitch.map(e=>e.player))),
       topName ? row('Top scorer', `${topName} (${topScorer[1]})`) : null,
 
       h('div.tiny.muted.up', { style: { marginTop: '12px', marginBottom: '5px' } },
@@ -163,7 +171,8 @@ function yourSide(app) {
   const issues = g.lineupIssues();
   const tired = entries.filter((e) => (e.player.live?.fitness ?? 1) < 0.72);
 
-  return panel('Your side',
+  return panel('Your XI',
+    lineupMap(t,t.lineup.map(id=>byId.get(id))),
     strength
       ? h('div.lines3',
           h('div', h('label', 'Att'), h('b', String(Math.round(strength.att)))),
@@ -219,8 +228,11 @@ function teamTalkPanel(app, ctx, given) {
           h('div.tiny.muted.up', { style: { marginBottom: '4px' } }, `The room: ${reaction}`),
           h('div', { style: { fontSize: '12.5px', lineHeight: 1.6 } },
             REACTION_TEXT[reaction])),
+        Number.isFinite(last.moraleAfter)?h('div.morale-response',{title:'Matchday squad morale before and after your talk'},
+          h('small','Squad morale · '+last.moraleBefore+'% → '+last.moraleAfter+'%'),
+          h('div',h('i',{style:{width:last.moraleAfter+'%','--before':last.moraleBefore+'%'}}))):null,
         h('p.tiny.muted', { style: { marginTop: '10px' } },
-          'One talk a match. Kick off when you are ready.')));
+          last.change==null?'Kick off when you are ready.':'Average matchday morale '+(last.change>0?'+':'')+last.change+' percentage points.')));
   }
 
   const meter = (label, v, lo, hi) => h('div', { style: { marginBottom: '9px' } },
@@ -239,15 +251,13 @@ function teamTalkPanel(app, ctx, given) {
         meter('How the room sees the tie', ctx.confidence, 'Underdogs', 'Favourites'),
         meter('How much is riding on it', ctx.pressure, 'A free hit', 'Must not slip')) : null,
 
-      h('p.tiny.dim', { style: { marginBottom: '9px', lineHeight: 1.6 } },
-        'Pitch it to the room in front of you. The right tone lifts them for '
-        + 'ninety minutes; the wrong one does the opposite.'),
+
 
       h('div', { style: { display: 'grid', gap: '6px' } },
         TALKS.map((t) => h('button.btn.talk', {
           onclick: () => {
             const out = deliverTalk(g, t.id);
-            applyTalk(g, out);
+            applyTalk(g, out); app.autosave();
             toast(REACTION_TEXT[out.reaction],
               out.landed > 0.12 ? '' : out.landed < -0.15 ? 'bad' : 'warn');
             app.refresh();

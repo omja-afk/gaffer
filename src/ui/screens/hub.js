@@ -1,3 +1,4 @@
+import { replyOptions, reply } from '../../game/story.js';
 import { managerIdentity } from './club.js';
 import { latestReportButton } from './report.js';
 /* The hub: where the save opens. Next fixture, form, table snapshot, squad
@@ -5,7 +6,7 @@ import { latestReportButton } from './report.js';
 
 import { h, icon } from '../../core/dom.js';
 import { money, wage, fmtDate, ordinal, ovrClass } from '../../core/fmt.js';
-import { crest, portrait, panel, pageHead, formRun, ovrPill, meter, starRow, statStrip }
+import { toast, crest, portrait, panel, pageHead, formRun, ovrPill, meter, starRow, statStrip }
   from '../components.js';
 import { standings, positionOf } from '../../game/season.js';
 import { avgRating } from '../../game/progress.js';
@@ -47,7 +48,8 @@ export function renderHub(app) {
     h('div.hub-matchlead', nextFixtureCard(app,next), h('div.hub-diary',
       h('h3','Fixture diary'), [...g.calendar.days.keys()].sort((a,b) => a-b).filter((d) => d > (next?.day ?? g.day))
         .map((d) => ({d,f:g.fixtureOn(d)})).filter((x) => x.f).slice(0,3)
-        .map(({d,f}) => h('p',h('b',fmtDate(g.startYear,d,'short')),g.data.clubById.get(f.home === me ? f.away : f.home)?.name)),
+        .map(({d,f}) => {const home=f.home===me, opp=g.data.clubById.get(home?f.away:f.home);
+          return h('p',crest(opp,26),h('span',h('b',opp.name+' · '+(home?'H':'A')),h('small',fmtDate(g.startYear,d,'short')+' · '+f.competition)));}),
       latestReportButton(app))),
     managerFocus(app, next, injured),
     statStrip(
@@ -86,15 +88,17 @@ function managerFocus(app, next, injured) {
     ? `${Math.max(1, next.day - g.day)} day${next.day - g.day === 1 ? '' : 's'}` : 'today';
 
   const item = (tone, ic, kicker, title, note, action, screen) => h(`button.focus-card.${tone}`, {
-    onclick: () => {
+    'aria-label':action,title:note,onclick: () => {
       if (screen === 'squad') app.squadView = { ...(app.squadView || {}), tab: 'pitch' };
       app.go(screen);
     },
   }, h('span.focus-icon', icon(ic, 20)), h('span.focus-copy',
     h('i', kicker), h('b', title), h('small', note)), h('span.focus-go', icon('next', 17)));
 
+  const requests=g.save.inbox.filter(m=>replyOptions(g,m).length);
   return h('section.manager-focus',
-    h('div.focus-title', h('span', 'Manager Central'), h('b', 'NEXT DECISIONS')),
+    h('div.focus-title', h('span', 'Manager Central'), h('button.decision-count',{onclick:()=>{app.inboxSel=requests[0]?.id;app.inboxFilter='all';app.go('inbox');}},'Next decisions ',h('b',String(requests.length)))),
+    requests.slice(0,1).map(m=>h('div.urgent-decision',icon('mail'),h('strong',m.title),replyOptions(g,m).map(([id,label])=>h('button.btn.sm',{onclick:()=>{if(!reply(g,m,id))toast('The club cannot complete this decision on those terms.','warn');app.autosave();app.refresh();}},label)))),
     h('div.focus-row',
       item(blockers.length ? 'urgent' : 'ready', 'tactics', 'Match preparation',
         next ? `${next.competition} · ${jump}` : 'Season complete',
@@ -146,7 +150,7 @@ function nextFixtureCard(app, next) {
         h('div', h('div.tiny.muted.up', 'Their form'), formRun(oppRow?.form || [])),
         h('div', h('div.tiny.muted.up', 'Their position'),
           h('div.num', oppRow?.p ? ordinal(positionOf(g.save.table, opp.id)) : '—')),
-        h('div', h('div.tiny.muted.up', 'Squad rating'),
+        h('div', h('div.tiny.muted.up', 'Opposition base rating'),
           h('div.num', String(Math.round(opp?.ovr ?? 0)))),
         h('div.grow', { style: { flex: 1 } }),
         h('button.btn', { onclick: () => {
@@ -162,6 +166,11 @@ function miniTable(app) {
   const g = app.game;
   const me = g.save.manager.clubId;
   const all = standings(g.save.table);
+  if (!all.some(r=>r.p)) {
+    const ordered=all.map(r=>g.data.clubById.get(r.clubId)).sort((a,b)=>b.ovr-a.ovr || a.name.localeCompare(b.name));
+    return panel('Pre-season predictions',h('div.panel-body',h('p.tiny.dim','Ranked by the edition’s base club ratings.'),
+      ordered.slice(0,6).map((club,i)=>h('div.forecast-row',i+1,crest(club,22),h('b',club.name),h('span',club.ovr+' OVR')))));
+  }
   const myIdx = all.findIndex((r) => r.clubId === me);
   // A window around our own position — what a manager actually looks at.
   const from = Math.max(0, Math.min(myIdx - 2, all.length - 6));
@@ -203,7 +212,7 @@ function squadWatch(app) {
     h('div', { style: { display: 'grid', gap: '4px' } },
       list.slice(0, 4).map(render))) : null;
 
-  const line = (p, right) => h('div', {
+  const line = (p, right) => h('button.watch-player', {
     style: { display: 'flex', alignItems: 'center', gap: '9px', cursor: 'pointer' },
     onclick: () => openPlayer(app, p.id),
   }, portrait(p, 26, g.data), ovrPill(p.ovr),
@@ -251,9 +260,9 @@ function objectiveCard(app) {
             ? h(`span.chip.${onTrack ? 'good' : 'warn'}`,
                 onTrack ? 'On track' : 'Behind target')
             : h('span.chip', 'Season not started'))),
-      bar('Board confidence', cs.boardConfidence,
+      bar(confidenceLabel(g,'Board confidence','boardChange'), cs.boardConfidence,
           cs.boardConfidence > 0.5 ? 'var(--good)' : cs.boardConfidence > 0.25 ? 'var(--amber)' : 'var(--red)'),
-      bar('Fan confidence', cs.fanConfidence,
+      bar(confidenceLabel(g,'Fan confidence','fanChange'), cs.fanConfidence,
           cs.fanConfidence > 0.5 ? 'var(--good)' : 'var(--amber)'),
       h('div', { style: { display: 'flex', gap: '18px', marginTop: '14px' } },
         h('div', h('div.tiny.muted.up', 'Transfer budget'), h('div.num', money(cs.budget))),
@@ -298,3 +307,8 @@ function topPerformers(app) {
 }
 
 const ratingClass = (r) => r >= 7.6 ? 'e' : r >= 7.1 ? 'a' : r >= 6.6 ? 'b' : r >= 6.1 ? 'c' : 'd';
+
+function confidenceLabel(g,label,key) {
+  const n=g.save.lastMatchReport?.aftermath?.[key];
+  return n==null?label:label+' · '+(n>0?'+':'')+n+' pp last match';
+}

@@ -1,3 +1,5 @@
+import { assignmentAt, roleById } from '../../game/roles.js';
+import { shapeOf } from '../../game/tactics.js';
 import { promiseMinutes, activePromise } from '../../game/story.js';
 /* The player profile: the card, the six headline stats, every attribute,
  * season numbers, contract, and the actions you can take on him. */
@@ -6,7 +8,7 @@ import { h, icon, clear } from '../../core/dom.js';
 import { money, wage, ovrClass, pct, posGroup } from '../../core/fmt.js';
 import { ATTR_GROUPS, ATTR_LABELS } from '../../core/data.js';
 import { attrValue } from '../../game/development.js';
-import { portrait, flag, crest, ovrPill, posPill, meter, modal, closeModal, toast, sixValues, ratingWord, matchRatingColour }
+import { portrait, flag, crest, ovrPill, posPill, meter, modal, closeModal, toast, subTabs, sixValues, ratingWord, matchRatingColour }
   from '../components.js';
 import { avgRating, happiness, renewalDemand, TRAINING, contractExpiring,
          ovrBreakdown, formLabel, moraleLabel, sharpnessLabel, conditionLabel,
@@ -25,33 +27,25 @@ export function openPlayer(app, playerId) {
   const isMine = ps?.clubId === g.save.manager.clubId;
   const club = g.data.clubById.get(ps?.clubId ?? p.clubId);
 
-  const body = h('div', { style: { display: 'grid', gap: '14px' } },
-    card(app, p, club),
-    ps ? modifiers(p, ps) : null,
-    sixStats(p),
-    h('div.grid.g2',
-      playerRadarPanel(p),
-      similarPlayersPanel(app, p)),
-    h('div.grid.g2',
-      h('div.panel', h('h3', 'Attributes'),
-        h('div.panel-body', attributes(p, app))),
-      h('div.grid',
-        seasonPanel(app, p),
-        contractPanel(app, p, isMine),
-        isMine ? moodPanel(app, p) : interestPanel(app, p))),
-    isMine ? selectionPanel(app, p) : null,
-    isMine ? planPanel(app, p) : null,
-    positionsPanel(app, p),
-  );
-
-  if (isMine) {
-    const promise = activePromise(g,p.id);
-    body.prepend(h('div.panel', h('h3','Player conversation'), h('div.panel-body',
-      promise ? h('p', `Playing-time promise · ${promise.minutes}/90 minutes · ${promise.due - (g.save.seasonNo * 500 + g.day)} days left`)
-        : h('button.btn', { disabled: g.calendar.seasonEnd - g.day < 21, onclick: () => {
-          if (promiseMinutes(g,p.id)) { app.autosave(); openPlayer(app,p.id); }
-        } }, 'Promise 90 minutes in the next 21 days'))));
-  }
+  const tabs=['Overview','Attributes','Season','Contract','Development'];
+  const content=h('div.profile-content'),nav=h('div.profile-nav');
+  const body=h('div.player-book',card(app,p,club),nav,content);
+  const draw=tab=>{
+    nav.replaceChildren(subTabs(tab,draw,tabs.map(label=>[label,label])));
+    const promise=isMine && activePromise(g,p.id);
+    function conversation(){
+      return h('section.panel',h('h3','Player conversation'),h('div.panel-body',
+        promise ? h('p','Playing-time promise · '+promise.minutes+'/90 minutes · '+(promise.due-(g.save.seasonNo*500+g.day))+' days left')
+        : h('button.btn',{disabled:g.calendar.seasonEnd-g.day<21,onclick:()=>{if(promiseMinutes(g,p.id)){app.autosave();draw('Contract');}}},'Promise 90 minutes in the next 21 days')));
+    }
+    const panels=tab==='Overview' ? [sixStats(p),h('div.grid.g2',playerRadarPanel(p),ps?modifiers(p,ps):positionsPanel(app,p)),isMine?selectionPanel(app,p):interestPanel(app,p)] :
+      tab==='Attributes' ? [attributes(p,app),similarPlayersPanel(app,p)] :
+      tab==='Season' ? [seasonPanel(app,p) || h('p.dim','No appearances recorded in this career.')] :
+      tab==='Contract' ? [contractPanel(app,p,isMine),isMine?moodPanel(app,p):interestPanel(app,p),isMine?conversation():null] :
+      [positionsPanel(app,p),isMine?planPanel(app,p):h('p.dim','Development plans are available for your squad.')];
+    content.replaceChildren(...panels.filter(Boolean));
+  };
+  draw('Overview');
   const actions = [];
   if (isMine) {
     actions.push(h('button.btn', {
@@ -102,19 +96,21 @@ function card(app, p, club) {
   const [c1, c2] = club?.colours || ['#1b2b44', '#0d1626'];
   const ps = p.live;
 
+  const slot=g.save.tactics.lineup.indexOf(p.id);
+  const role=slot>=0?roleById(assignmentAt(g.save.tactics,slot,shapeOf(g.save.tactics)[slot][0]).role):null;
   return h('div.pcard', { style: { '--c1': c1, '--c2': c2 } },
     h('div.pcard-in',
       portrait(p, 104, g.data),
       h('div', { style: { minWidth: 0 } },
         h('h2', p.fullName || p.name),
         h('div.meta',
-          posPill(p.pos),
+          posPill(p.pos),role?h('span.chip',role.name):null,
           ...(p.alt || []).map((a) => h('span.chip.tiny', a)),
           h('span.chip', flag(p.nat, g.data, 16), p.nat),
           h('span.chip', `${ps?.age ?? p.age} years`),
-          h('span.chip', p.foot + ' footed'),
-          h('span.chip', `${p.height}cm`),
-          club ? h('span.chip', crest(club, 14), club.name) : null),
+          p.foot ? h('span.chip', p.foot + ' footed') : null,
+          p.height ? h('span.chip', `${p.height}cm`) : null,
+          club ? h('span.chip', crest(club, 26), club.name) : null),
         h('div.meta',
           h('span.chip', `Skill ${'★'.repeat(p.sm)}`),
           h('span.chip', `Weak foot ${'★'.repeat(p.wf)}`),
@@ -219,7 +215,7 @@ function similarPlayers(app, p, limit = 6) {
   const source = sixValues(p).map((x) => x[1]);
   const group = posGroup(p.pos);
   return app.game.data.players
-    .filter((q) => q.id !== p.id && posGroup(q.pos) === group)
+    .filter((q) => q.id !== p.id && (app.game.state(q.id)?.clubId ?? q.clubId)!==app.game.club.id && posGroup(q.pos) === group)
     .map((base) => {
       // Compute against the immutable record so opening a profile does not
       // allocate ~18,000 merged UI players. Only the six winners are hydrated.
@@ -242,12 +238,13 @@ function similarPlayersPanel(app, p) {
   return h('div.panel', h('h3', h('span', 'Similar players'), h('div.grow'),
       h('span.tiny.muted', 'GAFFER attribute match')),
     h('div.similar-list', rows.map(({ player: q, similarity }) =>
-      h('button.similar-row', { onclick: () => comparePlayers(app, p, q) },
+      h('div.similar-candidate',h('button.similar-row', { onclick: () => comparePlayers(app, p, q) },
         portrait(q, 34, app.game.data),
         h('span.similar-name', h('b', q.name),
           h('i', `${q.pos} · ${q.live?.age ?? q.age} years`)),
         ovrPill(q.ovr),
-        h('span.similar-score', `${similarity}%`, h('i', 'match'))))));
+        h('span.similar-score', `${similarity}%`, h('i', 'match'))), h('small',money(q.live?.value ?? q.value)+' · '+wage(q.live?.contract?.wage ?? q.wage)),
+        h('button.btn.sm',{onclick:()=>{closeModal();app.marketTab='search';app.marketFilter={text:q.name,pos:'',maxValue:0,maxAge:99,minOvr:0,minPot:0,league:'',nation:''};app.recruitmentView={selected:q.id};app.go('market');}},'Scout report')))));
 }
 
 function comparePlayers(app, a, b) {
@@ -283,6 +280,7 @@ function attributes(p, app) {
   const ps = p.live;
   const base = app?.game?.base?.(p.id) || p;
 
+  const peers=app.game.mySquad().filter(q=>q.id!==p.id && (q.pos==='GK')===(p.pos==='GK'));
   return h('div.attrgrid', ATTR_GROUPS
     .filter(([name]) => name !== 'Goalkeeping' || p.pos === 'GK')
     .map(([name, keys]) => h('div',
@@ -300,7 +298,7 @@ function attributes(p, app) {
                 title: `Started at ${base[k]}`,
               }, `${moved > 0 ? '+' : ''}${moved}`)
             : h('i.attr-delta'),
-          h('b', { style: { color: `var(--r-${ratingWord(now)})` } }, String(now)));
+          h('b', {title:peers.length?'Squad average '+Math.round(peers.reduce((sum,q)=>sum+attrValue(q.live,q,k),0)/peers.length):'', style: { color: `var(--r-${ratingWord(now)})` } }, String(now)),peers.length?h('small',{title:'Squad average'},'Ø '+Math.round(peers.reduce((sum,q)=>sum+attrValue(q.live,q,k),0)/peers.length)):null);
       }).filter(Boolean))));
 }
 
@@ -534,8 +532,8 @@ function planPanel(app, p) {
         h('div.plan-live',
           h('div',
             h('div.tiny.muted.up', { style: { marginBottom: '4px' } }, 'Learning'),
-            h('b', ps.plan.target)),
-          h('div.plan-pct', `${pct}%`)),
+            h('b', ps.plan.target),h('small',' · about '+Math.ceil((1-ps.plan.progress)*(ps.plan.weeks || retrainPlan(p,ps.plan.target).weeks || 1))+' weeks at current plan pace')),
+          h('div.plan-pct.progress-dial', {style:{'--progress':pct+'%'}}, `${pct}%`)),
         h('div.cl-bar', { style: { marginTop: '8px' } },
           h('i', { style: { width: `${pct}%`, background: 'var(--acc)' } })),
         h('p.tiny.dim', { style: { marginTop: '9px', lineHeight: 1.55 } },

@@ -57,6 +57,25 @@ export class Game {
   constructor(data, save) {
     this.data = data;
     this.save = save;
+    // Older saves posted each AI signing as its own headline. Keep personal
+    // offers intact and group only messages from the original market template.
+    const digests = new Map();
+    save.inbox = (save.inbox || []).filter(mail => {
+      const legacy = mail.kind === 'transfer' && !mail.action && mail.title?.endsWith(' on the move') &&
+        mail.body?.includes(' have signed ') && Number.isInteger(mail.season);
+      if (!legacy && !mail.digest) return true;
+      const key = mail.season + '/' + mail.day;
+      const digest = digests.get(key);
+      if (digest) {
+        digest.body += '\n' + mail.body;
+        digest.read = digest.read && mail.read;
+        return false;
+      }
+      digests.set(key, mail);
+      mail.digest = true;
+      mail.title = 'Daily transfer digest';
+      return true;
+    });
     this.rng = makeRng(save.rngState ?? save.seed);
     this.rebuildIndexes();
   }
@@ -806,7 +825,7 @@ export class Game {
     if (!pm || pm.home !== res.homeId || pm.away !== res.awayId) return;
     this.save.pendingMatch = null;
     const side = pm.home === this.club.id ? 'home' : 'away';
-    const confidence = this.myClubState().boardConfidence;
+    const confidence = this.myClubState().boardConfidence, fans=this.myClubState().fanConfidence;
     this.save.lastMatchReport = { season:this.seasonLabel, day:this.day, type:pm.type, ...(pm.cup ? {cup:pm.cup} : {}), ...(pm.report ? {report:pm.report,venue:pm.venue} : {}), ...(pm.neutral ? {neutral:true,finalGround:this.save.cups[pm.cup]?.finalGround} : {}), ...(pm.decider ? {decider:pm.decider} : {}), ...res };
     this.commitResult(res, pm);
     if (pm.decider) {
@@ -818,7 +837,11 @@ export class Game {
     assessBoard(this, res, pm.type);
     if (pm?.type === 'cup') this.finishCupRound(pm.cup);
     this.checkBoard();
+    const history=(this.save.confidenceHistory || []).filter(row=>row.season===this.seasonLabel);
+    history.push({season:this.seasonLabel,day:this.day,board:Math.round(this.myClubState().boardConfidence*100),fans:Math.round(this.myClubState().fanConfidence*100)});
+    this.save.confidenceHistory=history;
     this.save.lastMatchReport.aftermath = {
+      fanChange:Math.round((this.myClubState().fanConfidence-fans)*100),
       formation:this.save.tactics.formation, mentality:this.save.tactics.mentality,
       boardChange:Math.round((this.myClubState().boardConfidence-confidence)*100),
       injuries:res.players[side].filter((p) => p.injuryDays > 0).map((p) => this.base(p.id)?.name+' · '+p.injuryDays+' days'),
@@ -1292,7 +1315,7 @@ export class Game {
 
         const b = this.base(mv.playerId);
         if (b && ps.ovr >= 76) {
-          this.post('transfer', `${b.name} on the move`,
+          this.marketNews(
             `${this.data.clubById.get(mv.to)?.name} have signed ${b.name} from `
             + `${this.data.clubById.get(fromId)?.name} for €${(mv.fee / 1e6).toFixed(1)}m.`);
         }
@@ -1337,11 +1360,11 @@ export class Game {
       if (!id) return;
       const p = this.player(id);
       if (!p || p.clubId !== this.save.manager.clubId) { issues.push({ kind: 'bad', text: 'A selected player has left the club.' }); return; }
-      if (!p.available) issues.push({ kind: 'bad', text: `${p.name} is unavailable.` });
+      if (!p.available) issues.push({ playerId:id,kind: 'bad', text: `${p.name} is unavailable.` });
       const slot = slots[i][0];
       const d = fitRating(p, slot) - p.ovr;
-      if (d <= -8) issues.push({ kind: 'warn', text: `${p.name} is out of position at ${slot}.` });
-      if (p.condition < 0.72) issues.push({ kind: 'warn', text: `${p.name} is short of fitness.` });
+      if (d <= -8) issues.push({ playerId:id,kind: 'warn', text: `${p.name} is out of position at ${slot}.` });
+      if (p.live.fitness < 0.72) issues.push({ playerId:id,kind: 'warn', text: `${p.name} is at ${Math.round(p.live.fitness*100)}% fitness.` });
     });
     return issues;
   }
@@ -1565,6 +1588,13 @@ export class Game {
   }
 
   /* -------------------------------------------------------------- inbox */
+
+  marketNews(body) {
+    const digest=this.save.inbox.find(m=>m.digest && m.season===this.save.seasonNo && m.day===this.day);
+    if (digest) {digest.body+='\n'+body; digest.read=false; return;}
+    this.post('transfer','Daily transfer digest',body);
+    this.save.inbox[0].digest=true;
+  }
 
   post(kind, title, body, action) {
     this.save.mailSerial = (this.save.mailSerial || 0) + 1;

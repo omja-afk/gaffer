@@ -8,7 +8,7 @@
  */
 
 import { h, icon } from '../../core/dom.js';
-import { money, wage } from '../../core/fmt.js';
+import { money, wage, fmtDate } from '../../core/fmt.js';
 import { crest, portrait, panel, pageHead, meter, toast, ovrPill, posPill,
          statStrip, subTabs, fcCard, modal, closeModal } from '../components.js';
 import { REGIONS, regionById, upgradeCost, starsFor, LEAVING_AGE } from '../../game/academy.js';
@@ -38,6 +38,9 @@ export function renderAcademy(app) {
         ? (bestRange.known ? String(best.live.pot) : `${bestRange.low}–${bestRange.high}`)
         : '—', 'var(--gold)', best ? best.name : 'nobody yet']),
 
+    h('div.scout-brief',h('b','Next summer intake'),h('span','At season rollover · '+Math.max(0,g.calendar.seasonEnd-g.day+1)+' career days to season end'),
+      h('span',a.scouts.length ? a.scouts.map(sc=>regionById(sc.region).name+' · due '+fmtDate(g.startYear,sc.until,'short')).join(' / ') : 'Scouts available for assignment'),
+      h('button.btn.sm',{onclick:()=>{app.academyTab='scouting';app.refresh();}},'Manage scouts')),
     subTabs(tab, (id) => { app.academyTab = id; app.refresh(); },
       [['prospects', 'Prospects', squad.length],
        ['scouting', 'Scouting', a.scouts.length],
@@ -114,6 +117,9 @@ function prospectCard(app, p) {
                 ? 'A clearer picture, but not a settled one.'
                 : 'Too early to say what he is. Another few months will tell.')))),
 
+    h('details.growth',{open:true},h('summary','Observed development · '+ps.ovr+' OVR'),
+      h('div.growth-bars',(ps.academyGrowth || [[g.save.seasonNo,g.day,ps.ovr]]).slice(-20).map(([season,day,n])=>
+        h('span',{title:fmtDate(g.data.startYear+season,day,'short')+' · '+n+' OVR',style:{height:n+'%'}},h('small',n))))),
     h('div', { style: { display: 'flex', gap: '7px', padding: '0 14px 14px' } },
       h('button.btn.pri', { style: { flex: 1 },
         onclick: () => {

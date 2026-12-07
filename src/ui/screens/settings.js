@@ -52,6 +52,8 @@ export function renderSettings(app) {
         panel('Sound', h('div.panel-body', toggle('muted','Mute sound','Stadium ambience, whistles and menu sounds.'),
           volume('masterVolume','Master volume'), volume('matchVolume','Match volume'), volume('uiVolume','Menu volume'))),
         panel('Presentation', h('div.panel-body',
+          h('label.field','Text size',h('select.input',{onchange:e=>{setSetting('textSize',e.target.value);app.render();}},['standard','large'].map(v=>h('option',{value:v,selected:s.textSize===v},v)))),
+          toggle('confirmQuickSim','Confirm Sim to End','Ask before the assistant finishes a match.'),
           toggle('watchOnly','Watch-only match default','Let the assistant resolve key chances. Half-time still stops.'),
           toggle('tacticalView','Show tactical pitch','Use the pitch alongside commentary.'),
           toggle('reducedMotion','Reduce motion','Reduce transitions and camera movement.'),
@@ -66,7 +68,7 @@ export function renderSettings(app) {
 
         panel('Gameplay', h('div.panel-body',
           frequency('pressFrequency','Press conferences'),frequency('eventFrequency','Dressing-room events'),
-          h('p.tiny.dim','Keyboard · Space advances outside matchday. Use 1–3 for a key chance and Escape to close a dialog.'),
+          h('button.btn',{onclick:()=>app.shortcutHelp()},'Keyboard shortcuts · ?'),
           toggle('autoSave', 'Save automatically',
             'Writes the career to this browser after every match and every day advanced.'),
           toggle('confirmAdvance', 'Warn about an illegal XI',

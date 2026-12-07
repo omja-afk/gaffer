@@ -461,13 +461,13 @@ function foul(state, rng) {
       sendOff(state, side, culprit);
       push(state, state.minute, 'card-r', 'card-r',
            `Second yellow — and ${name(culprit)} is off. ${side.club.name} down to ten.`,
-           null, side);
+           {player:culprit.player.id}, side);
     } else {
       culprit.yellow = 1;
       side.stats.yellow++;
       culprit.rating -= 0.28;
       push(state, state.minute, 'card-y', 'card-y',
-           `${name(culprit)} goes into the book for a cynical one.`, null, side);
+           `${name(culprit)} goes into the book for a cynical one.`, {player:culprit.player.id}, side);
     }
   } else if (rng() < 0.0022) {
     culprit.red = 1;
@@ -476,7 +476,7 @@ function foul(state, rng) {
     sendOff(state, side, culprit);
     push(state, state.minute, 'card-r', 'card-r',
          `Straight red! ${name(culprit)} is dismissed and ${side.club.name} are down to ten men.`,
-         null, side);
+         {player:culprit.player.id}, side);
   } else if (rng() < 0.0125) {
     // A foul in the box. Roughly one penalty every four matches.
     const taker = penaltyTaker(side);
@@ -580,7 +580,7 @@ function doSub(state, side, offId, onId, slot, rng, forced = false) {
   push(state, state.minute, 'sub', 'sub',
        forced ? `Forced change — ${name(on)} replaces the stricken ${name(off)}.`
               : `${side.club.name} make a change: ${name(on)} on for ${name(off)}.`,
-       null, side);
+       {off:offId,on:onId}, side);
   return true;
 }
 

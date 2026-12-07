@@ -127,7 +127,7 @@ function dayCell(app, day, dayNum) {
     cell.append(h(`div.cal-match.res.${r}`,
       crest(opp, 16),
       h('span.cal-opp', opp?.name || ''),
-      h('span.cal-score', `${my}–${th}`)));
+      h('span.cal-score', r+' '+my+'–'+th)));
   } else if (match) {
     const opp = g.data.clubById.get(match.home === me ? match.away : match.home);
     cell.append(h('div.cal-match',

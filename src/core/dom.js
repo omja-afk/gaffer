@@ -34,7 +34,10 @@ export function h(tag, props, ...kids) {
     if (k === 'class' || k === 'className') {
       el.className = (el.className ? el.className + ' ' : '') + v;
     } else if (k === 'style' && typeof v === 'object') {
-      Object.assign(el.style, v);
+      for (const [property,value] of Object.entries(v)) {
+        if (property.startsWith('--')) el.style.setProperty(property,value);
+        else el.style[property]=value;
+      }
     } else if (k === 'dataset') {
       Object.assign(el.dataset, v);
     } else if (k === 'html') {

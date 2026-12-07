@@ -228,3 +228,37 @@ Additional captures show the [dated enquiry](career-audit/after-enquiry.jpg) and
 | Venue and capacity with no fixture observations | The Liverpool–Atlético match displays the published 59,870 crowd and 13 °C at Anfield before kick-off, at full time and in the saved report. | [Match report](career-audit/europe-anfield-report.jpg) |
 
 The browser suite contains 39 checks. The tournament suite plays all five competitions through their finals and validates the 636 opening fixtures. The [notebook](FC27-NOTES.md#9-known-rough-edges) describes historical coverage, weather availability, later-season allocations and the transition for existing saves.
+
+## Interface follow-up · 8 December 2026
+
+The starting release was `aca685d`. An existing Spurs career and the saved-career menu were inspected on Pages at 1280 × 720. The [entry](career-audit/review-before-entry.jpg), [team sheet](career-audit/review-before-team.jpg) and [player profile](career-audit/review-before-profile.jpg) capture the starting state. The pitch ended at y=791 and the bench began at y=891. The first item in the player dialog was a promise.
+
+| Screen | Starting point | Priority in this pass |
+|---|---|---|
+| Entry and setup | Saved careers have names and dates. League initials, repeated branding and the free-text nationality field obscure identity. | Identify the save and division, make loading and manager selection legible. |
+| Squad and Tactics | XI and role controls work. The editor occupies a third of the screen and the keeper extends below the viewport. | Give the team sheet the width, move coaching controls to Tactics, expose warnings and reserves. |
+| Player and training | Attribute values, contracts, comparisons and development already use the career model. | Repair the radar and organise the profile around the selected player. |
+| Pre-match and press | The venue record, team talks and press consequences work. Long copy pushes preparation down the page. | Put the XI and opposition side by side and report the effect of answers. |
+| Match, interval and report | The deployed browser suite verifies clock, pause, sound, changes and committed result. The interval is a strip, team tabs truncate and score presentation is cramped. | Stabilise the pitch and controls, surface match events, show first-half ratings and separate the post-match interview. |
+| Hub and inbox | News, decisions, diary and messages come from the save. Routine transfers compete with personal requests. | Prioritise the fixture and separate routine updates from decisions. |
+| Club, board and calendar | Sourced honours, club colours, fixture calendar and board confidence are present. | Show kit and trophy history, fixture outcomes and observed confidence over time. |
+| Transfers | Full scouting and negotiations exist. Range endpoints, affordability and selected-player fit have limited visibility. | Show contract context and keep the primary actions within reach. |
+| Table, stats and academy | European tables and qualification rules work. The league table has redundant stars. The academy lacks historical growth evidence. | Show competition places, clarify appearances and start recording observed development. |
+| Options and companion | Sound mixing, reduced motion, mobile management screens and basic shortcuts already exist. | Add discoverable shortcuts, text sizing and persistent match preferences. |
+
+### Interface verification
+
+| Review items | What changed and how it was checked | Screens |
+|---|---|---|
+| 1–9 · Entry and setup | Continued a saved career with its crest, opponent and position, then started a new one through the grouped division picker, club preview and manager form. Measured the width of both entry actions. | [Before](career-audit/review-before-entry.jpg) · [After](career-audit/review-entry.jpg) |
+| 10–21 · Team sheet and Tactics | Checked all 29 formations for overlapping cards. At 1280 × 720 the pitch runs from y=190 to y=577 and the bench ends at y=670. Swapped a substitute by dragging, swapped again using only the accessible controls, opened reserves and used the suspension warning to choose a replacement. Coaching, set pieces and the radar have their own screen. | [Before](career-audit/review-before-team.jpg) · [1280 × 720](career-audit/review-team.jpg) · [1440 × 900](career-audit/review-wide-team.jpg) · [Tactics](career-audit/review-tactics.jpg) |
+| 22–25 · Player profile | Opened the keeper from the XI, verified six plotted values, opened all five profile sections and checked the identity card appears first. | [Before](career-audit/review-before-profile.jpg) · [After](career-audit/review-profile.jpg) |
+| 26–44 · Pre-match, match and interval | Checked the three preparation panels and fully visible quotes at both desktop sizes. Selected a shirt, answered the reporter, played a chance, checked actual odds and pitch feedback, then substituted and changed tactics at the interval. Continued through the second half. | [Sourced Anfield fixture](career-audit/review-anfield.jpg) · [Live match](career-audit/review-match.jpg) · [Half-time](career-audit/review-halftime.jpg) |
+| 45–49 · Full-time | Reconciled the scorers with the match result including simulated minutes. Checked the ratings, consequence cards, separate press step and reopened result. | [Full-time](career-audit/review-fulltime.jpg) |
+| 50–58 · Hub, inbox and club | Checked opening predictions, opponent and competition, actionable requests, grouped AI signings, linked player details, edition-specific title years and the separate career trophy shelf. | [Hub](career-audit/review-hub.jpg) · [Phone](career-audit/review-phone-hub.jpg) |
+| 59–62 · Transfers | Exercised the recruitment filters, selected a player, compared the fit in the current XI and entered the enquiry workflow. The browser checks filter endpoints, affordability and the position of the recruitment actions. | [Recruitment](career-audit/review-transfers.jpg) |
+| 63–69 · Competition, stats, academy and accessibility | Opened the competition and player statistics views, academy scouting and growth, calendar, board, training and settings. Exercised the match shortcuts, text size and simulation preferences. The desktop and companion suites use their respective layouts. | [Academy](career-audit/review-academy.jpg) · [Historic groups](career-audit/europe-2017-groups.jpg) |
+
+The [browser playthrough](../tools/career_browser.html) runs 94 assertions at each of 1280 × 720 and 1440 × 900, and 89 at each of 820 × 1180 and 390 × 844. Screenshot review found clipped entry titles and a fixture action extending past its card on narrower layouts. Both have regression assertions. The browser harness uses an isolated career and never writes to the player’s save slots.
+
+The model suite includes 3,500 calibration matches, three full seasons per edition and all five European tournaments played to a winner. The [notebook](FC27-NOTES.md#9-known-rough-edges) records coverage boundaries for the competition calendar, kit colours, honours, crowds, weather and historical observations.

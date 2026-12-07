@@ -60,6 +60,7 @@ function standing(app, cs, rec, winPct, pos, target) {
   const me = g.save.manager.clubId;
   const row = g.save.table[me];
 
+  const confidence = (g.save.confidenceHistory || []).filter(row => row.season === g.seasonLabel);
   const gauge = (label, value, note) => h('div', { style: { marginBottom: '16px' } },
     h('div', { style: { display: 'flex', justifyContent: 'space-between',
                         alignItems: 'baseline', marginBottom: '5px' } },
@@ -76,6 +77,11 @@ function standing(app, cs, rec, winPct, pos, target) {
 
   return h('div.grid.g-main',
     h('div.grid',
+      panel('Season confidence',h('div.panel-body',
+        confidence.length ? h('div.confidence-chart',confidence.map(r=>
+          h('span',{title:fmtDate(g.startYear,r.day,'short')+' · Board '+r.board+'% · Fans '+r.fans+'%'},
+            h('i',{style:{height:r.board+'%'}}),h('i',{style:{height:r.fans+'%'}})))) : 'The first match will establish the trend.',
+        confidence.length ? h('small','Board / Fans · after each match') : null)),
       panel('How they see you', h('div.panel-body',
         gauge('Board confidence', cs.boardConfidence,
           cs.boardConfidence > 0.7

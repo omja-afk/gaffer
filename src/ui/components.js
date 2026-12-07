@@ -1,7 +1,7 @@
 /* Shared UI pieces: crests, portraits, rating pills, player rows, modals, toasts. */
 
 import { h, icon, clear } from '../core/dom.js';
-import { ovrClass, posGroup, money, initials, stars, shortName } from '../core/fmt.js';
+import { ovrClass, posGroup, money, initials, shortName } from '../core/fmt.js';
 import { getSettings } from '../game/save.js';
 
 /* ----------------------------------------------------------------- crest */
@@ -101,13 +101,14 @@ function generatedPortrait(player, size) {
 }
 
 export function flag(nation, data, size = 18) {
-  const url = data?.nations?.[nation];
-  if (!url) {
-    return h('span.chip.tiny', { title: nation, style: { height: '15px', padding: '0 5px' } },
-      (nation || '—').slice(0, 3).toUpperCase());
-  }
+  const aliases={Türkiye:'Turkey',Netherlands:'Holland',Holland:'Netherlands'};
+  const url=data?.nations?.[nation] || data?.nations?.[aliases[nation]];
+  const codes={Holland:'NL',Netherlands:'NL',Türkiye:'TR',Turkey:'TR',Austria:'AT',Belgium:'BE',Denmark:'DK',Switzerland:'CH',Romania:'RO',Poland:'PL'};
+  const fallback=()=>h('span.chip.tiny',{role:'img','aria-label':nation || 'Unknown nationality',title:nation},
+    codes[nation] ? String.fromCodePoint(...[...codes[nation]].map(c=>c.charCodeAt(0)+127397)) : (nation || '—').slice(0,3).toUpperCase());
+  if(!url) return fallback();
   return h('img.flag', {
-    onerror: (e) => e.target.replaceWith(h('span.chip.tiny', {title:nation}, (nation || '—').slice(0,3))),
+    onerror:e=>e.target.replaceWith(fallback()),
     src: url, alt: nation, title: nation, loading: 'lazy', referrerPolicy: 'no-referrer',
     style: { width: size + 'px', height: Math.round(size * 0.72) + 'px' },
   });
@@ -147,8 +148,8 @@ export function usageMeter(value, max = 1, warnAbove = 0.85, badAbove = 1) {
 }
 
 export const starRow = (v) => {
-  const str = stars(v);
-  return h('span.stars', { title: `${Math.round(v)}/100` }, str);
+  const n=Math.max(.5,Math.min(5,Math.round(v/10)/2));
+  return h('span.starbar',{role:'img','aria-label':n+' out of five stars',title:Math.round(v)+'/100'},Array.from({length:5},(_,i)=>h('i.'+(n>=i+1?'s-on':n>i?'s-half':'s-off'))));
 };
 
 export function formRun(form, len = 5) {
@@ -184,6 +185,7 @@ export function statusChip(player) {
 let openModal = null;
 
 export function modal({ title, body, actions, size = '', onClose, className = '' }) {
+  document.querySelector('.md')?.dispatchEvent(new Event('clear-match-overlays'));
   closeModal();
   const scrim = h('div.scrim', {
     onclick: (e) => { if (e.target === scrim) closeModal(); },
@@ -265,9 +267,12 @@ export function dataTable(rows, columns, opts = {}) {
       `th${c.sortable === false ? '' : '.s'}${c.key === sortKey ? '.sorted' : ''}`,
       {
         style: { width: c.width || 'auto', textAlign: c.align || 'left' },
+        tabIndex:c.sortable===false?null:0,'aria-sort':c.key===sortKey?(dir===1?'ascending':'descending'):null,
+        onkeydown:e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();e.currentTarget.click();}},
         onclick: c.sortable === false ? null : () => {
           if (sortKey === c.key) dir = -dir;
           else { sortKey = c.key; dir = c.defaultDir ?? -1; }
+          opts.onSort?.(sortKey,dir);
           render();
         },
       },
@@ -372,7 +377,7 @@ export function fcCard(player, data, opts = {}) {
     h('div.fc-name', shortName(player.name)),
     h('div.fc-foot', flag(player.nat, data, 14), club ? crest(club, 14) : null),
     offPosition ? h('div.fc-fit', { title: `Out of position at ${slot}` }) : null,
-    condition != null && condition < 0.82 ? h('div.fc-cond', meter(condition)) : null,
+    condition != null ? h('div.fc-cond', meter(condition)) : null,
   ].filter(Boolean);
   card.append(...parts);
 
@@ -383,11 +388,6 @@ export function fcCard(player, data, opts = {}) {
 /** An empty position on the pitch or the bench. */
 export function fcEmpty(slot, width = null) {
   const card = h('div.fc.bronze', { style: { display: 'grid', placeItems: 'center' } });
-  if (onClick) {
-    card.tabIndex = 0; card.setAttribute('role','button');
-    card.setAttribute('aria-label', `Open ${player.name}, ${slot || player.pos}, rated ${shown}`);
-    card.addEventListener('keydown', (e) => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); card.click(); } });
-  }
   if (width) card.style.setProperty('--fcw', width);
   card.style.background = 'rgba(8,14,24,.55)';
   card.style.border = '1px dashed var(--ink-3)';

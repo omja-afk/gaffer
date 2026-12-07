@@ -1,3 +1,5 @@
+import { kits } from '../../game/kits.js';
+import { fixtureFacts } from '../../game/matchfacts.js';
 import { venueBand } from './venue.js';
 import { matchConsequences } from './report.js';
 import { pressRoom } from './press.js';
@@ -57,17 +59,13 @@ export function renderMatchday(app) {
    * letters, the score, and a running clock. The clock counts seconds between
    * engine minutes so it reads as a game being played rather than a list being
    * stepped through — the minute underneath it is the real one. */
-  const scoreBar = h('div.md-score',
-    h('div.md-sb',
-      h('span.md-sb-comp', compCode(pm.competition)),
-      crest(homeClub, 20),
-      h('span.md-sb-team', abbr(homeClub?.name)),
-      hGoals, h('span.md-sb-dash', '–'), aGoals,
-      h('span.md-sb-team', abbr(awayClub?.name)),
-      crest(awayClub, 20),
-      clock),
-    ticker,
-    h('div.grow'),
+  const scorers = {home:h('small.goal-list'),away:h('small.goal-list')};
+  const team = (club,side) => h('div.broadcast-team',crest(club,38),
+    h('div',h('strong',club.name),scorers[side]));
+  const scoreBar = h('div.md-score.broadcast',
+    h('div.broadcast-board',team(homeClub,'home'),h('div.broadcast-centre',
+      h('small',pm.competition),h('div',hGoals,' – ',aGoals),clock),team(awayClub,'away')),
+    h('div.broadcast-tools',ticker,
     h('button.btn.sm', { 'aria-pressed':String(!settings.muted), onclick:(e) => {
       const muted = !getSettings().muted;
       setSetting('muted',muted); audioGesture(); mix();
@@ -91,12 +89,13 @@ export function renderMatchday(app) {
         }
       } catch { expand(); }
     } }, 'Full screen'),
-    h('div.md-live', h('i'), 'LIVE'));
+    h('div.md-live', h('i'), 'LIVE')));
 
   /* ---------------------------------------------------- the tactical view */
 
-  const colours = kits(homeClub, awayClub);
+  const colours = kits(homeClub,awayClub,pm.kitSelection,fixtureFacts(g,pm).exact?.shirts);
 
+  m.colours=colours;
   const sim = createPitch(
     { entries: m.state.home.onPitch, shape: shapeOf(m.state.home.tactics) },
     { entries: m.state.away.onPitch, shape: shapeOf(m.state.away.tactics) });
@@ -127,30 +126,46 @@ export function renderMatchday(app) {
   let lastDrawn = 0;
 
   const teamColour = {
-    home: (homeClub?.colours || [])[0] || 'var(--acc)',
-    away: (awayClub?.colours || [])[0] || 'var(--red)',
+    home: colours.home.kit, away: colours.away.kit,
   };
+  root.style.setProperty('--home-shirt',teamColour.home);
+  root.style.setProperty('--away-shirt',teamColour.away);
   const teamName = { home: homeClub?.name, away: awayClub?.name };
 
   const drawEvents = () => {
     const evs = m.state.events;
     for (let i = lastDrawn; i < evs.length; i++) {
-      feed.appendChild(eventNode(evs[i], teamColour, teamName));
-      if (evs[i].type === 'goal') showMoment(evs[i]);
+      const event=evs[i];
+      if(event.type==='sub' && event.data) {
+        const on=m.state[event.team].onPitch.find(e=>e.player.id===event.data.on);
+        if(on) sim.swap(event.data.off,on.player,on.slot);
+      }
+      if(event.type==='card-r') {
+        const dismissed=sim.men.find(p=>p.id===event.data?.player);
+        if(dismissed) dismissed.off=true;
+      }
+      feed.appendChild(eventNode(event, teamColour, teamName));
+      if (['goal','card-y','card-r'].includes(evs[i].type)) showMoment(evs[i]);
     }
     lastDrawn = evs.length;
     feed.scrollTop = feed.scrollHeight;
   };
 
-  let momentTimer = setTimeout(() => moment.classList.remove('on'), 1650);
+  let momentTimer = setTimeout(() => moment.classList.remove('on'), 2200);
+  function clearOverlays() {
+    clearTimeout(momentTimer);
+    moment.classList.remove('on');
+    sim.state.flash = null; sim.state.decisionPath=null;
+  }
+  root.addEventListener('clear-match-overlays',clearOverlays);
   const showMoment = (event) => {
     clearTimeout(momentTimer);
     clear(moment);
     const side = event.team === 'away' ? awayClub : homeClub;
     moment.append(
       h('small', `${event.minute}' · ${side?.name || 'GOAL'}`),
-      h('b', 'GOAL'),
-      h('span', event.text.replace(/^GOAL!\s*/i, '').split('. ')[0]));
+      h('b', TICKER_LABEL[event.type]),
+      h('span', tickerName(event,m)));
     moment.classList.add('goal', 'on');
     momentTimer = setTimeout(() => moment.classList.remove('on'), 2400);
   };
@@ -158,6 +173,7 @@ export function renderMatchday(app) {
   const drawScore = () => {
     hGoals.textContent = String(m.state.home.goals);
     aGoals.textContent = String(m.state.away.goals);
+    for (const side of ['home','away']) scorers[side].textContent = goalLine(m,side);
     const mi = m.state.minute;
     clock.textContent = m.state.finished ? 'FT' : `${String(mi).padStart(2, '0')}:00`;
     clock.classList.toggle('ft', m.state.finished);
@@ -234,7 +250,7 @@ export function renderMatchday(app) {
     lower.classList.add('on');
     lower.append(
       h('span.md-lower-bar', { style: { background: colours[c.side].kit } }),
-      crest(club, 18),
+      live ? portrait(live.player, 30, g.data) : crest(club, 26),
       h('b', c.name),
       h('span.md-lower-pos', c.slot),
       live ? h('span.md-lower-rate',
@@ -246,10 +262,16 @@ export function renderMatchday(app) {
   root.insertBefore(interval, foot);
   function halfTime() {
     if (m.state.minute !== 45 || ui.halfReleased || m.pending()) return false;
-    stop(); sound('whistle'); clock.textContent = 'HT · 45:00';
+    stop(); clearOverlays(); sound('whistle'); clock.textContent = 'HT · 45:00';
     if (!interval.childElementCount) interval.append(
       h('div', h('small', 'DRESSING ROOM · HALF-TIME'), h('h2', `${homeClub.name} ${m.state.home.goals}–${m.state.away.goals} ${awayClub.name}`),
         h('p', `Shots ${m.state.home.stats.shots}–${m.state.away.stats.shots} · Make changes before the second half.`)),
+      h('div.interval-review',h('section',h('h3','First-half facts'),statsPanel(m)),
+        h('section',h('h3',mine.club.name+' · live ratings'),h('div.interval-ratings',mine.onPitch.filter(p=>!p.off).map(p=>
+          h('div',h('small',p.slot),h('span',p.player.name),h('b',{style:{color:ratingColour(p.rating)}},p.rating.toFixed(1))))))),
+      h('div.interval-management',
+        h('button.btn',{onclick:()=>openSubs(app,m)},'Substitutions'),
+        h('button.btn',{onclick:()=>openTouchline(app,m)},'Touchline tactics')),
       h('div.interval-actions', ['Encourage', 'Demand a response'].map((label, i) => h('button.btn', {
         onclick: () => {
           const behind = mine.goals < (mine === m.state.home ? m.state.away : m.state.home).goals;
@@ -285,7 +307,7 @@ export function renderMatchday(app) {
     clockStart = performance.now();
     drawScore();
     drawEvents();
-    if (ui.sidePanel === 'stats') drawSide();
+    drawSide();
     if (m.pending()) { stop(); askChance(); return; }
     if (m.state.finished) { stop(); finish(); } else halfTime();
   }
@@ -326,27 +348,51 @@ export function renderMatchday(app) {
   function askChance() {
     const pc = m.pending();
     if (!pc) return;
+    if (chance.classList.contains('on')) return;
+    clearOverlays();
     const sp = pc.shooter.player;
+    let seconds = 15;
+    const counter = h('span.chance-count',{title:'Hit it is selected when time expires'},seconds+'s');
+    const resolve = id => {
+      if (m.pending() !== pc) return;
+      clearInterval(ui.choiceTimer);
+      chance.classList.remove('on');
+      const evs = m.decide(id);
+      const from=sim.men.find(p=>p.id===sp.id), outcome=evs.find(e=>['goal','save','shot-off','blocked'].includes(e.type));
+      if(from && outcome) {
+        const mate=sim.men.find(p=>p.id===(outcome.data?.scorer ?? outcome.data?.shooter));
+        const direction=from.side==='home'?1:-1;
+        const goal=direction===1?100:0;
+        const to=id==='square' && mate && mate!==from?mate:
+          {x:id==='shoot'?goal:Math.min(99,Math.max(1,from.x+direction*11)),y:id==='shoot'?50:Math.min(97,Math.max(3,from.y+(from.y>50?-6:6)))};
+        sim.state.decisionPath={from:{x:from.x,y:from.y},to:{x:to.x,y:to.y},label:CHANCE_CALLS.find(c=>c.id===id).name,expires:performance.now()+1500};
+      }
+      feedPitch(evs);
+      drawAll();
+      if (!m.state.finished) play(); else { stop(); finish(); }
+    };
+    ui.choiceTimer = setInterval(() => {
+      if (!root.isConnected || m.pending() !== pc) { clearInterval(ui.choiceTimer); return; }
+      if (document.querySelector('.modal') || document.hidden) return;
+      counter.textContent = --seconds + 's';
+      counter.style.setProperty('--remaining',String(seconds / 15 * 100)+'%');
+      if (!seconds) resolve('shoot');
+    },1000);
     clear(chance);
     chance.classList.add('on');
     chance.appendChild(h('div.md-chance-card',
-      h('div.md-chance-kick', `${m.state.minute}' · YOUR CALL`),
+      h('div.md-chance-kick', counter, `${m.state.minute}' · YOUR CALL · Hit it at zero`),
       h('h4', `${sp.name} is through`),
       h('div.md-chance-calls',
         ...CHANCE_CALLS.map((c) => h('button.md-call', {
-          onclick: () => {
-            chance.classList.remove('on');
-            const evs = m.decide(c.id);
-            feedPitch(evs);
-            drawScore(); drawEvents(); drawSide();
-            if (!m.state.finished) play(); else { stop(); finish(); }
-          },
+          onclick: () => resolve(c.id),
         }, h('b', c.name), h('span', c.note), h('i', callOdds(c.id, sp)))))));
   }
 
   function finish() {
     const res = m.result();
     if (app.matchCommitted) return;
+    clearOverlays(); clearInterval(ui.choiceTimer);
     app.matchCommitted = true;
     sound('whistle'); crowd(0); view.stop();
     g.finishUserMatch(res);
@@ -373,7 +419,7 @@ const EVENT_ICON = {
 function eventNode(e, colour, names) {
   const cls = e.kind === 'goal' ? 'goal' : e.kind === 'card-y' ? 'card-y'
     : e.kind === 'card-r' ? 'card-r' : e.kind === 'injury' ? 'injury'
-    : e.kind === 'big' ? 'big' : '';
+    : e.kind === 'big' ? 'big' : ['sub','penalty'].includes(e.type)?'major':'';
   return h(`div.ev${cls ? '.' + cls : ''}`,
     h('div.min', e.minute ? `${e.minute}'` : ''),
     h('div.ic',
@@ -389,17 +435,24 @@ function eventNode(e, colour, names) {
 /* ----------------------------------------------------------- side panel */
 
 function sidePanel(app, m, ui, redraw) {
-  const tabs = h('div', {
-    style: { display: 'flex', gap: '4px', padding: '12px 14px 0' },
-  },
-    ...['stats', 'home', 'away'].map((id) => h(`button.btn.sm${ui.sidePanel === id ? '.on' : ''}`,
-      { onclick: () => { ui.sidePanel = id; redraw(); } },
-      id === 'stats' ? 'Stats'
-        : id === 'home' ? m.state.home.club.name.slice(0, 12)
-        : m.state.away.club.name.slice(0, 12))));
-
-  if (ui.sidePanel === 'stats') return h('div', tabs, statsPanel(m));
-  const side = ui.sidePanel === 'home' ? m.state.home : m.state.away;
+  const tabs = h('div.match-tabs', ['stats','lineups','momentum'].map(id =>
+    h('button.btn.sm',{class:ui.sidePanel===id?'on':'','aria-pressed':String(ui.sidePanel===id),
+      onclick:()=>{ui.sidePanel=id;redraw();}},id[0].toUpperCase()+id.slice(1))));
+  if (ui.sidePanel === 'stats') return h('div',tabs,statsPanel(m));
+  if (ui.sidePanel === 'momentum') {
+    const bins = Array.from({length:Math.max(6,Math.ceil(m.state.minute/15))},()=>({home:0,away:0}));
+    for (const ev of m.state.events) if (ev.team && ['goal','save','shot-off','blocked'].includes(ev.type))
+      bins[Math.max(0,Math.floor((ev.minute-1)/15))][ev.team]++;
+    const max = Math.max(1,...bins.flatMap(b=>[b.home,b.away]));
+    return h('section',tabs,h('div.panel-body',h('h3','Attacking momentum'),h('p.tiny.dim','Shot events per 15 minutes · home / away'),
+      bins.map((b,i)=>h('div.momentum-row',h('small',(15*i+1)+'–'+(15*i+15)+'′'),h('div',
+        ['home','away'].map(k=>h('i',{style:{width:(b[k]/max*100)+'%',background:'var(--'+k+'-shirt)'}}))),
+        h('b',b.home+' / '+b.away)))));
+  }
+  const which = ui.lineupSide || 'home';
+  const side = m.state[which];
+  tabs.append(...['home','away'].map(k=>h('button.btn.sm',{title:m.state[k].club.name,
+    class:k===which?'on':'',onclick:()=>{ui.lineupSide=k;redraw();}},abbr(m.state[k].club.name))));
   return h('div', tabs, teamSheet(app, m, side));
 }
 
@@ -495,21 +548,24 @@ function footControls(app, m, ui, ctl) {
   const speed = h('div.speedsel',
     ...SPEEDS.map(([id, label]) =>
       h(`button${ui.speed === id ? '.on' : ''}`, {
+        disabled:!!m.pending(),title:m.pending()?'Choose how to finish the chance first':label,
         onclick: () => {
           if (id === 'instant') {
             const wasPlaying = ui.playing;
             ui.stop();
+            if (!getSettings().confirmQuickSim) { m.runToEnd(); ctl.drawAll(); ctl.finish(); return; }
+            const remember=h('input',{type:'checkbox'});
             let confirmed = false;
             modal({ title: 'Simulate the remaining minutes?', size: 'narrow',
-              body: h('p', 'The assistant will resolve all remaining chances and record the final result.'),
+              body: h('div',h('p','The assistant will resolve all remaining chances and record the final result.'),h('label',remember," Don't ask again")),
               actions: [h('button.btn', { onclick: closeModal }, 'Keep watching'),
                 h('button.btn.pri', { onclick: () => {
-                  confirmed = true; closeModal(); m.runToEnd(); ctl.drawAll(); ctl.finish();
+                  confirmed = true; if (remember.checked) setSetting('confirmQuickSim',false); closeModal(); m.runToEnd(); ctl.drawAll(); ctl.finish();
                 } }, 'Simulate to full time')],
               onClose: () => { if (!confirmed && wasPlaying) ui.play(); } });
             return;
           }
-          ui.speed = id;
+          ui.speed = id; setSetting('commentarySpeed',id);
           if (ui.playing) { ui.stop(); ui.play(); } else ctl.drawAll();
         },
       }, label)));
@@ -538,8 +594,8 @@ function footControls(app, m, ui, ctl) {
   return [
     ui.playing
       ? h('button.btn', { onclick: () => ui.stop() }, 'Pause')
-      : h('button.btn.pri', { onclick: () => ui.play(), disabled: m.state.minute === 45 && !ui.halfReleased }, icon('play'), 'Resume'),
-    h('button.btn', { onclick: () => ctl.tick(), disabled: ui.playing || (m.state.minute === 45 && !ui.halfReleased) }, 'Advance a Minute'),
+      : h('button.btn.pri', { onclick: () => ui.play(), disabled: !!m.pending() || (m.state.minute === 45 && !ui.halfReleased) }, icon('play'), 'Resume'),
+    h('button.btn', { onclick: () => ctl.tick(), disabled: ui.playing || !!m.pending() || (m.state.minute === 45 && !ui.halfReleased) }, 'Advance a Minute'),
     speed,
     h('div', { style: { flex: 1 } }),
     h(`button.btn${ui.showPitch ? '.on' : ''}`, {
@@ -557,6 +613,7 @@ function footControls(app, m, ui, ctl) {
         // A chance already on screen is answered the safe way rather than
         // left hanging when you switch to watching.
         if (ui.watchOnly && m.pending()) {
+          clearInterval(ui.choiceTimer);
           const evs = m.decide('shoot');
           ctl.feedPitch(evs); ctl.drawScore(); ctl.drawEvents(); ctl.drawSide();
           ctl.chance.classList.remove('on');
@@ -671,7 +728,7 @@ function openSubs(app, m) {
     const name = mine.bench.find((b) => b.player.id === onId)?.player.name;
     const ok = m.substitute(mine, offId, onId, slot);
     if (!ok) { toast('That change could not be made.', 'bad'); return; }
-    toast(`${name} is on.`);
+    app.matchRedraw?.(); toast(`${name} is on.`);
     offId = onId = null;
     if (mine.subsLeft <= 0) {
       closeModal();
@@ -741,8 +798,12 @@ function showFullTime(app, res, m) {
   const leaguePosition = res.competition === g.league.name
     ? positionOf(g.save.table, me) : null;
 
-  const stat = (label, key, fmt = (v) => String(v)) => h('div.ft-stat',
-    h('b', fmt(res.stats.home[key])), h('span', label), h('b', fmt(res.stats.away[key])));
+  const colours=m.colours;
+  const stat = (label,key,fmt=String) => {
+    const hv=res.stats.home[key], av=res.stats.away[key], total=hv+av || 1;
+    return h('div.ft-stat',h('b',fmt(hv)),h('span',label),h('b',fmt(av)),
+      h('div.fact-track',['home','away'].map(k=>h('i',{style:{width:(res.stats[k][key]/total*100)+'%',background:colours[k].kit}}))));
+  };
 
   const ratingTable = (side, label) => {
     const lines = res.players[side];
@@ -783,22 +844,23 @@ function showFullTime(app, res, m) {
     draw();
     return host;
   };
+  const interview=pressRoom(app,'post',g.save.results.filter(r=>r.mine).at(-1));
   modal({
     title: 'Full time',
     size: 'wide',
-    body: h('div',
-      h('div.md-score', { style: { border: 0, marginBottom: '14px' } },
-        h('div.md-team.a', h('b', home?.name), crest(home, 46)),
+    body: h('div.full-report',
+      h('div.md-score.final-score', { style: { border: 0, marginBottom: '14px' } },
+        h('div.md-team.a', h('div',h('b',home?.name),h('small.goal-list',goalLine(m,'home'))), crest(home, 50)),
         h('div.md-nums',
           h('div.g', String(res.homeGoals)),
           h('div.md-clock', h('span', 'FT')),
           h('div.g', String(res.awayGoals))),
-        h('div.md-team', crest(away, 46), h('b', away?.name))),
+        h('div.md-team', crest(away, 50), h('div',h('b',away?.name),h('small.goal-list',goalLine(m,'away'))))),
       motm ? h('div', {
         style: { display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 14px',
                  background: 'rgba(0,240,160,.08)', borderRadius: '3px', marginBottom: '14px' },
       },
-        icon('star'),
+        portrait(motm,64,g.data),
         h('div', h('div.tiny.muted.up', 'Player of the match'),
           h('div.num', { style: { fontSize: '17px' } },
             `${motm.name} — ${res.motm.rating.toFixed(1)}`))) : null,
@@ -811,13 +873,14 @@ function showFullTime(app, res, m) {
         stat('Expected goals', 'xg', (v) => Number(v).toFixed(2)),
         stat('Corners', 'corners'), stat('Fouls', 'fouls')),
       matchConsequences(g.save.lastMatchReport),
-      pressRoom(app,'post',g.save.results.filter((r) => r.mine).at(-1)),
       h('details.report-highlights', { open: true }, h('summary', 'Match highlights'),
         m.state.events.filter((e) => ['goal', 'card-r', 'injury', 'penalty'].includes(e.type)).map((e) =>
           h('p', h('b', `${e.minute}′ `), e.text)),
         m.highlight?.frames.length > 1 ? h('button.btn', { onclick: () => replay(app, m, res) }, 'Watch highlight') : null),
       h('div.grid.g2', ratingTable('home', home?.name), ratingTable('away', away?.name))),
     actions: [
+      interview ? h('button.btn',{onclick:()=>modal({title:'Post-match interview',body:interview,
+        actions:[h('button.btn',{onclick:()=>showFullTime(app,res,m)},'Return to report')]})},'Post-match interview') : null,
       h('button.btn.pri', {
         onclick: () => {
           closeModal();
@@ -840,7 +903,7 @@ function replay(app, match, result) {
       this.ball = f.ball; this.flash = f.flash; this.state.trail = f.trail;
       this.men.forEach((p,i) => { [p.x,p.y] = f.men[i]; });
     }};
-  const view = tacticalView(sim, kits(home.club, away.club));
+  const view = tacticalView(sim, match.colours);
   modal({title: `Highlight · ${event.minute}′`, size: 'wide',
     body: h('div', h('div.replay-pitch', view.el), h('p', event.text)),
     actions: [h('button.btn', {onclick: () => showFullTime(app, result, match)}, 'Back to report')],
@@ -879,45 +942,21 @@ function abbr(name) {
  * "no clash" for every hex club, which is how Liverpool and Ipswich ended up on
  * the pitch in the same red.
  */
-function toHsl(colour) {
-  const c = String(colour || '').trim();
-  const m = /hsl\(\s*([\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%/i.exec(c);
-  if (m) return { h: +m[1] % 360, s: +m[2], l: +m[3] };
-
-  const hex = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);
-  if (!hex) return null;
-  const t = hex[1].length === 3 ? hex[1].split('').map((x) => x + x).join('') : hex[1];
-  const n = parseInt(t, 16);
-  const r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
-  const l = (mx + mn) / 2;
-  let hh = 0;
-  if (d) {
-    hh = mx === r ? ((g - b) / d + (g < b ? 6 : 0))
-       : mx === g ? ((b - r) / d + 2)
-       : ((r - g) / d + 4);
-    hh *= 60;
-  }
-  return { h: hh, s: d ? (d / (1 - Math.abs(2 * l - 1))) * 100 : 0, l: l * 100 };
-}
-
-/* Black text on a light shirt, white on a dark one. A club's own colour is the
-   dot's fill, and the shirt number sitting on it has to stay readable. */
-function inkOn(colour) {
-  const c = toHsl(colour);
-  return c && c.l > 58 ? '#10100f' : '#ffffff';
-}
-
 const TICKER_LABEL = {
   goal: 'GOAL', 'card-y': 'YELLOW CARD', 'card-r': 'RED CARD',
   sub: 'SUBSTITUTION', injury: 'INJURY', penalty: 'PENALTY',
 };
 
+function goalLine(m,side) {
+  return m.state.events.filter(e=>e.type==='goal' && e.team===side)
+    .map(e=>tickerName(e,m)+' '+e.minute+'′').join(' · ');
+}
 function tickerName(e, m) {
   const ids = [...m.state.home.onPitch, ...m.state.away.onPitch];
   if (e.type === 'goal' && e.data?.scorer) {
     return ids.find((p) => p.player.id === e.data.scorer)?.player.name || '';
   }
+  if (e.data?.player) return ids.find(p=>p.player.id===e.data.player)?.player.name || e.text;
   // Everything else only has the sentence, so take the first name-shaped run of
   // words out of it rather than inventing one.
   const match = /([A-ZÁÉÍÓÚÑÖÜÅØ][\wáéíóúñöüåø'’-]+(?:\s[A-ZÁÉÍÓÚÑÖÜÅØ][\wáéíóúñöüåø'’-]+)?)/
@@ -928,7 +967,7 @@ function tickerName(e, m) {
 /** The chance of a call coming off, as the overlay prints it. */
 function callOdds(id, player) {
   const p = chanceOdds(id, player);
-  return p >= 1 ? 'certain to get the shot away' : `${Math.round(p * 100)}% to come off`;
+  return p >= 1 ? '100% to take the shot' : `${Math.round(p * 100)}% to come off`;
 }
 
 /* ------------------------------------------------------------------ kits */
@@ -936,42 +975,6 @@ function callOdds(id, player) {
 /* Two shirts a human could not tell apart on a top-down view. Hue alone is not
    enough — a dark red and a dark maroon are 15 degrees and a world apart in
    name, and identical as dots. */
-function clashes(a, b) {
-  const x = toHsl(a), y = toHsl(b);
-  if (!x || !y) return false;
-  let d = Math.abs(x.h - y.h);
-  if (d > 180) d = 360 - d;
-  const lowSat = x.s < 14 && y.s < 14;
-  return (lowSat || d < 42) && Math.abs(x.l - y.l) < 26;
-}
-
-/**
- * What each side wears on the tactical view.
- *
- * Both clubs playing in their first colour is how the view looked on its first
- * run — Ipswich and Liverpool in the same red, twenty-two indistinguishable
- * dots. The away side changes, to its own second colour where that is distinct
- * and to a neutral change strip where it is not, which is what actually happens.
- */
-function kits(homeClub, awayClub) {
-  const hc = (homeClub?.colours || [])[0] || 'hsl(160 60% 45%)';
-  const ac = (awayClub?.colours || [])[0] || 'hsl(8 70% 56%)';
-  const alt = (awayClub?.colours || [])[1];
-  let away = ac;
-  if (clashes(hc, ac)) {
-    away = alt && !clashes(hc, alt) ? alt
-      : (toHsl(hc)?.l ?? 50) > 56 ? 'hsl(222 48% 26%)' : 'hsl(52 92% 62%)';
-  }
-  const keeper = (base, other) => {
-    const g = 'hsl(84 62% 52%)';
-    return clashes(g, base) || clashes(g, other) ? 'hsl(292 52% 62%)' : g;
-  };
-  return {
-    home: { kit: hc, keeper: keeper(hc, away), ink: inkOn(hc) },
-    away: { kit: away, keeper: keeper(away, hc), ink: inkOn(away) },
-  };
-}
-
 /* The competition in the corner of the scoreboard: initials when it has several
    words, the first three letters when it does not. "Premier League" is PL, not
    "PRE". */

@@ -9,6 +9,7 @@ export function venueBand(g,f) {
   const {date,venue,exact,reference,daily,coords}=fixtureFacts(g,f);
   const profile=!f.neutral && clubProfile(g,home);
   const details=[];
+  if (exact?.kickoff) details.push(h('span','Kick-off · '+exact.kickoff+' UTC'));
   if (exact?.weather || Number.isFinite(exact?.temperature)) {
     details.push(h('span', 'Reported weather · '+[exact.weather,Number.isFinite(exact.temperature) ? exact.temperature+' °C' : ''].filter(Boolean).join(' · ')));
   }
@@ -30,8 +31,15 @@ export function venueBand(g,f) {
     details.push(h('span.tiny','Previous recorded crowd · '+crowd(reference.attendance)+' vs '+opp.name+' · '+reference.date+' · ',source(reference)));
   }
   const sameGround=profile && (!venue || venue[0]===profile[0]);
-  return h('div.fixture-venue',h('div.venue-band',h('b',venue?.[0] || profile?.[0] || (home.name+' · home ground')),
+  return h('div.fixture-venue',h('div.venue-band',venueImage(venue?.[0] || profile?.[0],g.data.id),h('b',venue?.[0] || profile?.[0] || (home.name+' · home ground')),
     h('span',[venue?.[1] || (profile && profile[1]),sameGround ? crowd(profile[2])+' seats' : ''].filter(Boolean).join(' · ')),
     f.neutral ? h('span','Neutral venue') : null),
     details.length ? h('div.fixture-observations',details) : null);
+}
+
+export function venueImage(name,edition) {
+  if (name!=='Anfield' || edition==='fifa18') return null;
+  return h('figure.ground-photo',h('img',{src:new URL('../../../assets/anfield.jpg',import.meta.url).href,alt:'Anfield viewed from the Main Stand in 2019',loading:'lazy'}),
+    h('figcaption',h('a',{href:'https://commons.wikimedia.org/wiki/File:Anfield_stadium_(Liverpool)_panorama_view_from_main_stand.jpg',target:'_blank',rel:'noopener'},'Yurificacion · 2019'),' · ',
+      h('a',{href:'https://creativecommons.org/licenses/by-sa/4.0/',target:'_blank',rel:'noopener'},'CC BY-SA 4.0')));
 }

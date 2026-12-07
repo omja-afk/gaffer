@@ -154,11 +154,13 @@ export function applyTalk(game, outcome) {
   const s = game.save;
   const t = s.tactics;
   const ids = [...(t.lineup || []).filter(Boolean), ...(t.bench || [])];
-  for (const id of ids) {
-    const ps = s.states[id];
-    if (ps) ps.morale = clamp(ps.morale + outcome.delta, 0.05, 1);
-  }
-  s.lastTalk = { day: s.day, id: outcome.talk.id, landed: outcome.landed };
+  const states=ids.map(id=>s.states[id]).filter(Boolean);
+  const before=states.reduce((v,p)=>v+p.morale,0);
+  for (const p of states) p.morale=clamp(p.morale+outcome.delta,0.05,1);
+  const change=Math.round((states.reduce((v,p)=>v+p.morale,0)-before)*100/(states.length || 1));
+  s.lastTalk = { day: s.day, id: outcome.talk.id, landed: outcome.landed,change,
+    moraleBefore:Math.round(100*before/(states.length || 1)),
+    moraleAfter:Math.round(100*states.reduce((v,p)=>v+p.morale,0)/(states.length || 1)) };
 }
 
 export const REACTION_TEXT = {

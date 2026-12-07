@@ -9,6 +9,7 @@ import { maybeSync } from '../game/cloudsync.js';
 import { positionOf } from '../game/season.js';
 
 import { renderHub } from './screens/hub.js';
+import { renderTactics } from './screens/tactics.js';
 import { renderSquad } from './screens/squad.js';
 import { renderClub } from './screens/club.js';
 import { renderTable } from './screens/competition.js';
@@ -26,6 +27,7 @@ import { renderNegotiate } from './screens/negotiate.js';
 const NAV = [
   { id: 'hub', label: 'Hub', icon: 'home', render: renderHub },
   { id: 'squad', label: 'Squad', icon: 'squad', render: renderSquad },
+  { id: 'tactics',label:'Tactics',icon:'tactics',render:renderTactics },
   { id: 'table', label: 'Table', icon: 'table', render: renderTable },
   { id: 'calendar', label: 'Calendar', icon: 'calendar', render: renderCalendar },
   { id: 'stats', label: 'Stats', icon: 'chart', render: renderStats },
@@ -51,19 +53,33 @@ export class App {
     this.data = data;
     this.screen = 'hub';
     this.scrollMemory = {};
-    document.addEventListener('keydown', (e) => {
-      if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.target.closest('input,textarea,select,button,a,[contenteditable=true]') || document.querySelector('.modal')) return;
-      if (this.screen === 'matchday' && /^[1-3]$/.test(e.key)) {
-        this.root.querySelectorAll('.md-chance.on .md-call')[Number(e.key) - 1]?.click();
-      } else if (e.code === 'Space' && this.screen !== 'matchday' && this.screen !== 'prematch') {
-        e.preventDefault(); this.advance();
-      }
-    });
+    this.keys=e=>{
+      if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.('input,textarea,select,[contenteditable=true]') || document.querySelector('.modal')) return;
+      if(e.key==='?') { e.preventDefault(); this.shortcutHelp(); return; }
+      if(this.screen==='matchday') {
+        if (/^[1-3]$/.test(e.key)) this.root.querySelectorAll('.md-chance.on .md-call')[Number(e.key)-1]?.click();
+        if(e.key.toLowerCase()==='s' && !this.liveMatch?.state.finished) this.root.querySelector('.md-foot .btn:last-child:not(:disabled)')?.click();
+      } else if(e.key==='Escape' && this.screen!=='hub') this.go(this.screen==='negotiate'?'market':'hub');
+      else if(e.code==='Space' && !e.target.closest?.('button,a,summary') && !this.game.save.pendingMatch) {e.preventDefault();this.advance();}
+    };
   }
 
   /* --------------------------------------------------------- rendering */
 
+  shortcutHelp() {
+    const wasPlaying=this.screen==='matchday' && this.matchUI?.playing;
+    if (wasPlaying) this.matchUI.stop();
+    modal({title:'Keyboard shortcuts',size:'narrow',body:h('dl.shortcuts',
+      [['Space','Advance one day'],['1 / 2 / 3','Choose a key-moment action'],['S','Open substitutions during a match'],['Esc','Close dialog or go back'],['?','Show shortcuts']].map(([k,v])=>h('div',h('dt',k),h('dd',v)))),
+      onClose:()=>{if(wasPlaying)this.matchUI.play();}});
+  }
+
   render() {
+    if(this.root.activeKeys!==this.keys) {
+      document.removeEventListener('keydown',this.root.activeKeys);
+      document.addEventListener('keydown',this.keys); this.root.activeKeys=this.keys;
+    }
+    document.documentElement.classList.toggle('large-text',getSettings().textSize==='large');
     const g = this.game;
 
     if (g.save.pendingMatch && this.screen === 'matchday') {
@@ -95,7 +111,7 @@ export class App {
 
     return h('header.clubbar',
       h('div.cb-mark', 'GAFFER'),
-      h('div.cb-club', crest(g.club, 40),
+      h('div.cb-club', crest(g.club, 40), h('span.manager-avatar',{class:(g.save.manager.avatar || 'Tracksuit').toLowerCase().replaceAll(' ','-'),title:g.save.manager.avatar || 'Tracksuit'}),
         h('div.cb-names',
           h('b', g.club.name),
           h('i', `${g.save.manager.name} · ${g.league.name}`))),
@@ -112,7 +128,7 @@ export class App {
         label, icon(hasMatch ? 'play' : 'next')),
       // Advancing a day at a time through a quiet fortnight is the sort of
       // clicking the games let you skip.
-      h('button.btn-jump', {
+      !hasMatch && h('button.btn-jump', {
         onclick: () => this.askJump(), disabled: !!g.save.sacked || hasMatch,
         title: 'Advance to a date',
       }, icon('calendar'), 'Advance options'));

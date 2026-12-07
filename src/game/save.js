@@ -177,6 +177,8 @@ const DEFAULTS = {
   watchOnly: false,      // watch it played out instead, with nothing asked of you
   autoSave: true,
   confirmAdvance: true,
+  confirmQuickSim: true,
+  textSize: 'standard',
   cloudSync: true,       // mirror the career to Supabase, if one is connected
 };
 

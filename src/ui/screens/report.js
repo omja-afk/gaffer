@@ -1,5 +1,5 @@
 import { venueBand } from './venue.js';
-import { h } from '../../core/dom.js';
+import { h, icon } from '../../core/dom.js';
 import { modal, closeModal, crest } from '../components.js';
 
 export function matchConsequences(r) {
@@ -7,10 +7,13 @@ export function matchConsequences(r) {
   if (!a) return null;
   return h('div.panel-body', h('h3','Dressing room'),
     r.decider ? h('p',(r.neutral ? 'Final' : 'Aggregate '+(r.homeGoals+r.decider.home)+'–'+(r.awayGoals+r.decider.away))+(r.extraTime?' · After extra time':'')+(r.shootout?' · Penalties '+r.shootout.join('–'):'')+(r.decider.awayGoals && r.homeGoals+r.decider.home===r.awayGoals+r.decider.away && !r.shootout?' · Away goals':'')+(r.qualifier?' · '+r.qualifier+(r.neutral?' win the final':' advance'):'')) : null,
-    h('p',a.formation + ' · ' + a.mentality + ' mentality'),
-    h('p','Board confidence change · ' + (a.boardChange > 0 ? '+' : '') + a.boardChange + ' percentage points'),
-    a.injuries.length ? h('p','Medical report · ' + a.injuries.join(', ')) : null,
-    a.tired.length ? h('p','Below 72% fitness · ' + a.tired.join(', ')) : null);
+    h('div.consequence-grid',[
+      ['tactics','Shape',a.formation+' · '+a.mentality],
+      ['board','Board impact',(a.boardChange>0?'+':'')+a.boardChange+' pp'],
+      ['injury','Medical report',a.injuries.join(', ') || 'No new injuries'],
+      ['squad','Below 72% fitness',a.tired.join(', ') || 'All above threshold']
+    ].map(([symbol,label,value])=>h('div',icon(symbol,20),h('small',label),h('b',value)))));
+
 }
 export function latestReportButton(app) {
   const g = app.game, r = g.save.lastMatchReport;

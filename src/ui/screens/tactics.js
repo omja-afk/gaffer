@@ -34,45 +34,66 @@ export function pitchView(app) {
   }).filter(Boolean);
   const strength = entries.length ? teamStrength(entries, t) : null;
 
-  return h('div.grid', {
-    style: { gridTemplateColumns: 'minmax(0,1fr) 330px', alignItems: 'start', gap: '16px' },
-  },
-    h('div.grid', { style: { gap: '12px' } },
-      teamSheetHeader(t, squad, strength, g.lineupIssues()),
-      pitch(app, slots, byId),
-      benchStrip(app, squad, byId),
-      // Reserves read below the side, the way the squad list in the games does,
-      // rather than squeezed into the instructions column beside it.
-      reservesPanel(app, squad, byId)),
-    h('div.grid', { style: { gap: '12px' } },
-      presetPanel(app),
-      planPanel(app),
-      shapePanel(app, squad, strength, g.lineupIssues()),
-      instructions(app),
-      analysisPanel(app, slots),
-      setPieces(app, squad)));
+  const issues = g.lineupIssues();
+  return h('section.sheet-desk',
+    h('div.sheet-tools', h('label','Formation ',formationSelector(app,squad)),
+      h('strong','Starting XI · '+(strength ? Math.round(strength.overall) : '—')+' OVR'),
+      h('button.btn.sm',{onclick:()=>{g.autoSelect();app.autosave();app.refresh();}},'Auto pick'),
+      h('button.btn.sm',{disabled:!issues.length,onclick:()=>issueList(app,issues)},issues.length ? issues.length+' selection issues' : 'Match ready'),
+      h('button.btn.sm',{onclick:()=>swapDialog(app)},'Swap players')),
+    pitch(app,slots,byId,true),benchStrip(app,squad,byId),
+    h('details.panel.sheet-drawer',h('summary','Reserves · '+squad.filter(p=>!t.lineup.includes(p.id)&&!t.bench.includes(p.id)).length),reservesPanel(app,squad,byId)),
+    h('small.dim','Card ratings · Bronze below 65 · Silver 65–74 · Gold 75–83 · Elite 84+'));
 }
 
-function teamSheetHeader(t, squad, strength, issues) {
-  const available = squad.filter((p) => p.available !== false).length;
-  return h('div.team-sheet-head',
-    h('div', h('small', 'TEAM SHEET'), h('b', FORMATIONS[t.formation]?.name || t.formation),
-      h('span', t.preset ? `${presetById(t.preset)?.name || 'Custom'} game plan` : 'Custom game plan')),
-    h('div.team-sheet-readiness',
-      h('span', h('i', 'STARTERS'), h('b', `${t.lineup.filter(Boolean).length}/11`)),
-      h('span', h('i', 'AVAILABLE'), h('b', String(available))),
-      h(`span${issues.length ? '.warn' : '.ready'}`, h('i', 'STATUS'),
-        h('b', issues.length ? `${issues.length} issue${issues.length === 1 ? '' : 's'}` : 'Match ready')),
-      strength ? h('span', h('i', 'TEAM OVR'), h('b', String(Math.round(strength.overall)))) : null));
+export function renderTactics(app) {
+  const g=app.game, squad=g.mySquad(), t=g.save.tactics, slots=shapeOf(t);
+  const byId=new Map(squad.map(p=>[p.id,p]));
+  const entries=t.lineup.map((id,i)=>({player:byId.get(id),slot:slots[i][0],condition:byId.get(id)?.condition ?? 1})).filter(e=>e.player);
+  const coordinates=slots.map(([label,x,y],i)=>h('div.slot-coordinates',label,
+    ...[[x,'Width'],[y,'Depth']].map(([v,axis])=>h('label',axis,h('input',{type:'number',min:0,max:100,value:v,disabled:i===0,onchange:e=>{
+      const current=shapeOf(t)[i]; moveSlot(app,i,axis==='Width'?Number(e.target.value):current[1],axis==='Depth'?Number(e.target.value):current[2]);}})))));
+  return h('div',h('div.page-head',h('h1','Tactics')),h('div.coaching-grid',
+    h('div.grid',presetPanel(app),instructions(app),planPanel(app)),
+    h('div.grid',analysisPanel(app,slots),setPieces(app,squad)),
+    h('div.grid',shapePanel(app,squad,entries.length && teamStrength(entries,t),g.lineupIssues()),
+      h('details.panel',h('summary','Edit custom positions'),pitch(app,slots,byId),coordinates))));
+}
+
+function swapDialog(app,preferred) {
+  const g=app.game, t=g.save.tactics, squad=g.mySquad();
+  const pos=p=>{
+    const i=t.lineup.indexOf(p.id);
+    return i>=0 ? {kind:'slot',index:i} : {kind:t.bench.includes(p.id)?'bench':'reserve',id:p.id};
+  };
+  const pick=(label,selected)=>h('label.field',label,h('select.input',squad.map(p=>h('option',{value:p.id,selected:p.id===selected},p.name+' · '+(pos(p).kind==='slot'?shapeOf(t)[pos(p).index][0]:pos(p).kind)))));
+  const first=pick('Player',preferred || t.lineup[0]),second=pick('Swap with',t.bench.find(id=>id!==preferred));
+  const destinations={reserve:{kind:'reserve'},bench:{kind:'bench'}};
+  second.lastChild.append(h('option',{value:'reserve'},'Move to reserves'));
+  if(t.bench.length<BENCH_MAX) second.lastChild.append(h('option',{value:'bench'},'Empty bench place'));
+  t.lineup.forEach((id,index)=>{
+    if(!id){const key='vacant-'+index;destinations[key]={kind:'slot',index};
+      second.lastChild.append(h('option',{value:key},'Vacant '+shapeOf(t)[index][0]));}
+  });
+  modal({title:'Swap players',body:h('div',first,second),actions:[h('button.btn.pri',{onclick:()=>{
+    const a=g.player(+first.lastChild.value),selected=second.lastChild.value;
+    const source=pos(a),dest=destinations[selected] || pos(g.player(+selected));
+    const error=dropError(app,source,dest);
+    if(error) return toast(error,'warn');
+    closeModal();applyDrop(app,source,dest);
+  }},'Swap')]});
+}
+
+function issueList(app,issues) {
+  modal({title:'Selection issues',body:h('div',issues.map(i=>h('div.issue-row',h('span',i.text),
+    h('button.btn.sm',{onclick:()=>{ closeModal(); if(i.playerId) swapDialog(app,i.playerId);else{app.game.autoSelect();app.autosave();app.refresh();}}},i.playerId?'Choose replacement':'Auto pick'))))});
 }
 
 /* ---------------------------------------------------------------- shape */
 
-function shapePanel(app, squad, strength, issues) {
-  const g = app.game;
-  const t = g.save.tactics;
-
-  const formationSel = h('select.input', {
+function formationSelector(app,squad) {
+  const t=app.game.save.tactics;
+  return h('select.input', { 'aria-label':'Formation',
     onchange: (e) => {
       t.formation = e.target.value;
       t.shape = null;                 // a new formation starts from its own shape
@@ -81,11 +102,18 @@ function shapePanel(app, squad, strength, issues) {
       const avail = squad.filter((p) => p.available !== false);
       t.lineup = autoPickXI(avail, t.formation);
       t.bench = autoPickBench(avail, t.lineup);
-      app.refresh();
+      app.autosave(); app.refresh();
     },
   }, FORMATION_IDS.map((id) => h('option',
     { value: id, selected: t.formation === id }, FORMATIONS[id].name)));
 
+}
+
+function shapePanel(app, squad, strength, issues) {
+  const g = app.game;
+  const t = g.save.tactics;
+
+  const formationSel=formationSelector(app,squad);
   const n = (v) => String(Math.round(v ?? 0));
 
   return panel('Shape',
@@ -153,7 +181,7 @@ const fromPitch = (y) => ((y - PITCH_INSET) / PITCH_SPAN) * 100;
  * a factor of seven, and every slot in every formation piled into the middle —
  * a layout fix that has to be told the layout will eventually be told wrong.
  */
-function relaxCards(el, slots) {
+function relaxCards(el, slots, landscape) {
   const pr = el.getBoundingClientRect();
   const nodes = [...el.querySelectorAll('.sq-slot')];
   if (!pr.width || !pr.height || nodes.length !== slots.length) return;
@@ -162,7 +190,7 @@ function relaxCards(el, slots) {
 
   const minX = (sr.width / pr.width) * 100 + 0.6;
   const minY = (sr.height / pr.height) * 100 + 0.6;
-  const pos = slots.map(([, x, y]) => ({ x, y: toPitch(y) }));
+  const pos = slots.map(([, x, y]) => (landscape ? {x:toPitch(y),y:100-toPitch(x)} : { x, y: toPitch(y) }));
 
   for (let pass = 0; pass < 80; pass++) {
     let moved = false;
@@ -197,7 +225,7 @@ function relaxCards(el, slots) {
   });
 }
 
-function pitch(app, slots, byId) {
+function pitch(app, slots, byId, landscape=false) {
   const g = app.game;
   const t = g.save.tactics;
 
@@ -213,7 +241,12 @@ function pitch(app, slots, byId) {
       <rect x="24.85" y="90" width="18.3" height="5"/>
     </svg>`;
 
-  const el = h('div.sq-pitch', lines);
+  if (landscape) {
+    const svg=lines.firstElementChild, group=document.createElementNS(svg.namespaceURI,'g');
+    group.setAttribute('transform','translate(0 68) rotate(-90)');
+    group.append(...svg.children); svg.append(group); svg.setAttribute('viewBox','0 0 96 68');
+  }
+  const el = h('div.sq-pitch'+(landscape?'.landscape':''), lines);
 
   slots.forEach(([slot, x, y], i) => {
     const id = t.lineup[i];
@@ -228,11 +261,11 @@ function pitch(app, slots, byId) {
      ResizeObserver fires on first layout, which an animation frame cannot be
      relied on to do — in a window that is not being composited rAF can be
      throttled to nothing at all. */
-  const settle = () => { if (el.isConnected) relaxCards(el, slots); };
+  const settle = () => { if (el.isConnected) relaxCards(el, slots, landscape); };
   if (typeof ResizeObserver === 'function') {
     const ro = new ResizeObserver(() => {
       if (!el.isConnected) { ro.disconnect(); return; }
-      relaxCards(el, slots);
+      relaxCards(el, slots, landscape);
     });
     ro.observe(el);
     // A card is not its final height until its portrait and its font have
@@ -246,14 +279,14 @@ function pitch(app, slots, byId) {
   // players: the slot goes where you put it, and what he is being asked to do
   // follows from where that is.
   el.addEventListener('dragover', (e) => {
-    if (dragSrc?.kind !== 'slot') return;
+    if (landscape || dragSrc?.kind !== 'slot') return;
     e.preventDefault();
     el.classList.add('shaping');
   });
   el.addEventListener('dragleave', () => el.classList.remove('shaping'));
   el.addEventListener('drop', (e) => {
     el.classList.remove('shaping');
-    if (dragSrc?.kind !== 'slot') return;
+    if (landscape || dragSrc?.kind !== 'slot') return;
     // A drop that landed on another card has already been handled there.
     if (e.target.closest && e.target.closest('.sq-slot')) return;
     e.preventDefault();
@@ -263,6 +296,7 @@ function pitch(app, slots, byId) {
     moveSlot(app, +dragSrc.index, x, y);
   });
 
+  if (landscape) return el;
   return h('div.panel', { style: { padding: '12px' } }, el,
     h('p.tiny.muted', { style: { textAlign: 'center', marginTop: '8px' } },
       'Drag a card onto another to swap. Drag onto open space to move the '
@@ -295,6 +329,8 @@ function moveSlot(app, index, x, y) {
   app.refresh();
 }
 
+const roleCodes = {goalkeeper:'GK',sweeperKeeper:'SK',ballPlayingKeeper:'BPK',defender:'DEF',stopper:'STP',ballPlaying:'BPD',fullback:'FB',wingback:'AWB',falseback:'FBack',invertedFullback:'IWB',holding:'HLD',centreHalf:'CH',deepPlaymaker:'DLP',boxToBox:'B2B',playmaker:'PM',halfWinger:'HW',shadowStriker:'SS',classicTen:'10',winger:'W',insideForward:'IF',widePlaymaker:'WPM',wideMidfielder:'WM',advancedForward:'AF',poacher:'P',targetForward:'TF',falseNine:'F9'};
+
 function slotNode(app, { index, slot, player }) {
   const g = app.game;
   const t = g.save.tactics;
@@ -304,7 +340,7 @@ function slotNode(app, { index, slot, player }) {
   const r = roleById(role);
 
   const node = h(`div.sq-slot${player ? '' : '.empty'}`, {
-    draggable: !!player,
+    draggable: !!player, class:player && app.lastSwap===player.id?'recent-swap':'',
     dataset: { index: String(index), kind: 'slot' },
   });
 
@@ -315,25 +351,26 @@ function slotNode(app, { index, slot, player }) {
     ? fcCard(player, g.data, {
         slot, fit, offPosition: off, width: '68px',
         rating: fitRating(player, slot) + roleBonus(player, role, slot),
-        condition: player.condition,
+        condition: player.live?.fitness ?? player.condition,
         onClick: () => openPlayer(app, player.id),
       })
     : fcEmpty(slot, '68px'));
 
   // What he is being asked to do, under the card the way the games print it.
-  const bonus = player ? roleBonus(player, role, slot) : 0;
+
   node.appendChild(h('button.sq-role', {
-    draggable: false,
+    draggable: false, 'aria-label':r.name+' · '+(FOCUSES[focus]?.name || focus),
     onclick: (e) => { e.stopPropagation(); openRole(app, index, slot, player); },
     title: `${player?.name || slot} · ${r.name} · ${FOCUSES[focus]?.name || focus} · ${r.note}`,
   },
-    h('b', r.name),
-    h('span',
-      FOCUSES[focus]?.name || 'Balanced',
-      player && Math.abs(bonus) >= 1
-        ? h('i', { class: bonus > 0 ? 'up' : 'down' },
-            `${bonus > 0 ? '+' : ''}${bonus.toFixed(1)}`)
-        : null)));
+    h('b',roleCodes[role] || r.name), h('span',FOCUSES[focus]?.name || focus)));
+  if(player?.live) {
+    const ps=player.live, fitness=Math.round(ps.fitness*100);
+    const state = ps.injury ? 'INJ' : ps.bannedMatches ? 'SUS' : ps.morale >= .7 ? '↑' : ps.morale < .45 ? '↓' : '→';
+    const availability = ps.injury?.name || (ps.bannedMatches ? 'Suspended' : 'Available');
+    const condition = 'Fitness '+fitness+'% · Morale '+Math.round(ps.morale*100)+'% · '+availability;
+    node.append(h('span.sheet-condition', { title: condition, 'aria-label': condition }, fitness+'% '+state));
+  }
 
   wireDrag(app, node);
   return node;
@@ -405,7 +442,7 @@ function benchStrip(app, squad, byId) {
     const p = byId.get(id);
     const node = h('div', { draggable: true, dataset: { id: String(id), kind: 'bench' },
                             style: { flex: 'none' } },
-      fcCard(p, g.data, { width: '78px', condition: p.condition,
+      fcCard(p, g.data, { width: '78px', condition: p.live?.fitness ?? p.condition,
                           onClick: () => openPlayer(app, p.id) }));
     wireDrag(app, node);
     strip.appendChild(node);
@@ -438,7 +475,7 @@ function reservesPanel(app, squad, byId) {
   const grid = h('div.res-grid', { dataset: { kind: 'reserve' } });
   for (const p of rest) {
     const node = h('div', { draggable: true, dataset: { id: String(p.id), kind: 'reserve' } },
-      fcCard(p, g.data, { condition: p.condition, onClick: () => openPlayer(app, p.id) }),
+      fcCard(p, g.data, { condition: p.live?.fitness ?? p.condition, onClick: () => openPlayer(app, p.id) }),
       h('div.res-caption', h('b', p.name), h('span', `${p.pos} · ${p.ovr} OVR`)));
     wireDrag(app, node);
     grid.appendChild(node);
@@ -459,15 +496,36 @@ function reservesPanel(app, squad, byId) {
    without it — and silently broke swapping players on the pitch. */
 let dragSrc = null;
 
+function dropError(app,from,to) {
+  const t=app.game.save.tactics;
+  const read=d=>d.kind==='slot'?t.lineup[+d.index]:+d.id;
+  const a=read(from),b=read(to);
+  if(a && a===b) return 'Already in this position.';
+  if(from.kind==='reserve' && to.kind==='reserve') return 'Both players are in reserves.';
+  if ((from.kind==='slot' && b && to.kind!=='slot' && !app.game.player(b)?.available) ||
+      (to.kind==='slot' && from.kind!=='slot' && !app.game.player(a)?.available)) {
+    return 'An injured or suspended player cannot enter the XI.';
+  }
+  if (to.kind==='bench' && !b && from.kind!=='bench' && t.bench.length>=BENCH_MAX) {
+    return 'The bench is full. Select a substitute to exchange.';
+  }
+  return '';
+}
+
 function wireDrag(app, node) {
   node.addEventListener('dragstart', (e) => {
     dragSrc = { ...node.dataset };
     node.classList.add('drag');
+    for(const dest of app.root.querySelectorAll('[data-kind]')) {
+      const error=dropError(app,dragSrc,dest.dataset);
+      dest.classList.add(error?'invalid-drop':'valid-drop');
+    }
+    if(e.dataTransfer.setDragImage) e.dataTransfer.setDragImage(node,32,20);
     e.dataTransfer.effectAllowed = 'move';
     try { e.dataTransfer.setData('text/plain', node.dataset.id || node.dataset.index); } catch {}
   });
-  node.addEventListener('dragend', () => { node.classList.remove('drag'); dragSrc = null; });
-  node.addEventListener('dragover', (e) => { e.preventDefault(); node.classList.add('over'); });
+  node.addEventListener('dragend', () => { node.classList.remove('drag'); for(const n of app.root.querySelectorAll('.valid-drop,.invalid-drop'))n.classList.remove('valid-drop','invalid-drop','over'); dragSrc = null; });
+  node.addEventListener('dragover', (e) => { e.preventDefault(); node.classList.add('over'); if(dragSrc)e.dataTransfer.dropEffect=dropError(app,dragSrc,node.dataset)?'none':'move'; });
   node.addEventListener('dragleave', () => node.classList.remove('over'));
   node.addEventListener('drop', (e) => {
     e.preventDefault();
@@ -514,47 +572,16 @@ function applyDrop(app, from, to) {
   const b = idAt(to);
   if (a == null || (a === b && from.kind === to.kind)) return;
 
-  const removeFromBench = (id) => { t.bench = (t.bench || []).filter((x) => x !== id); };
-
-  if (from.kind === 'slot' && to.kind === 'slot') {
-    const i = +from.index, j = +to.index;
-    [t.lineup[i], t.lineup[j]] = [t.lineup[j], t.lineup[i]];
-  } else if (to.kind === 'slot') {
-    // Bench or reserve player into the XI; whoever was there goes to the bench.
-    const j = +to.index;
-    const displaced = t.lineup[j];
-    t.lineup[j] = a;
-    removeFromBench(a);
-    if (displaced) {
-      t.bench = [...(t.bench || []).filter((x) => x !== displaced), displaced].slice(0, BENCH_MAX);
-    }
-  } else if (from.kind === 'slot' && to.kind === 'bench') {
-    const i = +from.index;
-    t.lineup[i] = b || null;
-    removeFromBench(b);
-    t.bench = [...(t.bench || []).filter((x) => x !== a), a].slice(0, BENCH_MAX);
-  } else {
-    // Bench <-> reserves.
-    if (to.kind === 'bench') {
-      const onBench = (t.bench || []).includes(a);
-      removeFromBench(a);
-      const idx = (t.bench || []).indexOf(b);
-      const next = (t.bench || []).slice();
-      if (idx >= 0) {
-        next.splice(idx, 0, a);
-      } else if (next.length >= BENCH_MAX && !onBench) {
-        // Appending and then trimming to seven would have quietly thrown the
-        // card away, which looks exactly like a drop that did not register.
-        toast(`The bench is full — take someone off it first.`, 'warn');
-        return;
-      } else {
-        next.push(a);
-      }
-      t.bench = next.slice(0, BENCH_MAX);
-    } else {
-      removeFromBench(a);
-    }
-  }
+  if (!a || !squad.some(p=>p.id===a)) return;
+  const error=dropError(app,from,to);
+  if(error) {toast(error,'warn');return;}
+  if(from.kind==='slot') t.lineup[+from.index]=b || null;
+  if(to.kind==='slot') t.lineup[+to.index]=a;
+  const bench=t.bench.map(id=>id===a ? b : id===b ? a : id).filter(Boolean);
+  if(to.kind==='bench' && !b && !bench.includes(a)) bench.push(a);
+  t.bench=bench;
+  app.autosave();
+  app.lastSwap=a;
   app.refresh();
 }
 
@@ -706,9 +733,9 @@ function setPieces(app, squad) {
       h('label', label),
       h('select.input', {
         onchange: (e) => { t[key] = +e.target.value; app.refresh(); },
-      }, sorted.slice(0, 12).map((p) => h('option',
+      }, sorted.map((p) => h('option',
         { value: p.id, selected: t[key] === p.id },
-        `${p.name} (${p.pos})`))));
+        p.name+' · '+({penalties:'PEN '+p.penalties,freeKicks:'FK '+p.fkAccuracy,corners:'Crossing '+p.crossing,captain:'OVR '+p.ovr}[key])))));
   };
 
   return panel('Set pieces & captain',
