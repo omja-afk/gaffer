@@ -135,7 +135,7 @@ with nothing, which is the point of being asked.
 
 ### Tactics and roles (`src/game/tactics.js`, `src/game/roles.js`)
 
-- **16 formations**, each a set of eleven slots with coordinates.
+- Each named formation specifies eleven positions with pitch coordinates.
 - **Free positioning.** Drag a card onto open grass and the *position* moves;
   `slotNameAt(x, y)` reads the role back off the pitch. A 4-3-3's holding
   midfielder dropped twenty yards forward becomes a number ten and is rated as
@@ -149,10 +149,8 @@ with nothing, which is the point of being asked.
   given*, not against his own rating. Scored against overall, every centre-back
   alive sat at the cap, because a defender's tackling is always far above his
   own finishing — the number was a constant dressed as a judgement.
-- **Build-Up Style**: Short Passing, Balanced, Counter, Long Ball.
-  **Defensive Approach**: Deep, Balanced, High, Aggressive Press. Plus
-  mentality and width.
-- **8 presets**, each saying in words what it asks of a side.
+- **Attacking, Control, Counter and Defensive** each set twelve match instructions. Build Up, Offence and Defence can be edited separately and applied during a match. Each game plan uses the selected XI, its roles and its current fitness. [Tactics validation](TACTICS.md)
+- The eight formation templates remain available in the formation drawer. A template can choose a formation, roles and starting XI together.
 - **Team tactical analysis**: a six-axis radar (ATK, DEF, WID, LEN, BLD, END)
   read off the setup. Every term comes from something that reaches the engine,
   so the shape on the screen is the shape being played.

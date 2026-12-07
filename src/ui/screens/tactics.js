@@ -6,13 +6,14 @@
  * Pitch / List tabs, so that picking a side and reading the squad are one place
  * rather than two screens that each know half of it. */
 
+import { gamePlanDesk } from './gameplan.js';
 import { h, icon, clear } from '../../core/dom.js';
 import { panel, toast, fcCard, fcEmpty, modal, closeModal } from '../components.js';
 import {
-  FORMATIONS, FORMATION_IDS, MENTALITIES, PRESSING, BUILD_UP, WIDTH,
+  FORMATIONS, FORMATION_IDS,
   fitRating, fitLabel, teamStrength, autoPickXI, autoPickBench, shapeOf, slotNameAt,
   isCustomShape, BENCH_SIZE as BENCH_MAX,
-  PRESETS, presetById, applyPreset, resetRoles,
+  resetRoles, PRESETS, applyPreset,
   mentalityOf, pressingOf, buildUpOf,
 } from '../../game/tactics.js';
 import {
@@ -53,11 +54,29 @@ export function renderTactics(app) {
   const coordinates=slots.map(([label,x,y],i)=>h('div.slot-coordinates',label,
     ...[[x,'Width'],[y,'Depth']].map(([v,axis])=>h('label',axis,h('input',{type:'number',min:0,max:100,value:v,disabled:i===0,onchange:e=>{
       const current=shapeOf(t)[i]; moveSlot(app,i,axis==='Width'?Number(e.target.value):current[1],axis==='Depth'?Number(e.target.value):current[2]);}})))));
-  return h('div',h('div.page-head',h('h1','Tactics')),h('div.coaching-grid',
-    h('div.grid',presetPanel(app),instructions(app),planPanel(app)),
+  const detailBody=()=>h('div.coaching-grid',
+    h('div.grid',shapePanel(app,squad,entries.length && teamStrength(entries,t),g.lineupIssues()),formationTemplates(app),planPanel(app)),
     h('div.grid',analysisPanel(app,slots),setPieces(app,squad)),
-    h('div.grid',shapePanel(app,squad,entries.length && teamStrength(entries,t),g.lineupIssues()),
-      h('details.panel',h('summary','Edit custom positions'),pitch(app,slots,byId),coordinates))));
+    h('div.grid',h('label.field','Defensive line · '+(t.lineHeight ?? 50),
+      h('input',{type:'range',min:10,max:90,step:5,value:t.lineHeight ?? 50,onchange:e=>{t.lineHeight=Number(e.target.value);app.autosave();app.refresh();}})),
+      h('details.panel',h('summary','Edit custom positions and player roles'),pitch(app,slots,byId),coordinates)));
+  const detail=h('details.coaching-tools',{open:!!app.coachingToolsOpen,ontoggle:e=>{if(e.target.isConnected)app.coachingToolsOpen=e.target.open;}},
+    h('summary','Formation, roles & set pieces'),detailBody());
+  return h('div.tactics-room',gamePlanDesk(app,null,()=>detail.lastChild.replaceWith(detailBody())),detail);
+}
+
+function formationTemplates(app) {
+  const t=app.game.save.tactics;
+  const picker=h('select.input',{'aria-label':'Formation template'},PRESETS.map(p=>
+    h('option',{value:p.id,selected:t.preset===p.id},p.name+' · '+p.formation)));
+  return h('details.panel',h('summary','Formation templates'),h('div.panel-body',picker,
+    h('button.btn.sm',{onclick:()=>{
+      applyPreset(t,picker.value);
+      const eligible=app.game.mySquad().filter(p=>p.available!==false);
+      t.lineup=autoPickXI(eligible,t.formation);t.bench=autoPickBench(eligible,t.lineup);
+      app.autosave();app.refresh();
+    }},'Apply template and pick XI')));
+
 }
 
 function swapDialog(app,preferred) {
@@ -581,100 +600,6 @@ function applyDrop(app, from, to) {
   app.refresh();
 }
 
-/* ---------------------------------------------------------- instructions */
-
-function instructions(app) {
-  const t = app.game.save.tactics;
-  const group = (label, list, key) => h('div', { style: { marginBottom: '12px' } },
-    h('div.tiny.muted.up', { style: { marginBottom: '5px' } }, label),
-    h('div', { style: { display: 'flex', gap: '4px', flexWrap: 'wrap' } },
-      list.map((o) => h(`button.btn.sm${t[key] === o.id ? '.on' : ''}`,
-        { onclick: () => { t[key] = o.id; app.refresh(); } }, o.name))));
-
-  const chosen = (list, key) => list.find((o) => o.id === t[key]);
-  const note = (list, key) => {
-    const o = chosen(list, key);
-    return o?.note ? h('p.tiny.dim', { style: { margin: '-6px 0 12px', lineHeight: 1.5 } },
-      o.note) : null;
-  };
-
-  return panel('Team tactics',
-    h('div.panel-body',
-      group('Mentality', MENTALITIES, 'mentality'),
-      group('Build-Up Style', BUILD_UP, 'tempo'),
-      note(BUILD_UP, 'tempo'),
-      group('Defensive Approach', PRESSING, 'pressing'),
-      note(PRESSING, 'pressing'),
-      h('label.field', 'Defensive line · ' + (t.lineHeight ?? 50),
-        h('input', {type:'range', min:10, max:90, step:5, value:t.lineHeight ?? 50,
-          onchange:(e) => { t.lineHeight = Number(e.target.value); app.autosave(); app.refresh(); }})),
-      h('p.tiny.dim', 'Push up to win possession earlier, leaving space behind the defence.'),
-      group('Width', WIDTH, 'width')));
-}
-
-/* ------------------------------------------------------- tactical preset */
-
-/**
- * The whole setup in one name, with what it actually asks of the side written
- * out underneath. Changing anything by hand clears it, because a preset you
- * have edited is not that preset any more.
- */
-function presetPanel(app) {
-  const t = app.game.save.tactics;
-  const cur = presetById(t.preset);
-  const idx = cur ? PRESETS.indexOf(cur) : -1;
-
-  const step = (d) => () => {
-    const next = PRESETS[(((idx < 0 ? 0 : idx + d) % PRESETS.length) + PRESETS.length)
-                         % PRESETS.length];
-    applyPreset(t, next.id);
-    const avail = app.game.mySquad().filter((p) => p.available !== false);
-    t.lineup = autoPickXI(avail, t.formation);
-    t.bench = autoPickBench(avail, t.lineup);
-    toast(`${next.name} — the assistant has picked a side for it.`);
-    app.refresh();
-  };
-
-  return panel('Tactical preset',
-    h('div.panel-body',
-      h('div.preset-head',
-        h('button.btn.sm.icon', { onclick: step(-1), title: 'Previous preset' }, '‹'),
-        h('div.preset-name', cur ? cur.name : 'Custom'),
-        h('button.btn.sm.icon', { onclick: step(1), title: 'Next preset' }, '›')),
-      h('p.tiny.dim', { style: { lineHeight: 1.6, minHeight: '54px' } },
-        cur ? cur.note
-            : 'Your own setup. Pick a preset to replace it, or keep building this one.'),
-      h('button.btn.sm', { style: { width: '100%' }, onclick: () => openPresets(app) },
-        'View all presets')));
-}
-
-function openPresets(app) {
-  const t = app.game.save.tactics;
-  modal({
-    title: 'Tactical presets',
-    size: 'wide',
-    body: h('div.preset-grid',
-      PRESETS.map((p) => h(`div.preset-card${t.preset === p.id ? '.on' : ''}`, {
-        onclick: () => {
-          applyPreset(t, p.id);
-          const avail = app.game.mySquad().filter((q) => q.available !== false);
-          t.lineup = autoPickXI(avail, t.formation);
-          t.bench = autoPickBench(avail, t.lineup);
-          closeModal();
-          toast(`${p.name} applied.`);
-          app.refresh();
-        },
-      },
-        h('div.preset-card-top', h('b', p.name), h('span.chip.tiny', p.formation)),
-        h('p.tiny.dim', p.note),
-        h('div.preset-tags',
-          h('span', MENTALITIES.find((m) => m.id === p.mentality)?.name),
-          h('span', BUILD_UP.find((b) => b.id === p.tempo)?.name),
-          h('span', PRESSING.find((q) => q.id === p.pressing)?.name))))),
-    actions: [h('button.btn', { onclick: () => closeModal() }, 'Close')],
-  });
-}
-
 /* ------------------------------------------------- team tactical analysis */
 
 /** The six-sided read on what the side has been set up to do. */
@@ -724,12 +649,12 @@ function setPieces(app, squad) {
   const t = app.game.save.tactics;
   const outfield = squad.filter((p) => p.pos !== 'GK');
   const sel = (key, label, rank) => {
-    const sorted = outfield.slice().sort(rank);
+    const sorted = (key==='captain'?squad:outfield).slice().sort(rank);
     return h('div.field', { style: { marginBottom: '8px' } },
       h('label', label),
       h('select.input', {
-        onchange: (e) => { t[key] = +e.target.value; app.refresh(); },
-      }, sorted.map((p) => h('option',
+        'aria-label':label,onchange: (e) => { t[key] = +e.target.value; app.autosave();app.refresh(); },
+      }, h('option',{value:'',selected:!t[key]},'Automatic'),sorted.map((p) => h('option',
         { value: p.id, selected: t[key] === p.id },
         p.name+' · '+({penalties:'PEN '+p.penalties,freeKicks:'FK '+p.fkAccuracy,corners:'Crossing '+p.crossing,captain:'OVR '+p.ovr}[key])))));
   };

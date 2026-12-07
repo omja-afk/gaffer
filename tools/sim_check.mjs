@@ -115,6 +115,7 @@ const pc = (v) => `${((v / g) * 100).toFixed(1)}%`;
 
 const row = (label, got, target) => {
   const ok = target ? (Math.abs(parseFloat(got) - target[0]) <= target[1] ? ' ok ' : ' OFF') : '    ';
+  if (N >= 1000 && ok === ' OFF') process.exitCode=1;
   const want = target ? `target ${target[0]} ±${target[1]}` : '';
   console.log(`  ${ok}  ${label.padEnd(22)} ${String(got).padStart(7)}   ${want}`);
 };

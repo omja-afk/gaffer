@@ -1,7 +1,8 @@
+import { gamePlanDesk } from './gameplan.js';
 import { kits } from '../../game/kits.js';
 import { fixtureFacts } from '../../game/matchfacts.js';
 import { venueBand } from './venue.js';
-import { matchConsequences } from './report.js';
+import { matchConsequences, tacticalBreakdown } from './report.js';
 import { pressRoom } from './press.js';
 import { crowd, sound, mix, audioGesture } from '../../core/audio.js';
 /* Matchday: the live game. Minute-by-minute commentary, running stats, and the
@@ -10,7 +11,7 @@ import { crowd, sound, mix, audioGesture } from '../../core/audio.js';
 import { h, icon, clear, mount } from '../../core/dom.js';
 import { crest, portrait, ovrPill, posPill, meter, modal, closeModal, toast,
          performanceList, performanceHeader, matchRatingColour } from '../components.js';
-import { MENTALITIES, PRESSING, FORMATIONS, fitRating, shapeOf } from '../../game/tactics.js';
+import { FORMATIONS, fitRating, shapeOf } from '../../game/tactics.js';
 import { getSettings, setSetting } from '../../game/save.js';
 import { createPitch } from '../../game/pitchsim.js';
 import { tacticalView } from './matchview.js';
@@ -233,7 +234,7 @@ export function renderMatchday(app) {
     possBefore = { ...t };
     sim.minute(m.state.minute, evs, {
       budget: Math.max(150, SPEEDS[ui.speed] || 420),
-      possHome,
+      possHome, plans:{home:m.state.home.plan,away:m.state.away.plan},
     });
   };
 
@@ -763,26 +764,10 @@ function openTouchline(app, m) {
   const wasPlaying = app.matchUI.playing;
   app.matchUI.stop();
 
-  const group = (label, list, key) => h('div', { style: { marginBottom: '14px' } },
-    h('div.tiny.muted.up', { style: { marginBottom: '6px' } }, label),
-    h('div', { style: { display: 'flex', gap: '5px', flexWrap: 'wrap' } },
-      list.map((o) => h(`button.btn.sm${mine.tactics[key] === o.id ? '.on' : ''}`, {
-        onclick: (e) => {
-          mine.tactics[key] = o.id;
-          g.save.tactics[key] = o.id;
-          for (const b of e.currentTarget.parentNode.children) b.classList.remove('on');
-          e.currentTarget.classList.add('on');
-        },
-      }, o.name))));
-
   modal({
-    title: 'Touchline instructions',
-    size: 'narrow',
-    body: h('div',
-      h('p.tiny.dim', 'Changes take effect from the next minute.'),
-      group('Mentality', MENTALITIES, 'mentality'),
-      group('Defensive line', PRESSING, 'pressing')),
-    actions: [h('button.btn.pri', { onclick: () => closeModal() }, 'Back to Match')],
+    title: 'Touchline tactics', size: 'wide',
+    body: gamePlanDesk(app, mine),
+    actions: [h('button.btn.pri', { onclick: closeModal }, 'Back to Match')],
     onClose: () => { if (wasPlaying) app.matchUI.play(); },
   });
 }
@@ -872,6 +857,7 @@ function showFullTime(app, res, m) {
         stat('Shots', 'shots'), stat('Shots on target', 'onTarget'),
         stat('Expected goals', 'xg', (v) => Number(v).toFixed(2)),
         stat('Corners', 'corners'), stat('Fouls', 'fouls')),
+      tacticalBreakdown(res,home,away),
       matchConsequences(g.save.lastMatchReport),
       h('details.report-highlights', { open: true }, h('summary', 'Match highlights'),
         m.state.events.filter((e) => ['goal', 'card-r', 'injury', 'penalty'].includes(e.type)).map((e) =>

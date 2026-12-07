@@ -1,3 +1,4 @@
+import {GAME_PLANS,PLAN_GROUPS,readGamePlan} from '../src/game/gameplan.js';
 import { renderSetup } from '../src/ui/screens/setup.js';
 import { closeModal } from '../src/ui/components.js';
 import { openPlayer } from '../src/ui/screens/player.js';
@@ -128,7 +129,37 @@ async function run() {
     if(dir===1)await scene('squad-age');
   }
   app.go('tactics');check(!!root.querySelector('.coaching-grid') && root.textContent.includes('Set pieces'),'Coaching, shape and set pieces open in Tactics');
-  await scene('tactics');
+  const previousTactics=structuredClone(game.save.tactics);
+  const desk=root.querySelector('.plan-desk');
+  const action=(panel,key)=>panel.querySelector('[data-action="'+key+'"]').click();
+  for(const {id} of GAME_PLANS){
+    action(desk,'preset-'+id);
+    check(desk.querySelector('[data-action="preset-'+id+'"]').getAttribute('aria-pressed')==='true','Select '+id+' as a tactical draft');
+  }
+  press(/^Reset$/,desk);
+  for(const [i,[section,rows]] of PLAN_GROUPS.entries()){
+    action(desk,'group-'+i);
+    for(const [key] of rows){
+      const before=desk.querySelector('[data-instruction="'+key+'"] .plan-level b').textContent;
+      desk.querySelector('[data-instruction="'+key+'"] button:not(:disabled)').click();
+      check(desk.querySelector('[data-instruction="'+key+'"] .plan-level b').textContent!==before,section+' '+key+' updates through its control');
+    }
+  }
+  check(JSON.stringify(game.save.tactics)===JSON.stringify(previousTactics),'Draft controls leave saved tactics intact until applied');
+  const preset=gallery==='tactics-offence'?'control':'counter';
+  action(desk,'preset-'+preset);action(desk,'group-'+(gallery==='tactics-offence'?1:0));
+  desk.querySelector('.plan-apply').click();
+  const chosen=GAME_PLANS.find(p=>p.id===preset).values;
+  check(Object.entries(chosen).every(([k,v])=>readGamePlan(game.save.tactics)[k]===v),'Apply persists all twelve instructions to the career');
+  check(desk.querySelectorAll('.plan-token').length===11,'Tactical preview shows the selected XI');
+  if(innerWidth>=1366){
+    const bounds=desk.getBoundingClientRect();
+    check(bounds.left>=0 && bounds.right<=innerWidth && bounds.bottom<=innerHeight,'Presets, instructions, pitch and Apply all fit the desktop viewport');
+  }
+  await scene('tactics');await scene('tactics-offence');
+  app.go('tactics');
+  check(root.querySelector('[data-action="preset-counter"]').getAttribute('aria-pressed')==='true','Applied preset survives leaving and reopening Tactics');
+  game.save.tactics=previousTactics;app.autosave();
   app.go('hub');
   check(root.textContent.includes('Regression Manager'),'Fresh career opens on its manager and club');
   const first = root.querySelector('.btn-advance');
@@ -207,15 +238,20 @@ async function run() {
   check(side.subsLeft === subsBefore - 1,'Half-time substitution changes the live team');
   press(/^Back to Match$/);
   press(/^Touchline/);
-  press(/^Attacking$/); press(/^Back to Match$/);
-  check(side.tactics.mentality === game.save.tactics.mentality && match.state.minute === 45,'Tactical change reaches engine during interval');
-  press(/^Start second half$/);
+  const touchline=document.querySelector('.modal .plan-desk');
+  action(touchline,'preset-attacking');touchline.querySelector('.plan-apply').click();
+  press(/^Back to Match$/);
+  check(side.tactics.gamePlan === 'attacking' && side.tactics.mentality === game.save.tactics.mentality && match.state.minute === 45,'Tactical change reaches engine during interval');
+  press(/^Start second half$/); intervals.get(ui.timer).fn();
+  check(side.plan.mentality===2 && side.plan.trap===1,'Second half consumes the applied attacking game plan');
   while (ui.playing && match.state.minute < 102) intervals.get(ui.timer).fn();
   await pause(550);
   const result = game.save.results.find(r=>r.mine);
   check(game.save.pendingMatch === null && match.state.finished && result.hg === match.state.home.goals && result.ag === match.state.away.goals,'Full-time recorded once and agrees with scoreboard');
   check(document.querySelectorAll('.ft-stat .fact-track').length===6 && document.querySelectorAll('.consequence-grid>div').length===4,'Full-time facts and career consequences render');
   check(document.querySelectorAll('.final-score .goal-list').length===2 && [...document.querySelectorAll('.final-score .goal-list')].map(el=>el.textContent).join(' ').split('′').length-1===result.hg+result.ag,'Final scorer rows have one minute for every goal');
+  const tacticalFacts=document.querySelector('.modal .tactical-facts');
+  check(tacticalFacts?.tBodies[0]?.rows.length===6 && Number(tacticalFacts.tBodies[0].rows[0].cells[0].textContent)===match.state.home.stats.throughBalls,'Full-time tactical breakdown matches the recorded actions');
   await scene('fulltime');
   press(/^Post-match interview$/);
   const mixed=document.querySelector('.modal .press-room'), focal=mixed.querySelector('.interview-player');
@@ -296,6 +332,7 @@ async function run() {
   check(document.querySelector('.modal').textContent.includes('Reported attendance · '+attendance),'European full-time screen includes the reported crowd');
   press(/^Continue$/,document.querySelector('.modal')); press(/^Last match report$/);
   check(document.querySelector('.modal').textContent.includes('Reported attendance · '+attendance),'Saved European match report retains its fixture evidence');
+  check(document.querySelector('.modal .tactical-facts')?.tBodies[0].rows.length===6,'Saved report reopens the recorded tactical breakdown');
   press(/^Close report$/);
   const practice=Game.create(data,{clubId:club.id,managerName:'Touchline check',seed:476});
   const lab=new App(root,practice,data);setSetting('watchOnly',false);

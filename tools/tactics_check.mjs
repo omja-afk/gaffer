@@ -51,7 +51,7 @@ const away = data.clubs.find((c) => /everton|aston villa|sevilla/i.test(c.name))
           || data.clubs[1];
 
 const game = Game.create(data, {
-  clubId: home.id, managerName: 'Test', nationality: '—', difficulty: 'normal',
+  clubId: home.id, managerName: 'Test', nationality: '—', difficulty: 'normal', seed:2707,
 });
 
 const problems = [];

@@ -686,6 +686,8 @@ export function applyPreset(tactics, presetId) {
   tactics.tempo = p.tempo;
   tactics.width = p.width;
   tactics.preset = p.id;
+  delete tactics.instructions;
+  delete tactics.gamePlan;
   const slots = formationOf(p.formation).slots;
   tactics.roles = slots.map(([slot]) => {
     const role = p.roles?.[slot] || defaultRole(slot);

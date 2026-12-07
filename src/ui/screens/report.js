@@ -2,6 +2,17 @@ import { venueBand } from './venue.js';
 import { h, icon } from '../../core/dom.js';
 import { modal, closeModal, crest } from '../components.js';
 
+export function tacticalBreakdown(report,home,away) {
+  const stats=report.stats;
+  if(stats?.home.throughBalls==null || stats?.away.throughBalls==null)return null;
+  const measures={throughBalls:'Through balls attempted',crosses:'Crosses attempted',
+    recycled:'Attacks recycled',breaks:'Breakaways',longShots:'Shots from distance',offside:'Offsides'};
+  return h('details.report-highlights',h('summary','Tactical breakdown'),
+    h('table.tactical-facts',h('thead',h('tr',h('th',home.name),h('th','Match total'),h('th',away.name))),
+      h('tbody',Object.entries(measures).map(([key,label])=>
+        h('tr',h('td',stats.home[key]),h('th',{scope:'row'},label),h('td',stats.away[key]))))));
+}
+
 export function matchConsequences(r) {
   const a = r?.aftermath;
   if (!a) return null;
@@ -24,7 +35,7 @@ export function latestReportButton(app) {
       h('p',r.competition+' · '+r.season), venueBand(g,r),
       h('p',`Shots ${r.stats.home.shots}–${r.stats.away.shots} · Possession ${r.stats.home.possession}%–${r.stats.away.possession}%`),
       h('p','Player of the match · '+(g.base(r.motm?.id)?.name || '—')),
-      matchConsequences(r),
+      tacticalBreakdown(r,home,away), matchConsequences(r),
       r.events.filter((e) => ['goal','sub','injury','card-r'].includes(e.type)).map((e) => h('p', `${e.minute}′ · ${e.text}`)),
       h('div.grid.g2',['home','away'].map((side) => h('div',h('h3',side === 'home' ? home.name : away.name),
         r.players[side].map((p) => h('p',`${g.base(p.id)?.name} · ${p.rating.toFixed(1)} · ${p.minutes}′`)))))),

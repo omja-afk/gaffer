@@ -95,6 +95,7 @@ export function createPitch(home, away) {
    */
   function minute(mi, events, opts = {}) {
     state.minute = mi;
+    state.plans = opts.plans;
     const budget = Math.max(90, opts.budget ?? 420);
     const beats = buildBeats(state, events || [], opts);
     if (!beats.length) return;
@@ -229,7 +230,8 @@ function buildBeats(s, events, opts) {
   if (!carrier) carrier = mine[0];
 
   const target = ev ? 76 : 58 + Math.random() * 14;   // how far upfield the move gets
-  const steps = ev ? 3 : 2;
+  const range=s.plans?.[which]?.range ?? 1;
+  const steps=(ev?3:2)+1-range;
 
   for (let i = 0; i < steps; i++) {
     const want = which === 'home'
@@ -361,9 +363,13 @@ function moveMen(s, dt) {
       m.ty = clamp(50 + (ball.y - 50) * 0.42, 30, 70);
     } else {
       // The side with the ball commits; the side without it compresses.
-      const own = m.side === s.ballSide ? 1.12 : 0.9;
-      m.tx = clamp(m.bx * own + (m.isHome ? (1 - own) * 12 : (1 - own) * 88) + push, 4, 96);
-      m.ty = clamp(m.by + (ball.y - 50) * 0.16 + Math.sin(t * 0.7 + m.phase) * 1.6, 4, 96);
+      const inPossession = m.side === s.ballSide, plan = s.plans?.[m.side];
+      const own = inPossession ? 1.12 : .9;
+      const advance = inPossession ? (plan?.mentality ?? 1)-1 : (plan?.press ?? 1)-1;
+      const width = inPossession ? 1 : 1+((plan?.width ?? 1)-1)*.16;
+      const roam = inPossession && (plan?.roam || plan?.support) ? 3.5 : 1.6;
+      m.tx = clamp(m.bx * own + (m.isHome ? (1 - own) * 12 : (1 - own) * 88) + push + (m.isHome?1:-1)*advance*5, 4, 96);
+      m.ty = clamp(50 + (m.by-50)*width + (ball.y - 50) * 0.16 + Math.sin(t * 0.7 + m.phase) * roam, 4, 96);
       // Whoever has it goes to it.
       if (s.holder === m) { m.tx = ball.x; m.ty = ball.y; }
       else if (m.side !== s.ballSide
