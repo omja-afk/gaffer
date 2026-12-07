@@ -99,6 +99,17 @@ changes into its own second colour, or a neutral strip where that clashes too.
 Clash is measured in hue and lightness together — a dark red and a dark maroon
 are fifteen degrees apart by name and identical as dots.
 
+**The view is driven by a timer, with `requestAnimationFrame` as an
+optimisation**, and that order matters. rAF is not a promise that anything will
+happen: a window that is open but not being composited — a pane behind another
+pane, an embedded view, a backgrounded tab — can throttle it to a single frame
+and then nothing, while still reporting `document.hidden` as false. Measured on
+the deployed site: one frame in eight hundred milliseconds. The clock beside
+the pitch runs on a timer, so it kept counting while the picture stood still,
+and a match plainly being played next to a frozen pitch does not read as a
+throttled animation. It reads as there being no match in there at all. The
+watchdog steps the view whenever rAF has not.
+
 ### Your call on a chance (`CHANCE_CALLS` in `match.js`)
 
 Roughly one clear chance in three of yours, at most one every eleven minutes,

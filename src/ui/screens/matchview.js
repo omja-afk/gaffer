@@ -35,7 +35,11 @@ export function tacticalView(pitchSim, opts) {
   const el = h('div.md-stage-pitch', canvas);
   const ctx = canvas.getContext('2d');
 
-  let raf = null, last = 0, w = 0, hgt = 0;
+  /* Thirty frames a second is more than enough for dots on a pitch, and it is
+   * the rate the watchdog below runs at. */
+  const FRAME_MS = 1000 / 30;
+
+  let raf = null, timer = null, last = 0, lastPaint = 0, w = 0, hgt = 0;
 
   function resize() {
     const r = el.getBoundingClientRect();
@@ -49,16 +53,55 @@ export function tacticalView(pitchSim, opts) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  function frame(now) {
-    // The screen can be replaced without anybody telling us; a loop left running
-    // against a detached canvas is a leak and a wasted frame every 16ms.
-    if (!canvas.isConnected) { if (raf) cancelAnimationFrame(raf); raf = null; return; }
-    raf = requestAnimationFrame(frame);
+  /** Advance the view and repaint it. Both loops below come through here. */
+  function paint(now) {
     const dt = Math.min(90, now - (last || now));
     last = now;
+    lastPaint = now;
     if (!w) { resize(); if (!w) return; }
     if (!opts.paused?.()) pitchSim.tick(dt);
     draw(ctx, w, hgt, pitchSim, opts);
+  }
+
+  function frame(now) {
+    // The screen can be replaced without anybody telling us; a loop left running
+    // against a detached canvas is a leak and a wasted frame every 16ms.
+    if (!canvas.isConnected) { stopLoops(); return; }
+    raf = requestAnimationFrame(frame);
+    paint(now);
+  }
+
+  /**
+   * The watchdog, and the reason this has two loops rather than one.
+   *
+   * requestAnimationFrame is not a promise that anything will happen. A window
+   * that is open but not being composited — a browser pane behind another
+   * pane, an embedded view, a backgrounded tab — can throttle it to a single
+   * frame and then nothing at all, while reporting document.hidden as false
+   * the whole time. Measured on the deployed site: one frame in eight hundred
+   * milliseconds.
+   *
+   * The clock beside the pitch runs on a timer, so it keeps counting. The
+   * result is a match that is plainly being played next to a picture that has
+   * stopped dead, which does not look like a throttled animation. It looks
+   * like there is no match in there at all.
+   *
+   * So the timer drives the view and rAF is only an optimisation: when it is
+   * firing it does the work and this does nothing, and when it is not, this
+   * keeps the game moving.
+   */
+  function watchdog() {
+    if (!canvas.isConnected) { stopLoops(); return; }
+    const now = performance.now();
+    if (now - lastPaint < FRAME_MS * 1.6) return;
+    paint(now);
+  }
+
+  function stopLoops() {
+    if (raf) cancelAnimationFrame(raf);
+    raf = null;
+    if (timer) clearInterval(timer);
+    timer = null;
   }
 
   /* The panel can change size without the window doing anything — the pane is
@@ -72,15 +115,17 @@ export function tacticalView(pitchSim, opts) {
     canvas,
     resize,
     start() {
-      if (raf) return;
+      if (raf || timer) return;
       last = 0;
+      lastPaint = 0;
       resize();
       ro?.observe(el);
       raf = requestAnimationFrame(frame);
+      timer = setInterval(watchdog, FRAME_MS);
     },
     stop() {
       ro?.disconnect();
-      if (raf) { cancelAnimationFrame(raf); raf = null; }
+      stopLoops();
     },
   };
 }
