@@ -9,6 +9,7 @@ import { positionOf } from '../game/season.js';
 
 import { renderHub } from './screens/hub.js';
 import { renderSquad } from './screens/squad.js';
+import { renderClub } from './screens/club.js';
 import { renderTable } from './screens/competition.js';
 import { renderCalendar } from './screens/calendar.js';
 import { renderStats } from './screens/stats.js';
@@ -30,6 +31,7 @@ const NAV = [
   { id: 'market', label: 'Transfers', icon: 'transfer', render: renderMarket },
   { id: 'academy', label: 'Academy', icon: 'train', render: renderAcademy },
   { id: 'inbox', label: 'Inbox', icon: 'mail', render: renderInbox, badge: (g) => g.unread() },
+  { id: 'club', label: 'Club', icon: 'shield', render: renderClub },
   { id: 'board', label: 'Board', icon: 'board', render: renderBoard },
   { id: 'settings', label: 'Options', icon: 'cog', render: renderSettings },
 ];

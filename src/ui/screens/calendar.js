@@ -25,12 +25,12 @@ export function renderCalendar(app) {
 
   if (view.tab === 'list') {
     return h('div',
-      pageHead('Calendar', g.seasonLabel), tabs,
+      pageHead('Calendar', g.seasonLabel, tabs),
       renderFixtures(app, { bare: true }));
   }
 
   return h('div',
-    pageHead('Calendar', g.seasonLabel), tabs,
+    pageHead('Calendar', g.seasonLabel, tabs),
     h('div.grid', { style: { gridTemplateColumns: 'minmax(0,1fr) 320px', alignItems: 'start',
                              gap: '16px' } },
       monthPanel(app, view),

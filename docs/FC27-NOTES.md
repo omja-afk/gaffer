@@ -220,6 +220,19 @@ all tracked against it.
 
 ---
 
+### Club profile (`src/ui/screens/club.js`)
+
+Who you are managing: crest, star rating, league, colours; the trophy cabinet;
+what the squad is worth against what the club can spend; and the club's stature
+in a sentence. The three standings down the right are read off the save, not
+invented — fanbase devotion from the capacity and the fans' confidence, youth
+facilities from the academy's own facility and coaching levels, financial
+stability from how many weeks of wages are in the bank and whether the wage
+bill is inside the budget. Each one prints the line it was read from, because a
+rating nobody can trace is worse than no rating.
+
+---
+
 ## 4. The look
 
 The palette is **measured, not chosen**. Thirty-three menu frames were sampled
@@ -246,6 +259,21 @@ different hues at the same lightness pass a contrast check and look identical.
 
 Type is Barlow Condensed for headings, numbers and chips; Barlow for body.
 Numbers are tabular everywhere they are compared.
+
+The page is a **field, not a flat panel**: a deep teal lit from behind and to
+the right of whatever is being looked at, with large soft diagonals across it.
+Two faint washes on near-black read as "a dark theme"; this reads as the game.
+The brightest stop stays below `--panel`, so every ink the palette check clears
+against a panel is still safe on the page itself.
+
+Headers follow the same bar the games use — where you are in small muted type,
+the screen's name big beside it, a hairline rule, then that screen's own tabs
+on the same line. Lists get a row about fifty pixels tall and a headshot you
+can recognise, hairlines instead of a grid, the sorted column tinted down the
+whole table, and the row you are on marked with a rounded pill. Thin bordered
+rows read as a spreadsheet; this reads as a squad. The Squad Hub puts the
+selected player's card beside the list rather than throwing a modal over it,
+which is the thing that makes scanning a squad possible at all.
 
 ---
 

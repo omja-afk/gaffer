@@ -84,11 +84,31 @@ html, body {
   overflow: hidden;
 }
 
-body::before {                       /* pitch-light wash behind everything */
+/* The field the menus sit on.
+ *
+ * The real thing is not a flat dark page: it is a deep teal field, lit from
+ * behind and to the right of whatever is being looked at, with large soft
+ * diagonals cutting across it. Two faint washes on near-black read as "dark
+ * theme"; this reads as the game. The brightest stop stays below --panel, so
+ * every ink the palette check clears against a panel is still safe here. */
+body::before {
   content: ''; position: fixed; inset: 0; z-index: 0; pointer-events: none;
   background:
-    radial-gradient(1100px 620px at 76% -8%, rgba(34,177,144,.11), transparent 62%),
-    radial-gradient(900px 540px at 6% 102%, rgba(53,214,255,.09), transparent 60%);
+    radial-gradient(1250px 820px at 70% 12%, rgba(34,150,122,.30), transparent 64%),
+    radial-gradient(1500px 900px at 14% 108%, rgba(22,92,78,.26), transparent 70%),
+    linear-gradient(162deg, #10201c 0%, #0c1614 52%, #090f0e 100%);
+}
+
+/* The diagonals. Barely there on purpose — they give the field some structure
+   without ever competing with a number sitting on top of it. */
+body::after {
+  content: ''; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background:
+    linear-gradient(118deg, transparent 33%, rgba(214,255,240,.020) 33.3%,
+                    rgba(214,255,240,.020) 44%, transparent 44.3%),
+    linear-gradient(118deg, transparent 57%, rgba(214,255,240,.014) 57.2%,
+                    rgba(214,255,240,.014) 73%, transparent 73.2%),
+    linear-gradient(62deg, transparent 72%, rgba(0,0,0,.18) 72.4%);
 }
 
 h1, h2, h3, h4 { font-family: var(--fd); font-weight: 600; letter-spacing: .02em; margin: 0; }
@@ -235,13 +255,30 @@ a { color: var(--cyan); }
 .content { overflow-y: auto; overflow-x: hidden; min-height: 0; padding: 22px 24px 56px; }
 .content.flush { padding: 0; }
 
-.page-head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 18px; }
-.page-head h1 {
-  font-size: 32px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em;
-  line-height: 1;
+/* The header bar, as the games draw it: where you are in small muted type, the
+   screen's name big beside it, a hairline rule, then the screen's own tabs on
+   the same line. Stacking the title, then the tabs, then the content pushed
+   everything down a row for no gain. */
+.page-head {
+  display: flex; align-items: center; gap: 16px; margin-bottom: 16px;
+  min-height: 42px; flex-wrap: wrap;
 }
-.page-head .sub { color: var(--ink-3); font-size: 12.5px; padding-bottom: 3px; }
+.page-head h1 {
+  font-size: 27px; font-weight: 700; text-transform: uppercase; letter-spacing: .02em;
+  line-height: 1; white-space: nowrap;
+}
+.page-head .sub {
+  color: var(--ink-3); font-family: var(--fd); font-size: 15px; letter-spacing: .04em;
+  order: -1; white-space: nowrap;
+}
+.page-head .ph-rule {
+  width: 1px; height: 24px; background: var(--line); flex: none;
+}
 .page-head .grow { flex: 1; }
+/* Tabs inside the header lose the underline strip; the rule already separates
+   them from the title. */
+.page-head .subtabs { margin: 0; border-bottom: 0; }
+.page-head .subtab { padding: 6px 13px; font-size: 12px; }
 
 /* ------------------------------------------------------------- primitives */
 
@@ -342,21 +379,56 @@ select.input { cursor: pointer; appearance: none;
 }
 
 /* tables ----------------------------------------------------------------- */
-table.tbl { width: 100%; border-collapse: collapse; }
+/* Squad lists.
+ *
+ * The games give a row about fifty pixels and a headshot you can actually
+ * recognise, separate rows with a hairline rather than a grid, and mark the
+ * one you are on with a rounded pill rather than a tinted rectangle. Thin
+ * bordered rows read as a spreadsheet; this reads as a squad.
+ *
+ * `border-collapse: separate` is load-bearing: a <tr> cannot take a radius, so
+ * the pill is built from the first and last cell of the row, and collapsed
+ * borders would square them off again. */
+table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; }
 table.tbl th {
-  font-family: var(--fd); font-size: 11px; letter-spacing: .11em; text-transform: uppercase;
-  color: var(--ink-3); text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--line);
-  position: sticky; top: 0; background: var(--bg-2); z-index: 2; white-space: nowrap;
+  font-family: var(--fb); font-size: 11px; font-weight: 600; letter-spacing: .04em;
+  color: var(--ink-3); text-align: left; padding: 9px 10px;
+  border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; z-index: 2; white-space: nowrap;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(6px);
 }
 table.tbl th.s { cursor: pointer; user-select: none; }
 table.tbl th.s:hover { color: var(--ink-2); }
-table.tbl th.sorted { color: var(--acc); }
-table.tbl td { padding: 6px 8px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
-table.tbl tbody tr { transition: background .1s; }
-table.tbl tbody tr:hover { background: rgba(255,255,255,.035); }
+table.tbl th.sorted { color: var(--ink); }
+table.tbl td {
+  padding: 7px 10px; height: 50px; vertical-align: middle;
+  box-shadow: inset 0 -1px 0 var(--line-soft);
+}
+/* The column you are sorting by is tinted down the whole table, the way the
+   games highlight it — it is the column the eye is scanning. */
+table.tbl td.sorted, table.tbl th.sorted {
+  background-image: linear-gradient(rgba(142, 236, 206, .055), rgba(142, 236, 206, .055));
+}
+table.tbl tbody tr { transition: background .11s; }
 table.tbl tbody tr.click { cursor: pointer; }
-table.tbl tbody tr.me { background: rgba(243,175,156,.08); }
-table.tbl tbody tr.me:hover { background: rgba(243,175,156,.13); }
+table.tbl tbody tr:hover > td { background-color: rgba(255,255,255,.04); }
+table.tbl tbody tr.me > td { background-color: rgba(243,175,156,.07); }
+table.tbl tbody tr.me:hover > td { background-color: rgba(243,175,156,.12); }
+table.tbl tbody tr:hover > td:first-child,
+table.tbl tbody tr.me > td:first-child { border-radius: 25px 0 0 25px; }
+table.tbl tbody tr:hover > td:last-child,
+table.tbl tbody tr.me > td:last-child { border-radius: 0 25px 25px 0; }
+/* The one you have selected: a full pill in the lighter slate the games use. */
+table.tbl tbody tr.sel > td {
+  background-color: color-mix(in srgb, var(--panel-3) 86%, var(--acc));
+  box-shadow: none;
+}
+table.tbl tbody tr.sel > td:first-child { border-radius: 25px 0 0 25px; }
+table.tbl tbody tr.sel > td:last-child { border-radius: 0 25px 25px 0; }
+table.tbl tbody tr.sel .num, table.tbl tbody tr.sel b { color: var(--ink); }
+/* Portraits in a list are headshots, not avatars. */
+table.tbl td .ph, table.tbl td img.ph { width: 36px; height: 36px; }
 
 .tbl-wrap { max-height: 100%; overflow-y: auto; }
 
@@ -1417,7 +1489,15 @@ table.tbl tbody tr.me:hover { background: rgba(243,175,156,.13); }
 .sixcell label { font-size: 8.5px; letter-spacing: .1em; color: var(--ink-3); }
 .sixcell b { font: 700 13px/1 var(--fd); font-variant-numeric: tabular-nums; }
 
-select.input.sm { height: 27px; padding: 0 7px; font-size: 11.5px; }
+/* Inside a list, a dropdown should read as the value it holds, not as a form
+   control; the box only appears when you go near it. */
+select.input.sm {
+  height: 28px; padding: 0 6px; font-size: 12px;
+  background: transparent; border-color: transparent;
+}
+select.input.sm:hover, select.input.sm:focus {
+  background: var(--panel-2); border-color: var(--line);
+}
 
 /* The modifier row on the player profile: baseline, what each factor is worth
    today, and what that adds up to. */
@@ -1533,4 +1613,172 @@ select.input.sm { height: 27px; padding: 0 7px; font-size: 11.5px; }
 .comphead > span, .comphead > b {
   font: 700 9px/1 var(--fd); letter-spacing: .12em; text-transform: uppercase;
   color: var(--ink-3);
+}
+
+/* ------------------------------------------------------------ squad hub */
+
+.hub-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+.hub-bar .subtabs { margin: 0; border-bottom: 0; }
+.hub-split {
+  display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start;
+}
+.hub-list { min-width: 0; }
+
+/* The player beside the list: render bleeding off the top-right, rating and
+   name over it, and the facts that belong to the tab underneath. */
+.pbig {
+  position: relative; overflow: hidden; border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(120% 80% at 80% 0%, rgba(34,177,144,.20), transparent 62%),
+    linear-gradient(170deg, var(--panel-2), var(--bg-2));
+  min-height: 300px; padding: 16px 16px 14px;
+  display: grid; grid-template-rows: auto 1fr auto; gap: 12px;
+}
+/* The headshot sits in the top-right corner and fades out towards the text,
+   the way the render does in the real thing. It is decoration: the rating and
+   the name have to stay readable over it, so it never reaches them. */
+.pbig-shot {
+  position: absolute; right: -6px; top: -6px; width: 150px; height: 150px;
+  z-index: 0; opacity: .9;
+  -webkit-mask-image: linear-gradient(255deg, #000 34%, transparent 76%);
+  mask-image: linear-gradient(255deg, #000 34%, transparent 76%);
+}
+.pbig-shot img, .pbig-shot .ph { width: 150px; height: 150px; border-radius: 0; }
+.pbig-top { text-shadow: 0 1px 10px rgba(6,12,10,.85); }
+.pbig-top, .pbig-body, .pbig-foot { position: relative; z-index: 1; }
+
+.pbig-pos {
+  font: 700 9.5px/1 var(--fd); letter-spacing: .18em; color: var(--ink-3);
+  margin-bottom: 4px;
+}
+.pbig-name { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.pbig-ovr {
+  font: 700 42px/1 var(--fd); font-variant-numeric: tabular-nums; flex: none;
+}
+.pbig-name .flag { align-self: center; }
+.pbig-name b {
+  font: 700 20px/1.05 var(--fd); letter-spacing: .01em; color: var(--ink);
+  min-width: 0; overflow: hidden; text-overflow: ellipsis;
+}
+.pbig-chips {
+  display: flex; flex-wrap: wrap; gap: 0; margin-top: 10px;
+  border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft);
+}
+.pbig-chips span {
+  display: flex; align-items: center; gap: 5px; padding: 7px 10px 7px 0; margin-right: 10px;
+  border-right: 1px solid var(--line-soft);
+  font: 600 12px/1 var(--fd); font-variant-numeric: tabular-nums; color: var(--ink);
+}
+.pbig-chips span:last-child { border-right: 0; margin-right: 0; }
+.pbig-chips i {
+  font-style: normal; font: 700 8.5px/1 var(--fd); letter-spacing: .14em; color: var(--ink-3);
+}
+
+.pbig-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 10px; }
+.pbig-facts > div { padding: 7px 0; }
+.pbig-facts label {
+  display: block; font: 600 10px/1 var(--fb); color: var(--ink-3); margin-bottom: 4px;
+}
+.pbig-facts b {
+  font: 700 13px/1.15 var(--fd); letter-spacing: .03em; text-transform: uppercase;
+  color: var(--ink);
+}
+.pbig-foot { display: flex; justify-content: flex-end; }
+
+@media (max-width: 1320px) {
+  .hub-split { grid-template-columns: minmax(0, 1fr) 310px; }
+  .pbig-shot { opacity: .34; }
+}
+
+/* --------------------------------------------------------- club profile */
+
+.cl-grid {
+  display: grid; grid-template-columns: 290px minmax(0, 1fr) 260px; gap: 16px;
+  align-items: start; margin-bottom: 14px;
+}
+
+.cl-card {
+  padding: 22px 18px 20px; text-align: center; border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(34,177,144,.16), transparent 64%),
+    linear-gradient(170deg, var(--panel-2), var(--bg-2));
+}
+.cl-nation {
+  font: 600 10px/1 var(--fd); letter-spacing: .2em; text-transform: uppercase;
+  color: var(--ink-3); margin-bottom: 16px;
+}
+.cl-crest { display: grid; place-items: center; margin-bottom: 14px; }
+.cl-crest .crest { width: 120px; height: 120px; }
+.cl-card h2 {
+  font: 700 23px/1.1 var(--fd); text-transform: uppercase; letter-spacing: .01em;
+  color: var(--ink); margin-bottom: 8px;
+}
+.cl-stars { font-size: 15px; letter-spacing: .12em; color: var(--gold); }
+.cl-league {
+  margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft);
+  font-size: 12px; color: var(--ink-3);
+}
+.cl-kit { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 12px; }
+.cl-kit i { width: 16px; height: 16px; border-radius: 3px; border: 1px solid var(--line); }
+.cl-kit span { font-size: 10.5px; color: var(--ink-3); }
+
+.cl-facts { display: grid; gap: 14px; }
+.cl-trophies { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cl-trophy {
+  padding: 16px 12px; text-align: center; border-radius: var(--radius);
+  background: var(--panel-2); border: 1px solid var(--line);
+}
+.cl-trophy b {
+  display: block; font: 700 32px/1 var(--fd); color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.cl-trophy span {
+  display: block; margin-top: 6px; font: 600 10px/1 var(--fd); letter-spacing: .14em;
+  text-transform: uppercase; color: var(--ink-3);
+}
+.cl-factgrid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px;
+  background: var(--line-soft); border: 1px solid var(--line-soft);
+  border-radius: var(--radius); overflow: hidden;
+}
+.cl-fact { padding: 12px 14px; background: var(--panel-2); }
+.cl-fact label {
+  display: block; font: 600 10px/1 var(--fb); color: var(--ink-3); margin-bottom: 6px;
+}
+.cl-fact b {
+  font: 700 16px/1 var(--fd); letter-spacing: .02em; font-variant-numeric: tabular-nums;
+}
+.cl-stature {
+  padding: 14px 16px; border-radius: var(--radius);
+  background: var(--panel-2); border: 1px solid var(--line);
+}
+.cl-stature label {
+  display: block; font: 700 9.5px/1 var(--fd); letter-spacing: .18em;
+  text-transform: uppercase; color: var(--ink-3); margin-bottom: 8px;
+}
+.cl-stature p {
+  margin: 0; font: 700 14px/1.45 var(--fd); letter-spacing: .02em;
+  text-transform: uppercase; color: var(--ink);
+}
+
+/* The three standings, stacked down the right the way the club screens do it. */
+.cl-rail { display: grid; gap: 1px; background: var(--line-soft);
+           border: 1px solid var(--line-soft); border-radius: var(--radius); overflow: hidden; }
+.cl-stand { padding: 15px 16px; background: var(--panel-2); }
+.cl-stand label {
+  display: block; font: 600 11px/1.3 var(--fb); color: var(--ink-3); margin-bottom: 7px;
+}
+.cl-stand b {
+  display: block; font: 700 17px/1 var(--fd); letter-spacing: .06em;
+  text-transform: uppercase; margin-bottom: 9px;
+}
+.cl-stand p { margin: 8px 0 0; line-height: 1.5; }
+.cl-bar { height: 5px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
+.cl-bar i { display: block; height: 100%; border-radius: 3px; }
+
+@media (max-width: 1240px) {
+  .cl-grid { grid-template-columns: 250px minmax(0, 1fr); }
+  .cl-rail { grid-column: 1 / -1; grid-template-columns: repeat(3, 1fr); }
 }

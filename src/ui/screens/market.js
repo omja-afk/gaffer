@@ -37,8 +37,17 @@ export function renderMarket(app) {
       (n) => n.stage !== 'done' && n.stage !== 'dead').length
     + g.save.offersIn.length + (g.save.loanOffersIn || []).length;
 
+  const tabs = subTabs(tab, (id) => { app.marketTab = id; app.refresh(); }, [
+    ['search', 'Search'],
+    ['loans', 'Loan market'],
+    ['shortlist', 'Shortlist', g.save.shortlist.length],
+    ['contracts', 'Contracts', expiring],
+    ['offers', 'Offers in', g.save.offersIn.length + (g.save.loanOffersIn || []).length],
+    ['talks', 'Negotiations', liveTalks],
+  ]);
+
   return h('div',
-    pageHead('Transfers', win ? `${win.name} window open` : 'Window closed'),
+    pageHead('Transfers', win ? `${win.name} window open` : 'Window closed', tabs),
 
     // The numbers every transfer decision is made against, kept on screen rather
     // than a click away on another tab.
@@ -52,15 +61,6 @@ export function renderMarket(app) {
       ['Deals owed', money((g.save.finance.obligations || [])
         .reduce((a, o) => a + o.amount, 0)), null, 'future instalments'],
       ['Expiring', String(expiring), expiring ? 'var(--amber)' : null, 'one year or less']),
-
-    subTabs(tab, (id) => { app.marketTab = id; app.refresh(); }, [
-      ['search', 'Search'],
-      ['loans', 'Loan market'],
-      ['shortlist', 'Shortlist', g.save.shortlist.length],
-      ['contracts', 'Contracts', expiring],
-      ['offers', 'Offers in', g.save.offersIn.length + (g.save.loanOffersIn || []).length],
-      ['talks', 'Negotiations', liveTalks],
-    ]),
 
     !win ? h('div.panel', { style: { marginBottom: '14px' } },
       h('div.panel-body', h('span.chip.warn',

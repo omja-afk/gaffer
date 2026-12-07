@@ -280,8 +280,12 @@ export function dataTable(rows, columns, opts = {}) {
       return;
     }
     for (const r of sorted) {
-      const tr = h(`tr${opts.onRow ? '.click' : ''}${opts.rowClass?.(r) ? '.' + opts.rowClass(r) : ''}`,
-        columns.map((c) => h('td', { style: { textAlign: c.align || 'left' } },
+      const selected = opts.selected != null && opts.rowId && opts.rowId(r) === opts.selected;
+      const cls = [opts.onRow ? 'click' : '', opts.rowClass?.(r) || '', selected ? 'sel' : '']
+        .filter(Boolean).map((c) => '.' + c).join('');
+      const tr = h(`tr${cls}`,
+        columns.map((c) => h(`td${c.key === sortKey ? '.sorted' : ''}`,
+          { style: { textAlign: c.align || 'left' } },
           c.render ? c.render(r) : String(c.value ? c.value(r) : r[c.key] ?? ''))));
       if (opts.onRow) tr.addEventListener('click', () => opts.onRow(r));
       tbody.appendChild(tr);
@@ -292,9 +296,25 @@ export function dataTable(rows, columns, opts = {}) {
   return wrap;
 }
 
-export const pageHead = (title, sub, ...right) =>
-  h('div.page-head', h('h1', title), sub ? h('div.sub', sub) : null,
-    h('div.grow'), ...right);
+/**
+ * The header bar: where you are, what this screen is, and its own tabs.
+ *
+ * A `.subtabs` element passed in here is placed on the title's line behind a
+ * hairline rule, which is where the games put it; anything else is pushed to
+ * the right-hand end as before.
+ */
+export const pageHead = (title, sub, ...right) => {
+  const isTabs = (n) => n && n.classList && n.classList.contains('subtabs');
+  const tabs = right.filter(isTabs);
+  const rest = right.filter((n) => n && !isTabs(n));
+  return h('div.page-head',
+    sub ? h('div.sub', sub) : null,
+    h('h1', title),
+    tabs.length ? h('div.ph-rule') : null,
+    ...tabs,
+    h('div.grow'),
+    ...rest);
+};
 
 export const panel = (title, ...body) =>
   h('div.panel', title ? h('h3', title) : null, ...body);

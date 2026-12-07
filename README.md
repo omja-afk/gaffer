@@ -79,6 +79,10 @@ rail on the left.
   and asks what to do with them — hit it, square it, or take him on — with the
   odds of each read from the same function it rolls against. Substitutions and
   touchline changes while it plays, or skip straight to the result.
+- **Club** — the club profile: crest, stature, trophy cabinet, what the squad is
+  worth, and three standings read off the save rather than decorated — fanbase
+  devotion from the ground and the fans' confidence, youth facilities from the
+  academy's own two levels, financial stability from weeks of wages in the bank.
 - **Board** — objectives, confidence, finances, trophies, career history.
 
 There is a longer note on what is modelled and why in

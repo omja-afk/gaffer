@@ -36,7 +36,9 @@ export function renderStats(app) {
   const scope = comp === 'all' ? 'all competitions' : comp;
 
   return h('div',
-    pageHead('Statistics', `${g.seasonLabel} · ${g.club.name}`),
+    pageHead('Statistics', `${g.seasonLabel} · ${g.club.name}`,
+      subTabs(tab, (id) => { app.statsTab = id; app.refresh(); },
+        [['squad', 'My squad'], ['leaders', 'League leaders'], ['team', 'Team']])),
 
     statStrip(
       ['Played', String(mine.length), null, scope],
@@ -48,9 +50,6 @@ export function renderStats(app) {
         mine.length ? `${Math.round((cleanSheets / mine.length) * 100)}% of games` : null],
       ['Top scorer', topGoals ? String(topGoals) : '—', 'var(--gold)',
         topGoals ? topScorer.name : 'nobody yet']),
-
-    subTabs(tab, (id) => { app.statsTab = id; app.refresh(); },
-      [['squad', 'My squad'], ['leaders', 'League leaders'], ['team', 'Team']]),
 
     tab === 'team' ? null : compPicker(app, comp),
 

@@ -6,10 +6,12 @@
 import { h, icon } from '../../core/dom.js';
 import { money, wage, posGroup } from '../../core/fmt.js';
 import { portrait, flag, ovrPill, posPill, potPill, meter, usageMeter, statusChip,
-         dataTable, pageHead, panel, toast, statStrip, subTabs, sixValues, ratingWord }
+         dataTable, pageHead, panel, toast, statStrip, subTabs, sixValues, ratingWord,
+         matchRatingColour }
   from '../components.js';
 import { avgRating, TRAINING, trainingById, SQUAD_ROLES, squadRoleOf, ovrBreakdown,
-         formLabel, moraleLabel, sharpnessLabel, conditionLabel } from '../../game/progress.js';
+         formLabel, moraleLabel, sharpnessLabel, conditionLabel, competitionRows }
+  from '../../game/progress.js';
 import { openPlayer } from './player.js';
 import { pitchView } from './tactics.js';
 
@@ -30,7 +32,10 @@ export function renderSquad(app) {
         .reduce((a, p) => a + p.ovr, 0) / Math.min(11, squad.length) : 0;
 
   return h('div',
-    pageHead('Squad', g.club.name),
+    pageHead('Squad', g.club.name,
+      subTabs(view.tab, (id) => { view.tab = id; app.refresh(); },
+        [['pitch', 'Team Management'], ['hub', 'Squad Hub'],
+         ['training', 'Training']])),
 
     statStrip(
       ['Squad', String(squad.length), squad.length < 18 ? 'var(--amber)' : null,
@@ -42,9 +47,6 @@ export function renderSquad(app) {
       ['Wage bill', wage(wageBill),
         wageBill > g.myClubState().wageBudget ? 'var(--red)' : null,
         `of ${wage(g.myClubState().wageBudget)}`]),
-
-    subTabs(view.tab, (id) => { view.tab = id; app.refresh(); },
-      [['pitch', 'Squad'], ['hub', 'Squad Hub'], ['training', 'Training']]),
 
     view.tab === 'pitch' ? pitchView(app)
       : view.tab === 'training' ? trainingView(app, squad)
@@ -70,6 +72,10 @@ function listView(app, squad, view) {
     { onclick: () => { view.filter = id; app.refresh(); } }, `${label} ${counts[id]}`);
 
   const wageBill = g.wageBill();
+  // The role a player is assumed to have while nobody has set one is read off
+  // his standing in this squad, so the mean has to come from the squad.
+  const squadAvg = squad.length
+    ? squad.reduce((a, p) => a + p.ovr, 0) / squad.length : 70;
   const squadValue = squad.reduce((a, p) => a + (p.live?.value || 0), 0);
   const avgAge = squad.length
     ? squad.reduce((a, p) => a + (p.live?.age ?? p.age), 0) / squad.length : 0;
@@ -78,22 +84,32 @@ function listView(app, squad, view) {
     [['status', 'Status'], ['stats', 'Stats'], ['attributes', 'Attributes'],
      ['financial', 'Financial']], { small: true });
 
+  // The man whose card is showing. Picking a row fills the panel beside the
+  // list rather than throwing a modal over it, which is how the games do it
+  // and what makes scanning a squad possible at all.
+  if (!filtered.some((p) => p.id === view.sel)) view.sel = filtered[0]?.id ?? null;
+  const selected = filtered.find((p) => p.id === view.sel) || null;
+
   const set = COLUMN_SETS[view.hub] || COLUMN_SETS.status;
   const table = dataTable(filtered, set.columns(app, squad), {
     sortKey: set.sort, sortDir: -1,
-    onRow: (p) => openPlayer(app, p.id),
+    onRow: (p) => { view.sel = p.id; app.refresh(); },
+    rowId: (p) => p.id,
+    selected: view.sel,
     rowClass: (p) => (g.save.tactics.lineup.includes(p.id) ? 'me' : ''),
     empty: 'No players match that filter.',
   });
 
   return h('div',
-    hubTabs,
-    h('div', { style: { display: 'flex', gap: '6px', margin: '12px 0' } },
+    h('div.hub-bar',
+      hubTabs,
+      h('div.grow'),
       filterBtn('all', 'All'), filterBtn('gk', 'GK'), filterBtn('df', 'DEF'),
       filterBtn('mf', 'MID'), filterBtn('fw', 'FWD')),
-    h('div.grid.g-main',
-      h('div.panel', { style: { overflow: 'hidden' } }, table),
-      h('div.grid',
+    h('div.hub-split',
+      h('div.hub-list', table),
+      h('div.grid', { style: { gap: '12px', alignContent: 'start' } },
+        hubDetail(app, selected, view.hub, squadAvg),
         panel('Squad summary', h('div.panel-body',
           stat('Average age', avgAge.toFixed(1)),
           stat('Squad value', money(squadValue)),
@@ -106,6 +122,92 @@ function listView(app, squad, view) {
             ? h('p.tiny', { style: { color: 'var(--red)', marginTop: '8px' } },
                 'Over the wage budget — the board have noticed.') : null)),
         academyPanel(app, squad))));
+}
+
+/* --------------------------------------------------------- the big card */
+
+/**
+ * The player beside the list: render, rating, name, and the facts that belong
+ * to whichever tab you are reading.
+ *
+ * The games put the same panel on every tab of the hub and change only the
+ * bottom half of it, so the player you are looking at never moves while you
+ * flip between what you want to know about him.
+ */
+function hubDetail(app, p, hubTab, squadAvg) {
+  if (!p) return h('div.pbig', h('div.empty.tiny', 'Pick a player.'));
+  const g = app.game;
+  const ps = p.live;
+  const b = ps ? ovrBreakdown(ps, p.ovr) : null;
+  const mod = (v) => (v > 0 ? `+${v}` : v < 0 ? String(v) : '+0');
+
+  const facts = (...pairs) => h('div.pbig-facts',
+    pairs.filter(Boolean).map(([label, value, tone]) => h('div',
+      h('label', label),
+      h('b', tone ? { style: { color: tone } } : {}, value))));
+
+  let body;
+  if (hubTab === 'stats') {
+    const rows = competitionRows(ps?.season);
+    body = rows.length
+      ? h('div.comps',
+          h('div.comprow.comphead', h('span', 'Competition'),
+            h('b', 'APP'), h('b', 'GLS'), h('b', 'AST'), h('b', 'CS'), h('b', 'AVG')),
+          rows.map((r) => h('div.comprow', h('span', { title: r.name }, r.name),
+            h('b', String(r.apps)), h('b', String(r.goals)), h('b', String(r.assists)),
+            h('b', String(r.cleanSheets)),
+            h('b', { style: { color: matchRatingColour(r.avg) } }, r.avg.toFixed(2)))))
+      : h('p.tiny.dim', 'He has not played yet this season.');
+  } else if (hubTab === 'attributes') {
+    body = h('div',
+      h('div.six', { style: { marginBottom: '12px' } },
+        sixValues(p).map(([label, v]) => h('div',
+          h('label', label),
+          h('b', { style: { color: `var(--r-${ratingWord(v)})` } }, String(v))))),
+      facts(
+        ['Potential', String(ps?.pot ?? p.pot)],
+        ['Skill moves', '★'.repeat(p.sm)],
+        ['Weak foot', '★'.repeat(p.wf)],
+        ['Preferred foot', p.foot],
+        ['Work rate', `${p.workAtt} / ${p.workDef}`],
+        ['Programme', trainingById(ps?.training || 'balanced').name]));
+  } else if (hubTab === 'financial') {
+    body = facts(
+      ['Expected market value', money(ps?.value ?? p.value)],
+      ['Weekly wage', wage(ps?.contract.wage ?? p.wage)],
+      ['Contract until', `${ps?.contract.years ?? 0}y 0m`,
+        (ps?.contract.years ?? 9) <= 1 ? 'var(--amber)' : null],
+      ['Release clause', ps?.contract.release ? money(ps.contract.release) : 'None'],
+      ['Age', String(ps?.age ?? p.age)],
+      ['Squad role', squadRoleOf(ps, squadAvg).name]);
+  } else {
+    body = facts(
+      ['Age', String(ps?.age ?? p.age)],
+      ['Height & weight', `${p.height}cm / ${p.weight}kg`],
+      ['Condition', ps ? conditionLabel(ps) : '—'],
+      ['Form', ps ? `${formLabel(ps)} (${mod(b.form)})` : '—'],
+      ['Squad role', ps ? squadRoleOf(ps, squadAvg).name : '—'],
+      ['Minutes played', String(ps?.season.minutes ?? 0)]);
+  }
+
+  return h('div.pbig',
+    h('div.pbig-shot', portrait(p, 220, g.data)),
+    h('div.pbig-top',
+      h('div.pbig-pos', p.pos),
+      h('div.pbig-name',
+        h('span.pbig-ovr', { style: { color: `var(--r-${ratingWord(p.ovr)})` } },
+          String(p.ovr)),
+        flag(p.nat, g.data, 20),
+        h('b', (p.name || '').toUpperCase())),
+      ps ? h('div.pbig-chips',
+        h('span', h('i', 'POT'), String(ps.pot)),
+        h('span', h('i', 'TODAY'), String(b.effective)),
+        h('span', h('i', 'FORM'), mod(b.form)),
+        h('span', h('i', 'MORALE'), mod(b.morale)),
+        h('span', h('i', 'FITNESS'), mod(b.sharpness))) : null),
+    h('div.pbig-body', body),
+    h('div.pbig-foot',
+      h('button.btn.sm.pri', { onclick: () => openPlayer(app, p.id) }, 'Full profile')));
 }
 
 /* ------------------------------------------------------------- training */
