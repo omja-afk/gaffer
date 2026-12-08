@@ -97,28 +97,15 @@ There is a longer note on what is modelled and why in
 [`docs/FC27-NOTES.md`](docs/FC27-NOTES.md).
 
 Careers save to your browser. To move one between machines, either **Options →
-Export to file**, or connect a Supabase project for cloud saves (below).
+Export to file**, or sign in to GAFFER for cloud saves (below).
 
 ## Cloud saves
 
-Optional, and off until you connect a project of your own — there are no
-credentials in this repo.
+Choose **Sign in / Create account** on the career menu. Both editions use the hosted GAFFER Supabase project. Sign in to upload, restore and automatically sync your careers. Each edition lists its own saves. You can also play locally without an account.
 
-1. Make a free project at [supabase.com](https://supabase.com).
-2. Run [`supabase/schema.sql`](supabase/schema.sql) in its SQL editor. It creates
-   one table and the row-level security policy that keeps each account's careers
-   to itself.
-3. In the game, **Options → Cloud saves**, paste the Project URL and the anon
-   public key from the project's Settings → API, and create an account.
+The hosted project uses Supabase's built-in mail service. It delivers confirmation and recovery messages only to project team addresses. Public email delivery requires custom SMTP.
 
-After that the career you are playing is mirrored up as you play — throttled to
-one upload every couple of minutes, plus one when you leave the tab — and every
-career on the account is listed on the main menu, so a machine that has never run
-the game can pick one up.
-
-The anon key is meant to be public; it is what every Supabase browser app ships.
-What keeps a career private is the policy, not the key. Saves go up gzipped: a
-real mid-season career is ~340 KB of JSON and ~50 KB on the wire.
+**Options → Cloud saves** controls automatic uploads and offers manual upload and download. The sign-in panel includes password recovery. Existing custom project connections still work. To host your own database, apply [the schema](supabase/schema.sql), configure the game's authentication return URLs, and select **Use another project**.
 
 ## Staying up to date
 

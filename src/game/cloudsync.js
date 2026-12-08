@@ -45,6 +45,7 @@ export async function pushNow(game) {
   if (syncState.busy) return { ok: false, error: 'A sync is already running.' };
 
   syncState.busy = true;
+  syncState.dirty = false;
   syncState.lastError = null;
   announce();
   try {
@@ -54,9 +55,9 @@ export async function pushNow(game) {
     });
     syncState.lastAt = Date.now();
     syncState.lastBytes = r.bytes;
-    syncState.dirty = false;
     return { ok: true, bytes: r.bytes, raw: r.raw };
   } catch (err) {
+    syncState.dirty = true;
     syncState.lastError = String(err?.message || err);
     return { ok: false, error: syncState.lastError };
   } finally {

@@ -92,6 +92,14 @@ globalThis.fetch = async (url, opts = {}) => {
     return json(400, { message: 'bad grant' });
   }
 
+  if (path === '/auth/v1/user' && opts.method === 'PUT') {
+    const token = opts.headers.Authorization?.slice(7);
+    const userId = server.tokens.get(token)?.userId;
+    const user = [...server.users.values()].find(row => row.id === userId);
+    if (!user) return json(401, { message: 'Invalid token' });
+    user.password = body.password;
+    return json(200, { id: userId });
+  }
   if (path === '/auth/v1/logout') return new Response(null, { status: 204 });
   if (path === '/auth/v1/recover') return json(200, {});
 
@@ -151,6 +159,7 @@ globalThis.fetch = async (url, opts = {}) => {
 
 /* ------------------------------------------------------------------ harness */
 
+globalThis.window = {location:{href:'https://omja-afk.github.io/gaffer/fifa18/?resume=test'}};
 const cloud = await import('../src/core/cloud.js');
 
 let failures = 0;
@@ -203,7 +212,7 @@ await throws('a URL with no key is rejected',
   async () => cloud.setCloudConfig(PROJECT, '   '), /anon key/i);
 await throws('nonsense is rejected',
   async () => cloud.setCloudConfig('not a url at all', ANON), /does not look like a URL/i);
-ok('not configured until it is', !cloud.isConfigured());
+ok('fresh browser connects to GAFFER with the public project key', cloud.cloudConfig().url === 'https://xztmgvpbumollxjvfbjl.supabase.co' && cloud.cloudConfig().anonKey.startsWith('sb_publishable_'));
 
 cloud.setCloudConfig(`${PROJECT}/`, ANON);
 ok('trailing slash trimmed', cloud.cloudConfig().url === PROJECT, cloud.cloudConfig().url);
@@ -220,6 +229,7 @@ ok('and leaves us signed out', !cloud.signedIn());
 await throws('signing in before confirming says so',
   () => cloud.signIn('me@example.com', 'hunter2hunter2'), /not confirmed/i);
 
+ok('confirmation returns to the selected edition', new URLSearchParams(server.calls.find(c=>c.path==='/auth/v1/signup').search).get('redirect_to') === 'https://omja-afk.github.io/gaffer/fifa18/');
 server.users.get('me@example.com').confirmed = true;
 await throws('a wrong password is reported plainly',
   () => cloud.signIn('me@example.com', 'nope'), /Wrong email or password/);
@@ -314,6 +324,24 @@ await cloud.signOut();
 await cloud.signIn('me@example.com', 'hunter2hunter2');
 ok('the first account does not see the second\'s',
   (await cloud.listCloudSaves()).length === 0);
+
+section('password recovery');
+await cloud.sendPasswordReset('me@example.com');
+const recoveryCall = server.calls.at(-1);
+ok('recovery email returns to the same edition', recoveryCall.path === '/auth/v1/recover'
+  && new URLSearchParams(recoveryCall.search).get('redirect_to') === 'https://omja-afk.github.io/gaffer/fifa18/');
+const recovery = 'header.' + btoa(JSON.stringify({iss: PROJECT + '/auth/v1'})) + '.signature';
+server.tokens.set(recovery, { userId: 'user_1' });
+await cloud.changeRecoveredPassword(recovery, 'updated-password');
+await cloud.signOut();
+await cloud.signIn('me@example.com', 'updated-password');
+ok('a recovery token changes the password used at next login', cloud.signedIn());
+const before = server.calls.length;
+await throws('an incomplete recovery link is rejected', () => cloud.changeRecoveredPassword('broken', 'new'), /reset link/);
+ok('no credential is sent for an unrecognized issuer', server.calls.length === before);
+cloud.clearCloudConfig();
+ok('switching back to GAFFER restores its hosted project and signs out', !cloud.signedIn()
+  && cloud.cloudConfig().url === cloud.hostedProject.url);
 
 console.log(`\n${failures ? 'FAILED' : 'PASSED'} — ${checks - failures}/${checks} checks`);
 process.exit(failures ? 1 : 0);

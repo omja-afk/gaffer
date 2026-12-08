@@ -4,11 +4,8 @@
  * ES modules off GitHub Pages with no build step, and the three endpoints this
  * needs — sign in, refresh, and CRUD on one table — are a few lines each.
  *
- * Credentials are not baked into the repo. The player pastes their own project
- * URL and anon key in Options, and they live in this browser's local storage.
- * The anon key is a public, publishable key: it is safe in a browser precisely
- * because row-level security, not the key, is what keeps saves private. The SQL
- * that sets that up is in supabase/schema.sql.
+ * The hosted game ships its publishable key. A saved custom project takes
+ * precedence. Supabase Auth and the database's owner policy protect careers.
  *
  * A career is ~540 KB of JSON, so it goes up gzipped and base64'd — about a
  * tenth of that on the wire. Browsers without CompressionStream fall back to
@@ -20,15 +17,17 @@ const SESSION_KEY = 'gaffer.cloud.session';
 
 /* ------------------------------------------------------------ configuration */
 
-let cfgCache = null;
+export const hostedProject = Object.freeze({
+  url: 'https://xztmgvpbumollxjvfbjl.supabase.co',
+  anonKey: 'sb_publishable_62EC8vNxTyoUbTA0sezTdQ_gyf61UZD',
+});
 
 export function cloudConfig() {
-  if (cfgCache) return cfgCache;
   try {
     const raw = JSON.parse(localStorage.getItem(CFG_KEY) || 'null');
-    if (raw && raw.url && raw.anonKey) cfgCache = raw;
+    if (raw && raw.url && raw.anonKey) return raw;
   } catch { /* corrupt entry behaves as "not configured" */ }
-  return cfgCache;
+  return hostedProject;
 }
 
 export const isConfigured = () => !!cloudConfig();
@@ -38,13 +37,13 @@ export function setCloudConfig(url, anonKey) {
   const clean = normaliseUrl(url);
   const key = String(anonKey || '').trim();
   if (!key) throw new Error('Paste the project\'s anon key as well.');
-  cfgCache = { url: clean, anonKey: key };
-  localStorage.setItem(CFG_KEY, JSON.stringify(cfgCache));
-  return cfgCache;
+  if (cloudConfig().url !== clean) dropSession();
+  const config = { url: clean, anonKey: key };
+  localStorage.setItem(CFG_KEY, JSON.stringify(config));
+  return config;
 }
 
 export function clearCloudConfig() {
-  cfgCache = null;
   localStorage.removeItem(CFG_KEY);
   localStorage.removeItem(SESSION_KEY);
 }
@@ -123,7 +122,7 @@ async function authPost(path, body, headers = {}) {
     body: JSON.stringify(body),
   });
   const json = await readJson(res);
-  if (!res.ok) throw new Error(authError(res.status, json));
+  if (!res.ok) throw Object.assign(new Error(authError(res.status, json)), { status: res.status });
   return json;
 }
 
@@ -132,7 +131,7 @@ async function authPost(path, body, headers = {}) {
  * no session — the caller has to say so rather than pretend it worked.
  */
 export async function signUp(email, password) {
-  const json = await authPost('signup', { email: trim(email), password });
+  const json = await authPost(emailEndpoint('signup'), { email: trim(email), password });
   if (json.access_token) {
     putSession(json);
     return { confirmed: true };
@@ -147,7 +146,28 @@ export async function signIn(email, password) {
 }
 
 export async function sendPasswordReset(email) {
-  await authPost('recover', { email: trim(email) });
+  await authPost(emailEndpoint('recover'), { email: trim(email) });
+}
+
+function emailEndpoint(path) {
+  const page = new URL('.', window.location.href);
+  return path + '?redirect_to=' + encodeURIComponent(page.href);
+}
+
+export async function changeRecoveredPassword(token, password) {
+  let issuer;
+  try {
+    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    issuer = JSON.parse(atob(payload)).iss;
+  } catch { /* An incomplete link cannot identify the project that issued it. */ }
+  const cfg = [hostedProject, cloudConfig()].find(project => issuer === project.url + '/auth/v1');
+  if (!cfg) throw new Error('Open a new password reset link from your GAFFER project.');
+  const response = await fetch(cfg.url + '/auth/v1/user', {
+    method: 'PUT',
+    headers: { apikey: cfg.anonKey, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password }),
+  });
+  if (!response.ok) throw new Error(authError(response.status, await readJson(response)));
 }
 
 export async function signOut() {
@@ -155,10 +175,10 @@ export async function signOut() {
   if (s?.accessToken) {
     // Best effort: a revoked or expired token still means we are signed out here.
     try {
-      await authPost('logout', {}, { Authorization: `Bearer ${s.accessToken}` });
+      await authPost('logout?scope=local', {}, { Authorization: `Bearer ${s.accessToken}` });
     } catch { /* ignore */ }
   }
-  dropSession();
+  if (session()?.userId === s?.userId) dropSession();
 }
 
 let refreshing = null;
@@ -172,13 +192,27 @@ async function accessToken(force = false) {
 
   // One refresh at a time: two parallel pushes would otherwise each spend the
   // refresh token, and the loser gets logged out.
-  if (!refreshing) {
-    refreshing = authPost('token?grant_type=refresh_token', { refresh_token: s.refreshToken })
-      .then((json) => putSession(json).accessToken)
-      .catch((err) => { dropSession(); throw new Error(`Your session expired. Sign in again. (${err.message})`); })
-      .finally(() => { refreshing = null; });
+  if (refreshing?.token !== s.refreshToken) {
+    const pending = { token: s.refreshToken };
+    pending.promise = authPost('token?grant_type=refresh_token', { refresh_token: s.refreshToken })
+      .then((json) => {
+        const latest = session();
+        if (latest?.userId !== s.userId) throw new Error('The signed-in account changed.');
+        return latest.refreshToken === s.refreshToken ? putSession(json).accessToken : latest.accessToken;
+      })
+      .catch((err) => {
+        const latest = session();
+        if (latest?.userId === s.userId && latest.refreshToken !== s.refreshToken) return latest.accessToken;
+        if (latest?.refreshToken === s.refreshToken && [400, 401, 403].includes(err.status)) {
+          dropSession();
+          throw new Error('Your session expired. Sign in again.');
+        }
+        throw err;
+      })
+      .finally(() => { if (refreshing === pending) refreshing = null; });
+    refreshing = pending;
   }
-  return refreshing;
+  return refreshing.promise;
 }
 
 /* ------------------------------------------------------------------- REST */
@@ -187,6 +221,7 @@ const TABLE = 'gaffer_saves';
 
 async function rest(path, { method = 'GET', body, prefer, retry = true } = {}) {
   const cfg = requireConfig();
+  const owner = session()?.userId;
   const token = await accessToken();
   const headers = {
     apikey: cfg.anonKey,
@@ -201,6 +236,7 @@ async function rest(path, { method = 'GET', body, prefer, retry = true } = {}) {
 
   if (res.status === 401 && retry) {
     // The token looked fresh but the server disagreed — refresh once, then give up.
+    if (session()?.userId !== owner || cloudConfig().url !== cfg.url) throw new Error('The signed-in account changed.');
     await accessToken(true);
     return rest(path, { method, body, prefer, retry: false });
   }
@@ -352,6 +388,10 @@ function authError(status, json) {
   }
   if (status === 422 && /already registered/i.test(m || '')) {
     return 'That email already has an account — sign in instead.';
+  }
+  if (json?.code === 'email_address_not_authorized' || json?.error_code === 'email_address_not_authorized'
+      || /email address not authorized/i.test(m || '')) {
+    return 'The Supabase mailer currently sends account emails only to project team addresses.';
   }
   if (status === 404) return 'No Supabase project answered at that URL.';
   if (status === 401) return 'That anon key was rejected by the project.';

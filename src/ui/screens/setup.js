@@ -72,7 +72,7 @@ function screen(s, draw, cb) {
         h('div', h('div.setup-mark', 'GAFFER'), h('div.setup-tag', ed.label)),
         h('div.setup-season', h('b', ed.season))),
       careerEntry(saves, cb, s, draw, ed, other),
-      cloud.isConfigured() ? cloudMenuPanel({ onLoad: cb.onLoad, redraw: draw }) : null,
+
       footer));
   }
 
@@ -152,6 +152,11 @@ function careerEntry(saves, cb, s, draw, ed, other) {
       h('div.entry-side-head',
         h('div', h('span', 'Career slots'), h('b', `${saves.length} local`)),
         h('a', { href: other.href }, `${other.label} →`)),
+      h('button.btn', { onclick: () => modal({
+        title: 'GAFFER account', size: 'narrow',
+        body: cloudMenuPanel({ onLoad: id => { closeModal(); cb.onLoad(id); } }),
+        onClose: draw,
+      }) }, icon('cloud'), cloud.signedIn() ? 'Account & cloud saves' : 'Sign in / Create account'),
       h('div.save-slots',
         saves.length ? saves.slice(0, 5).map(sv => h('div.save-slot',
           h('button.save-open',{onclick:()=>cb.onLoad(sv.id)},

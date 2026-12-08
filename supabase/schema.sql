@@ -4,6 +4,8 @@
 -- and row-level security is what keeps it private: the anon key the game ships
 -- to the browser can only ever reach rows where user_id = the signed-in user.
 
+begin;
+
 create table if not exists public.gaffer_saves (
   id          text        not null,
   user_id     uuid        not null default auth.uid()
@@ -30,6 +32,9 @@ create index if not exists gaffer_saves_recent
 
 alter table public.gaffer_saves enable row level security;
 
+revoke all privileges on public.gaffer_saves from public, anon, authenticated;
+grant select, insert, update, delete on public.gaffer_saves to authenticated;
+
 drop policy if exists "gaffer_saves are private to their owner" on public.gaffer_saves;
 create policy "gaffer_saves are private to their owner"
   on public.gaffer_saves
@@ -43,11 +48,12 @@ create policy "gaffer_saves are private to their owner"
 create or replace function public.gaffer_saves_cap()
 returns trigger
 language plpgsql
-security definer
-set search_path = public, pg_catalog
+security invoker
+set search_path = pg_catalog
 as $$
 begin
-  if tg_op = 'INSERT'
+  perform pg_advisory_xact_lock(hashtextextended(new.user_id::text, 0));
+  if not exists (select 1 from public.gaffer_saves where user_id = new.user_id and id = new.id)
      and (select count(*) from public.gaffer_saves where user_id = new.user_id) >= 40 then
     raise exception 'You already have 40 careers in the cloud. Delete one first.';
   end if;
@@ -59,3 +65,5 @@ drop trigger if exists gaffer_saves_cap_trg on public.gaffer_saves;
 create trigger gaffer_saves_cap_trg
   before insert on public.gaffer_saves
   for each row execute function public.gaffer_saves_cap();
+
+commit;

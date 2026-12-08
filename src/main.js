@@ -8,6 +8,7 @@ import { Game } from './game/world.js';
 import { loadSave, saveGame } from './game/save.js';
 import { watchForExit } from './game/cloudsync.js';
 import { App } from './ui/app.js';
+import { handleAccountLink } from './ui/screens/cloud.js';
 import { renderSetup } from './ui/screens/setup.js';
 import { toast } from './ui/components.js';
 
@@ -86,3 +87,4 @@ function launch(game, data) {
 const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 16)));
 
 start();
+handleAccountLink();

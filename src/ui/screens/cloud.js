@@ -7,6 +7,7 @@
 import { h, icon } from '../../core/dom.js';
 import { toast, modal, closeModal } from '../components.js';
 import { writeSave, saveMeta, getSettings, setSetting, listSaves } from '../../game/save.js';
+import { editionId } from '../../core/edition.js';
 import { EDITIONS } from '../../core/data.js';
 import * as cloud from '../../core/cloud.js';
 import { pushNow, syncState, syncLabel, agoText, cloudReady } from '../../game/cloudsync.js';
@@ -34,7 +35,7 @@ const chip = ({ text, kind }) => h(`span.chip${kind ? '.' + kind : ''}`,
   { style: { marginLeft: 'auto', fontWeight: 600 } }, text);
 
 function body(app, ui, draw) {
-  if (!cloud.isConfigured()) return connectForm(ui, draw);
+  if (ui.chooseProject) return connectForm(ui, draw);
   if (!cloud.signedIn()) return authForm(ui, draw);
   return account(app, ui, draw);
 }
@@ -67,6 +68,7 @@ function connectForm(ui, draw) {
         onclick: () => {
           try {
             cloud.setCloudConfig(ui.url, ui.key);
+            ui.chooseProject = false;
             ui.url = ui.key = '';
             toast('Project connected — now sign in.');
             draw();
@@ -75,7 +77,8 @@ function connectForm(ui, draw) {
           }
         },
       }, icon('cloud'), 'Connect'),
-      h('button.btn', { onclick: () => showSetupHelp() }, 'How do I set this up?')),
+      h('button.btn', { onclick: () => showSetupHelp() }, 'How do I set this up?'),
+      h('button.btn', {onclick:()=>{cloud.clearCloudConfig();ui.chooseProject=false;draw();}}, 'Use GAFFER account')),
 
     h('p.tiny.muted', { style: { marginTop: '14px', lineHeight: 1.6 } },
       'The anon key is meant to be public — it is what every Supabase browser app '
@@ -124,12 +127,12 @@ function showSetupHelp() {
 
 function authForm(ui, draw) {
   const emailInput = h('input.input', {
-    type: 'email', placeholder: 'you@example.com', value: ui.email, autocomplete: 'username',
+    type: 'email', placeholder: 'you@example.com', value: ui.email, autocomplete: 'username', 'aria-label': 'Email',
     oninput: (e) => { ui.email = e.target.value; },
   });
   const pwInput = h('input.input', {
     type: 'password', placeholder: 'password', value: ui.password,
-    autocomplete: 'current-password',
+    autocomplete: 'current-password', 'aria-label': 'Password',
     oninput: (e) => { ui.password = e.target.value; },
     onkeydown: (e) => { if (e.key === 'Enter') go(false); },
   });
@@ -137,6 +140,7 @@ function authForm(ui, draw) {
   const setBusy = (what) => { ui.busy = what; draw(); };
 
   async function go(creating) {
+    if (ui.busy) return;
     if (!ui.email.trim() || !ui.password) {
       toast('Enter an email and a password.', 'warn');
       return;
@@ -170,7 +174,9 @@ function authForm(ui, draw) {
 
   return h('div.panel-body',
     h('p.tiny.dim', { style: { marginBottom: '12px' } },
-      `Connected to ${short(cloud.cloudConfig().url)}. Sign in to sync careers.`),
+      cloud.cloudConfig().url === cloud.hostedProject.url
+        ? 'Sign in to save and restore your careers across devices. New account confirmations and password-reset emails are currently available to project team members only.'
+        : 'Connected to ' + short(cloud.cloudConfig().url) + '.'),
     h('div.field', h('label', 'Email'), emailInput),
     h('div.field', { style: { marginTop: '10px' } }, h('label', 'Password'), pwInput),
     h('div', { style: { display: 'flex', gap: '8px', marginTop: '14px', flexWrap: 'wrap' } },
@@ -183,13 +189,13 @@ function authForm(ui, draw) {
           if (!ui.email.trim()) { toast('Enter your email first.', 'warn'); return; }
           try {
             await cloud.sendPasswordReset(ui.email);
-            toast('Password reset email sent.');
+            toast('If your account can receive a reset email, check your inbox.');
           } catch (err) { toast(String(err.message || err), 'bad'); }
         },
       }, 'Reset password'),
       h('span.grow'),
       h('button.btn.sm.danger', {
-        onclick: () => { cloud.clearCloudConfig(); toast('Project disconnected'); draw(); },
+        onclick: () => { ui.chooseProject=true; draw(); },
       }, 'Use another project')));
 }
 
@@ -202,7 +208,7 @@ function account(app, ui, draw) {
 
   if (!ui.loaded) {
     ui.loaded = true;
-    refreshRows(ui, draw);
+    queueMicrotask(() => refreshRows(ui, draw));
   }
 
   return h('div.panel-body',
@@ -252,12 +258,17 @@ function account(app, ui, draw) {
 const kb = (b) => `${Math.max(1, Math.round(b / 1024))} KB`;
 
 async function refreshRows(ui, draw, loud = false) {
+  const owner = cloud.session()?.userId;
+  if (!owner) return;
   ui.rows = 'loading';
   draw();
   try {
-    ui.rows = await cloud.listCloudSaves();
+    const rows = await cloud.listCloudSaves();
+    if (cloud.session()?.userId !== owner) return;
+    ui.rows = rows.filter(row => row.edition === editionId());
     if (loud) toast(`${ui.rows.length} career${ui.rows.length === 1 ? '' : 's'} in the cloud`);
   } catch (err) {
+    if (cloud.session()?.userId !== owner) { draw(); return; }
     ui.rows = { error: String(err.message || err) };
   }
   draw();
@@ -306,6 +317,9 @@ function downloadInto(row, after, onReady) {
   const run = async () => {
     try {
       const save = await cloud.pullSave(row.id);
+      if (save.id !== row.id || save.edition !== editionId()) {
+        throw new Error('This cloud slot does not match the selected career and edition.');
+      }
       writeSave(save, { club: row.club, season: row.season });
       toast(`${row.club} downloaded`);
       after?.();
@@ -340,7 +354,7 @@ function downloadInto(row, after, onReady) {
  * The main-menu version: the point of cloud saves is sitting down at a machine
  * with no local careers on it, so they have to be reachable before a game loads.
  */
-export function cloudMenuPanel({ onLoad, redraw }) {
+export function cloudMenuPanel({ onLoad }) {
   const host = h('div.panel', { style: { marginBottom: '22px' } });
   const ui = { rows: null, loaded: false, email: '', password: '', url: '', key: '', busy: '' };
 
@@ -350,10 +364,10 @@ export function cloudMenuPanel({ onLoad, redraw }) {
       cloud.signedIn() ? chip({ text: cloud.accountEmail(), kind: 'good' })
         : cloud.isConfigured() ? chip({ text: 'Signed out', kind: 'warn' }) : null));
 
-    if (!cloud.isConfigured()) { host.append(connectForm(ui, draw)); return; }
+    if (ui.chooseProject) { host.append(connectForm(ui, draw)); return; }
     if (!cloud.signedIn()) { host.append(authForm(ui, draw)); return; }
 
-    if (!ui.loaded) { ui.loaded = true; refreshRows(ui, draw); }
+    if (!ui.loaded) { ui.loaded = true; queueMicrotask(() => refreshRows(ui, draw)); }
 
     host.append(h('div.panel-body',
       h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px',
@@ -364,24 +378,24 @@ export function cloudMenuPanel({ onLoad, redraw }) {
         h('button.btn.sm', {
           onclick: async () => { await cloud.signOut(); ui.loaded = false; ui.rows = null; draw(); },
         }, 'Sign out')),
-      menuRows(ui, draw, onLoad, redraw)));
+      menuRows(ui, draw, onLoad)));
   };
 
   draw();
   return host;
 }
 
-function menuRows(ui, draw, onLoad, redraw) {
+function menuRows(ui, draw, onLoad) {
   if (ui.rows === 'loading') return h('div.empty.tiny', 'Reading your cloud saves…');
   if (!ui.rows) return h('div.empty.tiny', '—');
   if (ui.rows.error) return h('div.empty.tiny', { style: { color: 'var(--red)' } }, ui.rows.error);
-  if (!ui.rows.length) return h('div.empty.tiny', 'No careers uploaded from any machine yet.');
+  if (!ui.rows.length) return h('div.empty.tiny', 'No cloud careers for this edition yet.');
 
   const localIds = new Set(listSaves().map((s) => s.id));
   return h('div', ui.rows.map((r) => cloudRow(r, {
     current: false,
     loadLabel: localIds.has(r.id) ? 'Download' : 'Download & play',
-    onDownload: () => downloadInto(r, () => { refreshRows(ui, draw); redraw?.(); },
+    onDownload: () => downloadInto(r, () => refreshRows(ui, draw),
       (id) => onLoad?.(id)),
     onDelete: async () => {
       try { await cloud.deleteCloudSave(r.id); toast('Removed from the cloud'); }
@@ -392,3 +406,37 @@ function menuRows(ui, draw, onLoad, redraw) {
 }
 
 export { cloudReady };
+
+export function handleAccountLink() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  if (!params.has('access_token') && !params.has('error_description')) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (params.has('error_description')) {
+    toast(params.get('error_description'), 'bad');
+    return;
+  }
+  if (params.get('type') !== 'recovery') {
+    toast('Email confirmed. Sign in to your GAFFER account.');
+    return;
+  }
+  const password = h('input.input', {
+    type: 'password', autocomplete: 'new-password', 'aria-label': 'New password',
+  });
+  const message = h('p', { role: 'status' });
+  const submit = h('button.btn.pri', { onclick: async () => {
+    if (!password.value) { message.textContent = 'Enter a new password.'; return; }
+    submit.disabled = true;
+    try {
+      await cloud.changeRecoveredPassword(params.get('access_token'), password.value);
+      closeModal();
+      toast('Password updated. Sign in with your new password.');
+    } catch (err) {
+      message.textContent = err.message;
+      submit.disabled = false;
+    }
+  } }, 'Update password');
+  modal({
+    title: 'Reset your GAFFER password', size: 'narrow',
+    body: h('div', h('label.field', 'New password', password), message), actions: [submit],
+  });
+}
