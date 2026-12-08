@@ -8,7 +8,7 @@ import { h, icon } from '../../core/dom.js';
 import { money, wage, ovrClass, pct, posGroup } from '../../core/fmt.js';
 import { ATTR_GROUPS, ATTR_LABELS, photoCredits } from '../../core/data.js';
 import { attrValue } from '../../game/development.js';
-import { portrait, flag, crest, ovrPill, posPill, meter, modal, closeModal, toast, subTabs, sixValues, ratingWord, matchRatingColour }
+import { portrait, associationBadge, crest, ovrPill, posPill, meter, modal, closeModal, toast, subTabs, sixValues, ratingWord, matchRatingColour }
   from '../components.js';
 import { avgRating, happiness, renewalDemand, TRAINING, contractExpiring,
          ovrBreakdown, formLabel, moraleLabel, sharpnessLabel, conditionLabel,
@@ -110,7 +110,7 @@ function card(app, p, club) {
         h('div.meta',
           posPill(p.pos),role?h('span.chip',role.name):null,
           ...(p.alt || []).map((a) => h('span.chip.tiny', a)),
-          h('span.chip', flag(p.nat, g.data, 16), p.nat),
+          h('span.chip', associationBadge(g.data,p.nat,24), p.nat),
           h('span.chip', `${ps?.age ?? p.age} years`),
           !p.youth && g.data.photos[p.id] ? h('a.chip', {
             href:photoCredits(g.data.photos[p.id]), target:'_blank', rel:'noopener',

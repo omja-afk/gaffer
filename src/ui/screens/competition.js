@@ -3,7 +3,7 @@ import { europeanTable, cupFixtures } from '../../game/europe.js';
 
 import { h, icon } from '../../core/dom.js';
 import { fmtDate, ordinal } from '../../core/fmt.js';
-import { crest, formRun, panel, pageHead, statStrip } from '../components.js';
+import { competitionBadge, crest, formRun, panel, pageHead, statStrip } from '../components.js';
 import { standings, entriesOn, cupRoundName } from '../../game/season.js';
 
 /* ----------------------------------------------------------------- table */
@@ -14,7 +14,7 @@ export function renderTable(app) {
   const cups=Object.values(g.save.cups).filter(c => c.europe);
   const selected=cups.find(c => c.id===app.tableCup);
   const tabs=h('div.subtabs',...[[null,g.league.name],...cups.map(c=>[c.id,c.name])].map(([id,label]) =>
-    h('button.subtab'+((selected?.id || null)===id ? '.on' : ''),{onclick:() => {app.tableCup=id; app.cupViewRound=null; app.refresh();}},label)));
+    h('button.subtab'+((selected?.id || null)===id ? '.on' : ''),{onclick:() => {app.tableCup=id; app.cupViewRound=null; app.refresh();}},competitionBadge(g.data,label,20),label)));
   if (selected) return europeanScreen(app,selected,tabs);
   const rows = standings(g.save.table);
   const size = rows.length;
@@ -63,7 +63,7 @@ export function renderTable(app) {
     })));
 
   return h('div',
-    pageHead(g.league.name, `${g.seasonLabel} · ${size} clubs`), tabs,
+    pageHead(h('span.competition-label',competitionBadge(g.data,g.league.name,32),g.league.name), `${g.seasonLabel} · ${size} clubs`), tabs,
 
     (() => {
       const mine = g.save.table[me];
@@ -170,7 +170,7 @@ function europeanScreen(app,cup,tabs) {
     h('b',t.played ? t.homeGoals+'–'+t.awayGoals : 'v'),h('span',club(t.away).name),
     t.aggregate ? h('small.euro-verdict',(t.neutral?'Final':'Agg. '+t.aggregate.join('–'))+
       (t.extraTime?' · aet':'')+(t.shootout?' · pens '+t.shootout.join('–'):'')+' · '+club(t.winner).name) : null));
-  return h('div',pageHead(cup.name,g.seasonLabel),tabs,
+  return h('div',pageHead(h('span.competition-label',competitionBadge(g.data,cup.name,32),cup.name),g.seasonLabel),tabs,
     h('p.euro-rules',summer?'Two legs decide each qualifying tie. '+(cup.classic?'Away goals apply before extra time.':'A level aggregate goes to extra time and penalties.') : rules),cup.winner ? h('h2','Winners · '+club(cup.winner).name) : null,
     h('div.euro-layout',h('div.grid',summer ? panel('Direct entrants', h('div.panel-body',h('p','The main draw follows the qualifying play-offs.'),cup.directEntries.map(id=>h('span.euro-team',crest(club(id),18),club(id).name)))) : tables),panel('Fixtures & results',h('div.panel-body',draw,
       ties.length ? ties : h('p.dim','Opponents are confirmed after the preceding round.')))));

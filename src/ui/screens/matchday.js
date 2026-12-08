@@ -9,7 +9,7 @@ import { crowd, sound, mix, audioGesture } from '../../core/audio.js';
  * touchline decisions — substitutions and a change of shape while it is happening. */
 
 import { h, icon, clear, mount } from '../../core/dom.js';
-import { crest, portrait, ovrPill, posPill, meter, modal, closeModal, toast,
+import { competitionBadge, crest, portrait, ovrPill, posPill, meter, modal, closeModal, toast,
          performanceList, performanceHeader, matchRatingColour } from '../components.js';
 import { FORMATIONS, fitRating, shapeOf } from '../../game/tactics.js';
 import { getSettings, setSetting } from '../../game/save.js';
@@ -65,7 +65,7 @@ export function renderMatchday(app) {
     h('div',h('strong',club.name),scorers[side]));
   const scoreBar = h('div.md-score.broadcast',
     h('div.broadcast-board',team(homeClub,'home'),h('div.broadcast-centre',
-      h('small',pm.competition),h('div',hGoals,' – ',aGoals),clock),team(awayClub,'away')),
+      h('small.competition-label',competitionBadge(g.data,pm.competition,18),pm.competition),h('div',hGoals,' – ',aGoals),clock),team(awayClub,'away')),
     h('div.broadcast-tools',ticker,
     h('button.btn.sm', { 'aria-pressed':String(!settings.muted), onclick:(e) => {
       const muted = !getSettings().muted;

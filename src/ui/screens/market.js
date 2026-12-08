@@ -6,7 +6,7 @@ import { fitRating,shapeOf } from '../../game/tactics.js';
 import { h, icon, clear } from '../../core/dom.js';
 import { divisionCountries } from '../../core/flags.js';
 import { searchName, money, moneyFull, wage, fmtDate, ordinal, posGroup } from '../../core/fmt.js';
-import { portrait, flag, crest, ovrPill, posPill, dataTable, panel, pageHead,
+import { competitionBadge, associationBadge, portrait, flag, crest, ovrPill, posPill, dataTable, panel, pageHead,
          toast, modal, closeModal, meter, statusChip, fcCard, statStrip, subTabs }
   from '../components.js';
 import { approachButton } from './purchase.js';
@@ -272,12 +272,12 @@ function searchTab(app) {
         h('select.input', { onchange: (e) => { f.pos = e.target.value; apply(); } },
           h('option', { value: '' }, 'Any'),
           POSITIONS.map((p) => h('option', { value: p, selected: f.pos === p }, p)))),
-      h('div.field', h('label', {htmlFor:'scout-league'}, 'League', leagueNation && flag(leagueNation,g.data)),
+      h('div.field', h('label', {htmlFor:'scout-league'}, 'League', f.league && competitionBadge(g.data,f.league,18), leagueNation && flag(leagueNation,g.data)),
         h('select.input#scout-league', { onchange: (e) => { f.league = e.target.value; apply(); } },
           h('option', { value: '' }, 'All leagues'),
           g.data.leagues.filter((l) => l.playable).map((l) =>
             h('option', { value: l.name, selected: f.league === l.name }, l.name)))),
-      h('div.field', h('label', {htmlFor:'scout-nation'}, 'Nationality', f.nation && flag(f.nation,g.data)),
+      h('div.field', h('label', {htmlFor:'scout-nation'}, 'Nationality', f.nation && flag(f.nation,g.data), f.nation && associationBadge(g.data,f.nation,18)),
         h('select.input#scout-nation', { onchange: (e) => { f.nation = e.target.value; apply(); } },
           h('option', { value: '' }, 'Any nation'),
           [...new Set(g.data.players.map((p) => p.nat))].sort().map((n) =>

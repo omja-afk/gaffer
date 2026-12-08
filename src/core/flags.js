@@ -178,8 +178,9 @@ const countries = {
 };
 
 const codes = new Map(Object.entries(countries).flatMap(([code,names]) => names.map(name => [name,code])));
+export const countryCode = nation => codes.get(nation);
 export function flagImage(nation) {
-  const code = codes.get(nation);
+  const code = countryCode(nation);
   return code ? new URL('../../assets/media/flags/'+code+'.webp',import.meta.url).href : null;
 }
 

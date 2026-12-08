@@ -6,7 +6,7 @@ import { setSetting } from '../../game/save.js';
 
 import { h, icon, mount } from '../../core/dom.js';
 import { money,fmtDate,ordinal } from '../../core/fmt.js';
-import { crest, flag, portrait, starRow, toast, modal, closeModal } from '../components.js';
+import { competitionBadge, associationBadge, crest, flag, portrait, starRow, toast, modal, closeModal } from '../components.js';
 import { EDITIONS, loadEdition } from '../../core/data.js';
 import { editionId as pageEdition, edition, otherEdition } from '../../core/edition.js';
 import { listSaves, loadSave, deleteSave, importSave } from '../../game/save.js';
@@ -195,8 +195,8 @@ function leagueStep(s, draw) {
     h('div.league-groups', ...['Top five','Europe','Americas','Asia and Oceania'].map(region=>{
       const group=leagues.filter(l=>divisionRegion(l)===region);
       return group.length>0 && h('section',h('h3',region),h('div.league-picks',group.map(l=>h('button.pick',{onclick:()=>{s.leagueId=l.id;s.clubId=null;s.step=2;draw();}},
-        divisionCountries[l.id] ? flag(divisionCountries[l.id],s.data,24) : icon('shield',23),
-        h('span',h('b',l.name),h('small',l.size+' clubs · '+l.avgOvr+' average')),starRow(Math.min(99,l.avgOvr*1.15))))));
+        competitionBadge(s.data,l.name,34),
+        h('span',h('b',l.name),h('small',divisionCountries[l.id] && flag(divisionCountries[l.id],s.data,14),l.size+' clubs · '+l.avgOvr+' average')),starRow(Math.min(99,l.avgOvr*1.15))))));
     })));
 }
 
@@ -237,7 +237,7 @@ function managerStep(s, draw, cb) {
   const squad = (s.data.byClub.get(s.clubId) || []).slice(0, 5);
 
   const nations=[...new Set(s.data.players.map(p=>p.nat).filter(Boolean))].sort();
-  const natFlag=h('span',flag(s.nationality,s.data,24));
+  const natFlag=h('span.nation-identity',associationBadge(s.data,s.nationality,28),flag(s.nationality,s.data,16));
   const nameInput = h('input.input', {
     'aria-label':'Manager name',placeholder: 'Your name', value: s.managerName,
     oninput: (e) => { s.managerName = e.target.value; },
@@ -267,7 +267,7 @@ function managerStep(s, draw, cb) {
       h('div.panel', h('h3', 'Your details'),
         h('div.panel-body',
           appearanceEditor(s),h('label.field','Manager name',nameInput),
-          h('label.field','Nationality',h('span.nation-picker',natFlag,h('input.input',{list:'manager-nations',value:s.nationality,oninput:e=>{s.nationality=e.target.value;natFlag.replaceChildren(flag(s.nationality,s.data,24));}})),h('datalist#manager-nations',nations.map(n=>h('option',{value:n})))),
+          h('label.field','Nationality',h('span.nation-picker',natFlag,h('input.input',{list:'manager-nations',value:s.nationality,oninput:e=>{s.nationality=e.target.value;natFlag.replaceChildren(associationBadge(s.data,s.nationality,28),flag(s.nationality,s.data,16));}})),h('datalist#manager-nations',nations.map(n=>h('option',{value:n})))),
           h('label.field','Coaching philosophy',h('select.input',{onchange:e=>{s.philosophy=e.target.value;}},
             ['Balanced','Counter','Possession'].map(v=>h('option',{selected:s.philosophy===v},v)))))),
       h('div.panel', h('h3', 'Difficulty'),

@@ -48,7 +48,7 @@ export const ATTR_GROUPS = [
 
 /* Bumped whenever tools/build_data.py changes what it writes. Without it a browser
  * that has the old data files cached keeps using them after a redeploy. */
-export const DATA_VERSION = '20';
+export const DATA_VERSION = '21';
 
 const cache = new Map();
 
@@ -119,6 +119,15 @@ export async function loadEdition(editionId, onProgress) {
     c.leagueId = [...leagueById.values()].find((l) => l.name === c.league)?.id || null;
   }
 
+  const competitionArt = new Map();
+  const competitionKeys = media.competitions || {};
+  for (const league of meta.leagues) {
+    if (competitionKeys[league.id]) competitionArt.set(league.name, competitionKeys[league.id]);
+  }
+  for (const [id, name] of Object.entries({ucl:'Champions League', uel:'Europa League', uecl:'Conference League'})) {
+    if (competitionKeys[id]) competitionArt.set(name, competitionKeys[id]);
+  }
+
   const ed = EDITIONS.find((e) => e.id === editionId);
   const data = {
     id: editionId,
@@ -128,7 +137,7 @@ export async function loadEdition(editionId, onProgress) {
     players, byId,
     clubs, clubById, byClub,
     leagues: meta.leagues, leagueById,
-    photos:media.players,
+    photos:media.players, competitionArt, associations:media.associations || {},
   };
   addEuropeanVisitors(data);
   for (const club of clubById.values()) {

@@ -167,7 +167,19 @@ async function mediaScreens(data) {
   g.save.momentSeen=g.save.moments?.at(-1)?.id || 0;
   const app=new App(root,g,data);
   setSetting('portraits',true);
-  app.go('hub');closeModal();app.go('squad');
+  app.go('hub');closeModal();
+  const hubBadge=root.querySelector('.league-symbol img.archive-badge');
+  await hubBadge.decode();
+  check(hubBadge.naturalWidth>0 && hubBadge.title===g.league.name,'Touchline displays the managed league logo');
+  app.go('table');
+  const cupTab=[...root.querySelectorAll('.subtabs button')].find(b=>b.textContent==='Champions League');
+  cupTab.click();
+  const cupLogo=root.querySelector('h1 img.archive-badge');await cupLogo.decode();
+  check(cupLogo.title==='Champions League','European standings display the selected competition logo');
+  cupLogo.dispatchEvent(new Event('error'));
+  check(root.querySelector('h1').textContent==='Champions League' && !!root.querySelector('h1 svg'),
+    'The competition title stays readable when its logo fails to load');
+  app.go('squad');
   const squadPhotos=[...root.querySelectorAll('.sq-slot .fc img.portrait')];
   check(squadPhotos.length>0,'Squad displays archived player photos');
   await Promise.all(squadPhotos.map(img=>{img.loading='eager';return img.decode();}));
@@ -180,11 +192,27 @@ async function mediaScreens(data) {
   ];
   for (const [selector,value] of flags) {
     apply(root.querySelector(selector),value,'change');
-    const img=root.querySelector('label[for="'+selector.slice(1)+'"] img');
+    const label=root.querySelector('label[for="'+selector.slice(1)+'"]');
+    const mark=label.querySelector('img.archive-badge');await mark.decode();
+    check(mark.title===(selector==='#scout-league'?value:value+' national team') && mark.naturalWidth>0,'Recruitment displays the selected emblem for '+selector);
+    const img=label.querySelector('img.local-flag');
     await img.decode();
     check(img.src.endsWith('/gb-eng.webp') && img.naturalWidth>0,'England flag loads for '+selector);
+    if (selector==='#scout-nation') {
+      mark.dispatchEvent(new Event('error'));
+      check(!label.querySelector('img.archive-badge') && img.naturalWidth>0 && root.querySelector(selector).value==='England',
+        'The selected country stays identifiable when its team emblem fails to load');
+    }
     apply(root.querySelector(selector),'','change');
   }
+  const signingName=contemporary?'Calvin Ramsay':'Jonathan Spector';
+  apply(root.querySelector('[placeholder="Search players…"]'),signingName,'input');
+  await pause(350);
+  const signing=data.players.find(player=>player.fullName===signingName);
+  const signingPhoto=root.querySelector('.recruit-art img.portrait');
+  await signingPhoto.decode();
+  check(signingPhoto.dataset.art===data.photos[signing.id] && signingPhoto.naturalWidth>0,
+    'Recruitment loads the credited photograph of '+signingName);
   if (contemporary) {
     // Recruitment excludes the managed club's own players.
     const arsenal=data.clubs.find(c=>c.name==='Arsenal');
@@ -495,8 +523,10 @@ async function run() {
     dossierPhoto.alt===root.querySelector('.recruit-name h2').textContent,'Recruitment loads the selected player’s local photograph in the results and scout report');
   const likeness=dossierPhoto.parentElement;
   dossierPhoto.dispatchEvent(new Event('error'));
-  check(!likeness.querySelector('img') && !likeness.classList.contains('has-photo') && !!likeness.querySelector('.kit-monogram'),
-    'A failed player photograph reveals the team shirt');
+  const shirtBadge=likeness.querySelector('.kit-monogram img.shirt-badge');
+  await shirtBadge.decode();
+  check(!likeness.querySelector('img.portrait') && !likeness.classList.contains('has-photo') && shirtBadge.naturalWidth>0,
+    'A failed player photograph reveals the shirt and a locally archived team crest');
   setSetting('portraits',previousPortraits);
   app.refresh();
   check(![...root.querySelectorAll('img')].some(img=>/\.ea\.com\//.test(img.src)),'Recruitment uses local media');

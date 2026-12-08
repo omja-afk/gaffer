@@ -2,7 +2,7 @@
 
 import { h, icon, clear } from '../core/dom.js';
 import { ovrClass, posGroup, money, initials, shortName } from '../core/fmt.js';
-import { flagImage } from '../core/flags.js';
+import { countryCode, flagImage } from '../core/flags.js';
 import { archiveImage } from '../core/data.js';
 import { getSettings } from '../game/save.js';
 
@@ -41,17 +41,55 @@ export function crest(club, size = 32) {
   return wrap;
 }
 
+function badgeImage(src, title, size, fallback) {
+  if (!src || !getSettings().crests) return fallback();
+  return h('img.archive-badge', {src, alt:'', title, width:size, height:size,
+    decoding:'async', onerror:e=>e.currentTarget.replaceWith(fallback())});
+}
+
+const domesticCups = new Set(['The National Cup','Copa del Campeonato','Coppa Nazionale','Nationalpokal','Coupe Nationale','Domestic Cup']);
+const cupArtwork = new URL('../../assets/brand/domestic-cup.svg',import.meta.url).href;
+const preseasonArtwork = new URL('../../assets/brand/preseason.svg',import.meta.url).href;
+
+export function competitionBadge(data, competition, size = 24) {
+  const name=(competition || '').split(' · ')[0];
+  const fallback=()=>icon(name.toLowerCase().includes('friendly') ? 'ball' : 'trophy',size);
+  const key=data.competitionArt?.get(name);
+  const src=key ? archiveImage(key) : domesticCups.has(name) ? cupArtwork :
+    name==='Pre-season friendly' ? preseasonArtwork : null;
+  return badgeImage(src,name,size,fallback);
+}
+
+export function associationBadge(data, nation, size = 24) {
+  const key=data.associations?.[countryCode(nation)];
+  return badgeImage(key && archiveImage(key),nation+' national team',size,
+    ()=>document.createDocumentFragment());
+}
+
 /* -------------------------------------------------------------- portrait */
 
 /** Photographs are bundled and keyed by player identity. A kit and monogram
  * also identify a player offline or when no photograph is archived. */
 export function portrait(player, size = 44, data = null) {
   const fill = size === 'fill';
+  const clubId = player?.live && 'clubId' in player.live ? player.live.clubId : player?.clubId;
+  const club = data?.clubById.get(clubId);
+  const shirt = h('span.kit-monogram', initials(player?.name || '–'));
   const box = h('div.portrait.player-likeness', {
     title:player?.name, style:{width:fill?'100%':size+'px',height:fill?'100%':size+'px',
-      '--jersey':data?.clubById.get(player?.live?.clubId ?? player?.clubId)?.colours?.[0] || '#345966'}
-  },h('span.kit-monogram', initials(player?.name || '–')));
-  if(!getSettings().portraits || player?.youth || !data?.photos?.[player.id]) return box;
+      '--jersey':club?.colours?.[0] || '#345966'}
+  },shirt);
+  const showShirt = () => {
+    if (!getSettings().crests) return;
+    const association = data?.associations?.[countryCode(player?.nat)];
+    const src = club?.crest || (association && archiveImage(association));
+    if (src) shirt.append(h('img.shirt-badge', {src,alt:'',title:club?.name || player.nat,
+      loading:'lazy',decoding:'async',onerror:e=>e.currentTarget.remove()}));
+  };
+  if(!getSettings().portraits || player?.youth || !data?.photos?.[player.id]) {
+    showShirt();
+    return box;
+  }
   const photo = data.photos[player.id];
   if(photo.startsWith('action/')) box.classList.add('match-photo');
   const img=h('img.portrait',{alt:player.name,loading:'lazy',decoding:'async',
@@ -59,6 +97,7 @@ export function portrait(player, size = 44, data = null) {
     onload:()=>box.classList.add('has-photo'),onerror:e=>{
       box.classList.remove('has-photo');
       e.currentTarget.remove();
+      showShirt();
     }});
   img.src=archiveImage(photo);
   box.append(img);

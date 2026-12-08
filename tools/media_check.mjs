@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { archiveImage, loadEdition } from '../src/core/data.js';
 
-import { flagImage, divisionCountries } from '../src/core/flags.js';
+import { flagImage, countryCode, divisionCountries } from '../src/core/flags.js';
 
 const catalog = new URL('../assets/media/catalog/', import.meta.url);
 globalThis.fetch = async url => ({ok:true, json:async () => JSON.parse(await readFile(new URL(url),'utf8'))});
@@ -53,6 +53,24 @@ for (const edition of ['fc27','fifa18']) {
     countries.add(divisionCountries[l.id]);
   }
   if (edition==='fc27') assert.match(credits.get(data.photos[277954])?.page || '', /Kenan_Y%C4%B1ld%C4%B1z/);
+  for (const league of data.leagues) {
+    const art=data.competitionArt.get(league.name);
+    assert.ok(art,edition+' missing league logo: '+league.name);
+    await artwork(art);
+  }
+  const european=['Champions League','Europa League'];
+  if (edition==='fc27') european.push('Conference League');
+  for (const name of european) await artwork(data.competitionArt.get(name));
+  const nations=new Set(data.players.map(p=>p.nat).filter(Boolean));
+  for (const nation of nations) {
+    const art=data.associations[countryCode(nation)];
+    assert.ok(art,'Missing national team emblem: '+nation);
+    await artwork(art);
+  }
+  for (const art of Object.values(data.associations)) await artwork(art);
+  assert.match(credits.get(data.associations[countryCode('England')]).name,/England National Team/i);
+  assert.match(credits.get(data.associations[countryCode('Russia')]).name,/Russia National Team/i);
+  console.log('League and European competition logos: '+data.competitionArt.size+' · national-team emblems: '+Object.keys(data.associations).length);
   const priority = data.clubs.filter(c => ['Premier League','English Premier League'].includes(c.league) || c.name === 'Leicester City');
   for (const club of priority) assert.ok(club.crest,club.name + ' lacks a crest');
   const foxes = priority.find(c => c.name === 'Leicester City');
