@@ -40,7 +40,7 @@ window.fetch = async (url, opts = {}) => {
   const endpoint = new URL(url);
   if (!endpoint.pathname.endsWith('/gaffer_saves')) throw Error('Unexpected test endpoint');
   if (opts.body) {
-    if (rejectWrites) return new Response('{}', {status:503});
+    if (rejectWrites) { rejectedWrites++; return new Response('{}', {status:503}); }
     const row = JSON.parse(opts.body);
     rows.set(row.id, row);
     return Response.json([{updated_at:row.updated_at}]);
@@ -48,7 +48,7 @@ window.fetch = async (url, opts = {}) => {
   const id = endpoint.searchParams.get('id')?.slice(3);
   return Response.json(id ? [rows.get(id)].filter(Boolean) : [...rows.values()]);
 };
-let rejectWrites = false;
+let rejectWrites = false, rejectedWrites = 0;
 Object.defineProperty(window, 'localStorage', { value: { getItem: () => null, setItem: () => { throw Error('Unexpected local write'); } } });
 let copies = 0;
 Object.defineProperty(navigator,'clipboard',{value:{writeText:async () => { copies++; },write:async () => { copies++; }}});
@@ -315,7 +315,7 @@ async function run() {
   check(!!nation && !!document.getElementById('manager-nations') && !!root.querySelector('.appearance-editor .coach-art'),'Manager setup provides searchable countries and an outfit preview');
   rejectWrites=true;
   app.render();
-  await until(() => !app.savingMoment && !game.save.momentSeen);
+  await until(() => rejectedWrites > 0 && !app.savingMoment);
   check(!document.querySelector('.career-film') && !game.save.momentSeen,'A failed save holds back the presentation and preserves its place');
   rejectWrites=false;
   app.refresh();await until(() => document.querySelector('.career-film[data-kind=appointment]'));
