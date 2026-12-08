@@ -399,7 +399,7 @@ export class App {
           + `Final record: ${this.game.save.manager.record.w}W `
           + `${this.game.save.manager.record.d}D ${this.game.save.manager.record.l}L.`),
         h('p.dim', 'Start a fresh career from the main menu.')),
-      actions: [h('button.btn.pri', { onclick: async () => { try { await saveNow(this.game); location.reload(); } catch (err) { toast(err.message, 'bad'); } } }, 'Back to the menu')],
+      actions: [h('button.btn.pri', { onclick: async () => { try { await saveNow(this.game); location.assign('?play=enter'); } catch (err) { toast(err.message, 'bad'); } } }, 'Back to the menu')],
     });
   }
 }

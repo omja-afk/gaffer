@@ -1,3 +1,4 @@
+import {overloadChoices} from '../../game/overload.js';
 import {h} from '../../core/dom.js';
 import {crest} from '../components.js';
 import {shapeOf,formationOf} from '../../game/tactics.js';
@@ -87,6 +88,7 @@ function readouts(skills,id) {
 export function gamePlanDesk(app,liveSide=null,onApply=null) {
   const g=app.game, saved=g.save.tactics, t=liveSide?.tactics || saved;
   const start=readGamePlan(t);
+  let appliedPattern=t.overload || 'off', pattern=appliedPattern;
   const matches=(a,b)=>Object.keys(a).every(key=>a[key]===b[key]);
   const known=values=>GAME_PLANS.find(p=>matches(values,p.values))?.id || 'custom';
   let values={...start}, selected=known(values), section=0, applied={...start}, confirmed=false;
@@ -95,7 +97,7 @@ export function gamePlanDesk(app,liveSide=null,onApply=null) {
   const skills=executionProfile(available,t);
   const host=h('section.plan-desk',{'aria-label':'Team tactics'});
   const draw=focus=>{
-    const active=GAME_PLANS.find(p=>p.id===selected), dirty=!matches(values,applied);
+    const active=GAME_PLANS.find(p=>p.id===selected), dirty=!matches(values,applied) || pattern!==appliedPattern;
     const choose=id=>{
       if(selected==='custom')custom={...values};
       selected=id;values={...(GAME_PLANS.find(p=>p.id===id)?.values || custom)};confirmed=false;draw('preset-'+id);
@@ -117,9 +119,9 @@ export function gamePlanDesk(app,liveSide=null,onApply=null) {
     };
     const apply=()=>{
       for(const target of new Set([saved,t])){
-        writeGamePlan(target,values);target.gamePlan=selected;target.preset=null;target.customInstructions={...custom};
+        target.overload=pattern;writeGamePlan(target,values);target.gamePlan=selected;target.preset=null;target.customInstructions={...custom};
       }
-      applied={...values};confirmed=true;app.autosave();onApply?.();draw('preset-'+selected);
+      appliedPattern=pattern;applied={...values};confirmed=true;app.autosave();onApply?.();draw('preset-'+selected);
     };
     const tabs=PLAN_GROUPS.map(([label,rows],i)=>h('div.plan-group'+(section===i?'.open':''),
       h('button.plan-group-head',{'aria-expanded':String(section===i),'data-action':'group-'+i,onclick:()=>{section=i;draw('group-'+i);}},
@@ -131,11 +133,14 @@ export function gamePlanDesk(app,liveSide=null,onApply=null) {
         h('nav.plan-rail',{'aria-label':'Tactical presets'},h('h2','Presets'),GAME_PLANS.map(p=>preset(p.id,p.name)),preset('custom','Custom')),
         h('section.plan-console',h('header.plan-console-head',h('small','Instructions'),h('h2',active?.name || 'Custom')),
           h('div.plan-accordion',tabs),
+          h('label.pattern-choice','Attacking pattern',h('select.input',{'aria-label':'Attacking pattern',onchange:e=>{
+            pattern=e.target.value; confirmed=false; draw();
+          }},overloadChoices.map(([id,label])=>h('option',{value:id,selected:id===pattern},label)))),
           h('p.plan-note',active?.note || 'Adjust how the team builds, attacks and defends with the current XI.')),
         h('section.plan-preview',h('header',h('h2','Tactical preview'),h('span',PLAN_GROUPS[section][0])),
           board(available,t,values,section,colours[selected]),readouts(skills,selected))),
       h('footer.plan-actions',h('span',{role:'status'},dirty?'Unapplied changes':confirmed?'Instructions applied':'Current instructions'),
-        h('button.plan-reset',{disabled:!dirty,onclick:()=>{values={...applied};selected=known(values);confirmed=false;draw();}},'Reset'),
+        h('button.plan-reset',{disabled:!dirty,onclick:()=>{values={...applied};pattern=appliedPattern;selected=known(values);confirmed=false;draw();}},'Reset'),
         h('button.plan-apply',{disabled:!dirty,onclick:apply},h('span',{'aria-hidden':'true'},'✓'),'Apply tactics')));
     if(focus) {
       const el=host.querySelector('[data-action="'+focus+'"]');

@@ -9,6 +9,7 @@
  */
 
 import { executionProfile, readGamePlan, possessionEdge } from './gameplan.js';
+import { overloadMove } from './overload.js';
 import { decisiveMargin } from './europe.js';
 import { clamp, weighted } from '../core/rng.js';
 import { teamStrength, fitRating, tempoOf, pressingOf, widthOf } from './tactics.js';
@@ -101,7 +102,7 @@ export function makeSide(club, xi, bench, tactics, opts = {}) {
     isUser: !!opts.isUser,
     autoSub: opts.autoSub !== false,
     stats: { shots: 0, onTarget: 0, possession: 0, corners: 0, fouls: 0,
-             yellow: 0, red: 0, offside: 0, saves: 0, xg: 0, moves:0, recycled:0, longPasses:0, throughBalls:0, crosses:0, longShots:0, counters:0, breaks:0, interceptions:0 },
+             yellow: 0, red: 0, offside: 0, saves: 0, xg: 0, strongOverloads:0, weakOverloads:0, overlapCrosses:0, layoffs:0, moves:0, recycled:0, longPasses:0, throughBalls:0, crosses:0, longShots:0, counters:0, breaks:0, interceptions:0 },
     goals: 0,
   };
 }
@@ -290,10 +291,12 @@ function tryAttack(state, side, opp, possessionShare, rng, regained) {
   if(rng()>clamp(rate+(counter?space*direct*clamp(.13+runEdge*.32,0,.62):0),.03,.85))return;
   side.stats.moves++;
   if(counter)side.stats.counters++;
-  const long=rng()<[.12,.40,.74][plan.range];
+  const pattern=counter ? null : overloadMove(side,opp,rng);
+  if(pattern?.lost)return;
+  const long=!pattern && rng()<[.12,.40,.74][plan.range];
   if(long)side.stats.longPasses++;
-  const cross=rng()<[.09,.22,.44][plan.cross];
-  const through=!cross && rng()<[.15,.36,.66][plan.risk];
+  const cross=pattern ? !!pattern.cross : rng()<[.09,.22,.44][plan.cross];
+  const through=pattern ? !!pattern.through : !cross && rng()<[.15,.36,.66][plan.risk];
   if(cross)side.stats.crosses++;
   if(through)side.stats.throughBalls++;
 
@@ -309,7 +312,7 @@ function tryAttack(state, side, opp, possessionShare, rng, regained) {
     }
     freeRun=!!block.trap;
   }
-  const quality=cross ? (skills.delivery+skills.aerial)/2 : through || long ?
+  const quality=pattern ? pattern.quality : cross ? (skills.delivery+skills.aerial)/2 : through || long ?
     (skills.release+skills.running)/2 : skills.control;
   const resistance=cross ? defence.cover+(block.width-1)*6 : defence.organisation-(block.width-1)*5;
   const freedom=plan.roam?(skills.running+skills.control-2*defence.cover)/200:0;
@@ -340,11 +343,15 @@ function tryAttack(state, side, opp, possessionShare, rng, regained) {
   const distant=!cross && !freeRun && rng()<[.09,.23,.48][plan.shots];
   const route=cross?'cross':distant?'distance':counter?'break':'open';
   const opening=edge+(freeRun?.45:0)+(counter?space*runEdge:0)+(quality-resistance)/100;
-  shoot(state,side,opp,opening,rng,route);
+  if(pattern)push(state,state.minute,'build-up','info',pattern.cross
+    ? name(pattern.provider)+' overlaps into the open channel and crosses for '+name(pattern.shooter)+'.'
+    : 'A '+pattern.type+'-side run opens the middle. '+name(pattern.provider)+' finds '+name(pattern.shooter)+'.',
+    {pattern:pattern.type,provider:pattern.provider.player.id,receiver:pattern.shooter.player.id},side);
+  shoot(state,side,opp,opening,rng,route,pattern);
 }
 
-function shoot(state, side, opp, edge, rng, route='open') {
-  const shooter=pickPlayer(side,SHOT_SHARE,rng,p=>{
+function shoot(state, side, opp, edge, rng, route='open', pattern=null) {
+  const shooter=pattern?.shooter || pickPlayer(side,SHOT_SHARE,rng,p=>{
     const skill=route==='cross'?p.player.heading:route==='distance'?p.player.longShots:
       route==='break'?p.player.positioning:p.player.finishing;
     const lateRun=side.plan.roam && ['CM','CAM','LM','RM'].includes(p.slot);
@@ -362,11 +369,11 @@ function shoot(state, side, opp, edge, rng, route='open') {
   if (state.keyMoments && side.isUser && !state.pendingChance
       && state.minute - state.lastKeyMoment >= KEY_MOMENT_GAP
       && edge > -0.16 && rng() < KEY_MOMENT_RATE) {
-    state.pendingChance = { side, opp, edge, shooter, route, minute: state.minute };
+    state.pendingChance = { side, opp, edge, shooter, route, provider:pattern?.provider, minute: state.minute };
     return;
   }
 
-  shootFrom(state, side, opp, edge, rng, shooter,route);
+  shootFrom(state, side, opp, edge, rng, shooter,route,pattern?.provider);
 }
 
 /** The shot itself, once it is known who is taking it and from how good a spot. */
@@ -441,7 +448,7 @@ function resolveChance(state, choice, rng) {
       0.7 + (p.player.positioning - 62) / 110, 0.6, 1.4), shooter);
     if (mate && rng() < callOdds('square', sp)) {
       shooter.rating += 0.12;
-      shootFrom(state, side, opp, edge + 0.26, rng, mate);
+      shootFrom(state, side, opp, edge + 0.26, rng, mate,'open',shooter);
     } else {
       shooter.rating -= 0.18;
       push(state, state.minute, 'blocked', 'info',
@@ -465,7 +472,7 @@ function resolveChance(state, choice, rng) {
 
   // Hit it: a shade better than the engine would have managed unprompted,
   // because the decision was made early, and nothing to lose.
-  shootFrom(state, side, opp, edge + 0.07, rng, shooter,pc.route);
+  shootFrom(state, side, opp, edge + 0.07, rng, shooter,pc.route,pc.provider);
 }
 
 function scoreGoal(state, side, opp, shooter, rng, kind = 'open',provider=null) {

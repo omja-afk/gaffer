@@ -49,6 +49,6 @@ export function renderSettings(app) {
         h('button.btn.sm', { onclick: () => app.shortcutHelp() }, 'Keyboard shortcuts'))),
     h('section.panel.options-card', h('div.settings-heading', h('h2', 'Career'), status),
       h('p.dim', game.club.name + ' · ' + game.seasonLabel),
-      h('div.account-tools', action('Save now'), action('Career menu', () => location.reload()),
+      h('div.account-tools', action('Save now'), action('Career menu', () => location.assign('?play=enter')),
         action('Sign out', async () => { await signOut(); location.reload(); }))));
 }

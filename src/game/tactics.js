@@ -576,7 +576,15 @@ export function assignTo(tactics, player, where, squadById) {
  * one click instead of fourteen decisions. Each says plainly what it asks of
  * the side, because "4-2-3-1 Balanced" tells you nothing about how it plays.
  */
+const overloadRoles = { CDM:'holding', CM:'deepPlaymaker', RM:'insideForward', LM:'insideForward',
+  RB:'wingback', LB:'wingback', ST:'targetForward', CAM:'playmaker' };
 export const PRESETS = [
+  { id:'doublePivot', name:'Mourinho double pivot', formation:'4-2-3-1-wide', overload:'read',
+    mentality:'balanced', pressing:'balanced', tempo:'balanced', width:'normal', roles:overloadRoles,
+    note:'The pivot feeds a striker or releases a full-back behind a narrowing winger.' },
+  { id:'twinForwards', name:'Mourinho two forwards', formation:'4-4-2', overload:'read',
+    mentality:'balanced', pressing:'balanced', tempo:'balanced', width:'normal', roles:overloadRoles,
+    note:'Two forwards occupy the centre-backs while the wide midfielders attack from either flank.' },
   {
     id: 'balanced', name: 'Club Standard', formation: '4-2-3-1',
     mentality: 'balanced', pressing: 'balanced', tempo: 'balanced', width: 'normal',
@@ -658,6 +666,7 @@ export function applyPreset(tactics, presetId) {
   tactics.tempo = p.tempo;
   tactics.width = p.width;
   tactics.preset = p.id;
+  tactics.overload = p.overload || 'off';
   delete tactics.instructions;
   delete tactics.gamePlan;
   const slots = formationOf(p.formation).slots;

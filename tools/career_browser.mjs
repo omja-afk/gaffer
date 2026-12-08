@@ -315,10 +315,10 @@ async function run() {
   check(!!nation && !!document.getElementById('manager-nations') && !!root.querySelector('.appearance-editor .coach-art'),'Manager setup provides searchable countries and an outfit preview');
   rejectWrites=true;
   app.render();
-  await pause(300);
+  await until(() => !app.savingMoment && !game.save.momentSeen);
   check(!document.querySelector('.career-film') && !game.save.momentSeen,'A failed save holds back the presentation and preserves its place');
   rejectWrites=false;
-  app.refresh();await pause(300);
+  app.refresh();await until(() => document.querySelector('.career-film[data-kind=appointment]'));
   check(document.querySelector('.career-film[data-kind=appointment]') && (await pullSave(game.save.id)).momentSeen===1,'Appointment is durably recorded before presentation');
   press(/^Skip presentation$/);
   app.refresh();await pause(10);

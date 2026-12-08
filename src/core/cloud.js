@@ -81,7 +81,7 @@ const base64url = bytes => btoa(String.fromCharCode(...bytes))
   .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 /** Keep the PKCE verifier in the tab that initiated sign-in. Only its hash leaves for Google via Supabase. */
-export async function startGoogleSignIn(careerId = null) {
+export async function startGoogleSignIn(careerId = null, newCareer = false) {
   const cfg = cloudConfig();
   const settings = await fetch(cfg.url + '/auth/v1/settings', { headers: { apikey: cfg.anonKey } });
   if (!settings.ok) throw new Error('Could not connect to Google sign-in. Try again.');
@@ -96,7 +96,7 @@ export async function startGoogleSignIn(careerId = null) {
     provider: 'google', redirect_to: page,
     code_challenge: base64url(new Uint8Array(digest)), code_challenge_method: 's256',
   });
-  sessionStorage.setItem(GOOGLE_FLOW, JSON.stringify({ verifier, project: cfg.url, page, careerId }));
+  sessionStorage.setItem(GOOGLE_FLOW, JSON.stringify({ verifier, project: cfg.url, page, careerId, newCareer }));
   window.location.assign(authorize.href);
 }
 
@@ -124,7 +124,7 @@ export async function finishGoogleSignIn() {
     throw new Error('Could not establish the Google session. Sign in again.');
   }
   putSession(body);
-  return { careerId: flow.careerId };
+  return { careerId: flow.careerId, newCareer: flow.newCareer === true };
 }
 
 export async function sendPasswordReset(email) {

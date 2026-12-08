@@ -8,7 +8,7 @@ Two things plain `python3 -m http.server` gets wrong for this project:
     in the browser while you are testing.
 
 This one threads, and strips the conditional headers so every response is fresh.
-Production is GitHub Pages, which does neither of these things -- see the
+Production is Cloudflare Pages. For deployed squad data, see the
 DATA_VERSION cache-buster in src/core/data.js for the deployed equivalent.
 """
 import functools

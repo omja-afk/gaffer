@@ -8,6 +8,7 @@ import { loadPreferences, getSettings } from './game/save.js';
 import { saveNow, watchForExit } from './game/cloudsync.js';
 import { App } from './ui/app.js';
 import { handleAccountLink, renderLogin } from './ui/screens/cloud.js';
+import { renderHome } from './ui/screens/home.js';
 import { renderSetup } from './ui/screens/setup.js';
 import { toast } from './ui/components.js';
 
@@ -38,8 +39,26 @@ async function openCareer(text, build) {
   finally { opening = false; hideBoot(); }
 }
 
+let newCareer = false;
+function home() {
+  hideBoot();
+  renderHome(root, startNew => {
+    const canonical = document.querySelector('link[rel=canonical]')?.href;
+    if (location.hostname.endsWith('.github.io') && canonical) {
+      location.assign(canonical + (startNew ? '?play=new' : '?play=enter'));
+      return;
+    }
+    newCareer = startNew;
+    if (signedIn()) enter();
+    else login();
+  });
+}
+function login() {
+  renderLogin(root, enter, { newCareer, back: home });
+  hideBoot();
+}
 async function enter() {
-  if (!signedIn()) { renderLogin(root, enter); hideBoot(); return; }
+  if (!signedIn()) { login(); return; }
   try {
     const [saves] = await Promise.all([listCloudSaves(editionId()), loadPreferences()]);
     document.documentElement.classList.toggle('reduce-motion', getSettings().reducedMotion);
@@ -47,7 +66,7 @@ async function enter() {
       const [save, data] = await Promise.all([pullSave(id, editionId()), loadEdition(editionId(), setBoot)]);
       return new Game(data, save);
     });
-    renderSetup(root, { saves, onLoad, onStart: options => openCareer('Building your career…', async () => {
+    renderSetup(root, { saves, newCareer, onLoad, onStart: options => openCareer('Building your career…', async () => {
       const game = Game.create(await loadEdition(editionId(), setBoot), options);
       await saveNow(game);
       return game;
@@ -60,7 +79,7 @@ async function enter() {
     }
   } catch (err) {
     hideBoot();
-    if (!signedIn()) { renderLogin(root, enter); return; }
+    if (!signedIn()) { login(); return; }
     mount(root, h('main.setup.account-gate', h('section.login-card', h('h1', 'Could not open your careers'),
       h('p', err.message), h('button.btn.pri', { onclick: enter }, 'Retry'),
       h('button.btn', { onclick: async () => { await signOut(); await enter(); } }, 'Sign out'))));
@@ -68,9 +87,19 @@ async function enter() {
 }
 
 async function start() {
-  try { const google = await finishGoogleSignIn(); resume = google?.careerId || resume; }
-  catch (err) { toast(err.message, 'bad'); }
-  await enter();
+  let google;
+  try {
+    google = await finishGoogleSignIn();
+    resume = google?.careerId || resume;
+    newCareer = google?.newCareer || false;
+  } catch (err) { toast(err.message, 'bad'); }
+  const intent = new URLSearchParams(location.search).get('play');
+  if (google || resume || location.hash.includes('access_token') || location.hash.includes('error_description')) await enter();
+  else if (intent === 'new' || intent === 'enter') {
+    newCareer = intent === 'new';
+    history.replaceState(null, '', location.pathname);
+    await enter();
+  } else home();
   handleAccountLink();
 }
 start();

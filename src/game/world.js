@@ -16,7 +16,7 @@ import { rivalry } from './clubdata.js';
 
 import { makeRng, clamp, randInt, shuffle, stableUnit } from '../core/rng.js';
 import {
-  formationId, formationOf, defaultTactics, autoPickXI, autoPickBench, bestFormationFor, fitRating,
+  formationId, formationOf, defaultTactics, applyPreset, autoPickXI, autoPickBench, bestFormationFor, fitRating,
   shapeOf,
 } from './tactics.js';
 import { makeSide, createMatch, quickResult } from './match.js';
@@ -163,7 +163,7 @@ export class Game {
       negotiations: [],
       shortlist: [],
       scouting: [],
-      tactics: defaultTactics('4-2-3-1'),
+      tactics: applyPreset(defaultTactics(), 'doublePivot'),
       trophies: [],
       history: [],
       finance: { income: [], spend: [] },

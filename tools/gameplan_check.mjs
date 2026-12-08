@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {loadEdition} from '../src/core/data.js';
 import {makeRng} from '../src/core/rng.js';
 import {Game} from '../src/game/world.js';
+import {defaultTactics} from '../src/game/tactics.js';
 import {makeSide,createMatch} from '../src/game/match.js';
 import {GAME_PLANS,PLAN_GROUPS,readGamePlan,writeGamePlan,executionProfile} from '../src/game/gameplan.js';
 
@@ -13,6 +14,10 @@ const edition=process.argv[2] || 'fc27', samples=Number(process.argv[3] || 128);
 const data=await loadEdition(edition);
 const find=name=>data.clubs.find(c=>c.name===name);
 const game=Game.create(data,{clubId:find('Liverpool').id,seed:2707});
+// Keep the historic paired-seed fixture stable. New-career defaults and
+// overlapping runs are covered separately in overload_check.
+game.save.tactics=defaultTactics('4-2-3-1');
+game.autoSelect();
 const source=club=>game.buildSide(find(club).id,true);
 const liverpool=source('Liverpool'), city=source('Manchester City'), leicester=source('Leicester City');
 const opponent=source('Arsenal');

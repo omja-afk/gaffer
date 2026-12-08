@@ -1,5 +1,5 @@
 /* A very small DOM layer. No framework, no build step — the game ships as the
- * files you see, which is also why it can be served straight off GitHub Pages. */
+ * files you see, which is also why it can be served on a static host. */
 
 /**
  * h('div.row', {onclick}, child, child)

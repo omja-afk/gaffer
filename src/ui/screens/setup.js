@@ -18,12 +18,12 @@ import * as cloud from '../../core/cloud.js';
  * `onStart({editionId, clubId, managerName, nationality, difficulty})` begins a career;
  * `onLoad(saveId)` resumes one.
  */
-export function renderSetup(root, { onStart, onLoad, saves = [] }) {
+export function renderSetup(root, { onStart, onLoad, saves = [], newCareer = false }) {
 
   const state = {
     // A save opens on the game-style front door. A first-time player can go
     // straight to club selection without having to dismiss an empty menu.
-    step: 0, saves,
+    step: newCareer ? 1 : 0, saves,
     editionId: pageEdition(),
     data: null,
     leagueId: null,

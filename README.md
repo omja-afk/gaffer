@@ -22,13 +22,11 @@ The editions are separate sites, so squads, saves and bookmarks never mix:
 
 | | |
 |---|---|
-| Contemporary | <https://omja-afk.github.io/gaffer/> |
-| Classic | <https://omja-afk.github.io/gaffer/fifa18/> |
+| Contemporary | <https://thespecialone.pages.dev/> |
+| Classic | <https://thespecialone.pages.dev/fifa18/> |
 
 Both run the same code from `src/`; each page declares its edition in a single
-line and `src/core/edition.js` is what everything downstream reads. Save slots
-are keyed per edition, and careers saved before the split are migrated into the
-right list the first time each site loads.
+line and `src/core/edition.js` is what everything downstream reads. Supabase stores careers under their account and edition.
 
 ## Playing it
 
@@ -42,7 +40,7 @@ rail on the left.
   lands, so pulling the holding midfielder forward in a 4-3-3 makes him a number
   ten and he is rated as one. All twenty-nine formations — the named
   variants included, so 4-3-3 Holding, Attack and Defend are three different
-  sides — eight tactical presets, and a
+  sides — formation templates, and a
   **role and focus for every shirt** — twenty-five of them, each shifting what
   that player contributes and rewarding the attributes the job leans on. Build-up
   style, defensive approach, mentality, width, set-piece takers, and a six-axis
@@ -98,18 +96,17 @@ There is a longer note on what is modelled and why in
 
 ## Accounts and saves
 
-Both editions require sign-in. Continue with Google or use a verified email account. Each edition opens its own careers directly from Supabase. Changes save automatically. **Identity → Career Settings** offers Save now, Career menu and Sign out. Authentication lasts for the browser tab session. Account preferences follow the player across devices.
+Both edition home pages are public. Choose **Enter game** or **Start a career** to sign in. Continue with Google or use a verified email account. Each edition opens its own careers directly from Supabase. Changes save automatically. **Identity → Career Settings** offers Save now, Career menu and Sign out. Authentication lasts for the browser tab session. Account preferences follow the player across devices.
 
 Supabase email verification stays enabled. The built-in mail service delivers confirmation and recovery emails only to project team addresses. Public players can use Google sign-in. The [database schema](supabase/schema.sql) includes per-account row-level security. Older browser careers can be permanently removed with **Clear old browser data**.
 
-## Staying up to date
+## Touchline tactics
 
-`sw.js` is a service worker, registered only on the deployed sites. GitHub
-Pages caches every file for ten minutes without revalidating, and modules are
-cached one at a time, so a returning player could end up running a mixture of
-old and new files. The worker is network-first with revalidation for
-everything, so an unchanged file costs a 304 and the cache is only a fallback
-for being offline.
+New careers open with a Mourinho-inspired 4-2-3-1 double pivot. Team Room → Tactics also offers a two-forward 4-4-2 template. Choose the attacking pattern and apply it before or during a match. Existing careers retain their formation and instructions. The winger’s movement, striker’s lay-off and full-back’s wide run follow the situations in [SoccerTutor’s coaching diagrams](https://assets.soccertutor.com/newsletters/download/Jose-Mourinho-Creating-Exploiting-an-Overload-on-the-Weak-or-Strong-Side.pdf).
+
+## Production
+
+Cloudflare Pages serves the two public edition pages. Supabase uses the Contemporary URL as its Site URL and the Classic URL in its redirect allowlist. Google authorizes the Cloudflare origin and redirects to the hosted Supabase project’s `/auth/v1/callback`. Signup and recovery templates use the generated confirmation link. The service worker revalidates static game assets. Account requests go directly to Supabase.
 
 ## Running it locally
 

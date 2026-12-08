@@ -174,7 +174,7 @@ globalThis.fetch = async (url, opts = {}) => {
 
 /* ------------------------------------------------------------------ harness */
 
-globalThis.window = {location:{href:'https://omja-afk.github.io/gaffer/fifa18/?resume=test'}};
+globalThis.window = {location:{href:'https://thespecialone.pages.dev/fifa18/?resume=test'}};
 const cloud = await import('../src/core/cloud.js');
 
 let failures = 0;
@@ -230,7 +230,7 @@ ok('and leaves us signed out', !cloud.signedIn());
 await throws('signing in before confirming says so',
   () => cloud.signIn('me@example.com', 'hunter2hunter2'), /not confirmed/i);
 
-ok('confirmation returns to the selected edition', new URLSearchParams(server.calls.find(c=>c.path==='/auth/v1/signup').search).get('redirect_to') === 'https://omja-afk.github.io/gaffer/fifa18/');
+ok('confirmation returns to the selected edition', new URLSearchParams(server.calls.find(c=>c.path==='/auth/v1/signup').search).get('redirect_to') === 'https://thespecialone.pages.dev/fifa18/');
 server.users.get('me@example.com').confirmed = true;
 await throws('a wrong password is reported plainly',
   () => cloud.signIn('me@example.com', 'nope'), /Wrong email or password/);
@@ -330,7 +330,7 @@ section('password recovery');
 await cloud.sendPasswordReset('me@example.com');
 const recoveryCall = server.calls.at(-1);
 ok('recovery email returns to the same edition', recoveryCall.path === '/auth/v1/recover'
-  && new URLSearchParams(recoveryCall.search).get('redirect_to') === 'https://omja-afk.github.io/gaffer/fifa18/');
+  && new URLSearchParams(recoveryCall.search).get('redirect_to') === 'https://thespecialone.pages.dev/fifa18/');
 const recovery = 'header.' + btoa(JSON.stringify({iss: PROJECT + '/auth/v1'})) + '.signature';
 server.tokens.set(recovery, { userId: 'user_1' });
 await cloud.changeRecoveredPassword(recovery, 'updated-password');
@@ -348,11 +348,11 @@ location.assign = href => { location.href = href; };
 globalThis.history = { replaceState: (_, title, path) => { location.href = new URL(path, location.href).href; } };
 await throws('an unconfigured Google provider keeps the player on GAFFER', () => cloud.startGoogleSignIn(), /not enabled/i);
 server.googleEnabled = true;
-for (const [edition, path] of [['fc27', '/gaffer/'], ['fifa18', '/gaffer/fifa18/']]) {
-  const page = 'https://omja-afk.github.io' + path;
+for (const [edition, path] of [['fc27', '/'], ['fifa18', '/fifa18/']]) {
+  const page = 'https://thespecialone.pages.dev' + path;
   const slot = 'google_' + edition;
   location.href = page + '?resume=local';
-  await cloud.startGoogleSignIn(slot);
+  await cloud.startGoogleSignIn(slot, true);
   const authorize = new URL(location.href);
   server.challenge = authorize.searchParams.get('code_challenge');
   ok(edition + ' requests Google through Supabase with a same-edition redirect', authorize.origin === PROJECT
@@ -360,7 +360,7 @@ for (const [edition, path] of [['fc27', '/gaffer/'], ['fifa18', '/gaffer/fifa18/
     && authorize.searchParams.get('redirect_to') === page && authorize.searchParams.get('code_challenge_method') === 's256');
   location.href = page + '?code=one-time-code';
   const result = await cloud.finishGoogleSignIn();
-  ok(edition + ' verifies PKCE, removes the code and remembers the local career', result.careerId === slot
+  ok(edition + ' verifies PKCE, removes the code and remembers the local career', result.careerId === slot && result.newCareer
     && location.href === page && !tabState.has('gaffer.cloud.google') && cloud.accountEmail() === 'player@example.com');
   const career = { ...fakeSave(slot), edition };
   await cloud.pushSave(career);
@@ -369,7 +369,7 @@ for (const [edition, path] of [['fc27', '/gaffer/'], ['fifa18', '/gaffer/fifa18/
   await cloud.signOut();
 }
 await cloud.startGoogleSignIn();
-location.href = 'https://omja-afk.github.io/gaffer/fifa18/#error=access_denied';
+location.href = 'https://thespecialone.pages.dev/fifa18/#error=access_denied';
 await throws('cancelled consent clears the pending sign-in', () => cloud.finishGoogleSignIn(), /cancelled/);
 ok('a cancellation leaves the player signed out', !cloud.signedIn() && !tabState.size);
 location.href += '?code=unsolicited';

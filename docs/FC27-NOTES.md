@@ -4,8 +4,8 @@ A note on what this thing actually is, what it models, where it follows
 EA SPORTS FC 27 and where it deliberately does not. Written for whoever picks
 it up next, including me.
 
-Live at <https://omja-afk.github.io/gaffer/>. The FIFA 18 edition is the same
-code at <https://omja-afk.github.io/gaffer/fifa18/>.
+Live at <https://thespecialone.pages.dev/>. The FIFA 18 edition is the same
+code at <https://thespecialone.pages.dev/fifa18/>.
 
 **Research status — 8 December 2026.** This notebook separates three kinds of
 claim: **verified FC 27** facts from a database, page or transcript;

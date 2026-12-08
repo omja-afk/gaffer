@@ -19,18 +19,18 @@ export function legacyCleanup() {
   return button;
 }
 
-export function renderLogin(root, onSignedIn) {
+export function renderLogin(root, onSignedIn, { newCareer = false, back } = {}) {
   const ui = { email: '', password: '', busy: '' };
   const draw = () => mount(root, h('main.setup.account-gate', h('div.login-card',
     h('div.setup-brand.compact', h('div', h('div.setup-mark', 'GAFFER'), h('div.setup-tag', edition().label))),
     h('h1', 'Sign in to play'), h('p.dim', 'Your careers follow your account.'),
-    authForm(ui, draw, onSignedIn), legacyCleanup(),
-    h('footer', h('a', { href: otherEdition().href }, otherEdition().label),
+    authForm(ui, draw, onSignedIn, newCareer), legacyCleanup(),
+    h('footer', back && h('button.btn.sm', { onclick: back }, 'Back to home'), h('a', { href: otherEdition().href }, otherEdition().label),
       h('a', { href: new URL('../../../privacy.html', import.meta.url).href }, 'Privacy')))));
   draw();
 }
 
-function authForm(ui, draw, onSignedIn) {
+function authForm(ui, draw, onSignedIn, newCareer) {
   const emailInput = h('input.input', {
     type: 'email', placeholder: 'you@example.com', value: ui.email, autocomplete: 'username', 'aria-label': 'Email',
     oninput: (e) => { ui.email = e.target.value; },
@@ -48,7 +48,7 @@ function authForm(ui, draw, onSignedIn) {
     if (ui.busy) return;
     setBusy('google');
     try {
-      await cloud.startGoogleSignIn();
+      await cloud.startGoogleSignIn(null, newCareer);
       // Back from Google's chooser may restore this exact form from the browser cache.
       window.addEventListener('pageshow', () => setBusy(''), { once: true });
     } catch (err) {
