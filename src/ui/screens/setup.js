@@ -64,7 +64,8 @@ function screen(s, draw, cb) {
   const ed = edition();
   const other = otherEdition();
 
-  const footer = h('p.setup-legal','Independent football management simulation.');
+  const footer = h('p.setup-legal', 'Independent football management simulation. ',
+    h('a', { href: new URL('../../../privacy.html', import.meta.url).href }, 'Privacy policy'));
 
   if (s.step === 0) {
     return h('div.setup.menu', h('div.setup-in',
