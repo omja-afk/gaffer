@@ -8,7 +8,7 @@
 
 import { gamePlanDesk } from './gameplan.js';
 import { h, icon, clear } from '../../core/dom.js';
-import { panel, toast, fcCard, fcEmpty, modal, closeModal } from '../components.js';
+import { sixValues, portrait, panel, toast, fcCard, fcEmpty, modal, closeModal } from '../components.js';
 import {
   FORMATIONS, FORMATION_IDS,
   fitRating, fitLabel, teamStrength, autoPickXI, autoPickBench, shapeOf, slotNameAt,
@@ -19,7 +19,7 @@ import {
 import {
   assignmentAt, setAssignment, rolesFor, roleById, roleBonus, FOCUSES, RADAR_AXES, radar,
 } from '../../game/roles.js';
-import { openPlayer } from './player.js';
+import { openPlayer, playerRadarPanel } from './player.js';
 
 
 export function pitchView(app) {
@@ -36,15 +36,48 @@ export function pitchView(app) {
   const strength = entries.length ? teamStrength(entries, t) : null;
 
   const issues = g.lineupIssues();
-  return h('section.sheet-desk',
+  const selected = byId.get(app.sheetPlayer) || byId.get(t.lineup.find(id=>byId.has(id))) || squad[0];
+  app.sheetPlayer=selected?.id;
+  function details(p) {
+    if(!p)return h('p','Select a registered player.');
+    const ps=p.live, index=t.lineup.indexOf(p.id);
+    const compare=byId.get(app.sheetComparison);
+    const usable=compare && compare.id!==p.id && (compare.pos==='GK')===(p.pos==='GK') ? compare : null;
+    const fact=(label,value)=>h('div',h('span',label),h('strong',String(value)));
+    const assignment=index<0?null:assignmentAt(t,index,slots[index][0]);
+    const radar=playerRadarPanel(p,usable).querySelector('.player-radar');
+    const other=usable && sixValues(usable);
+    const labels={PAC:'Pace',SHO:'Shooting',PAS:'Passing',DRI:'Dribbling',DEF:'Defending',PHY:'Physical',DIV:'Diving',HAN:'Handling',KIC:'Kicking',REF:'Reflexes',SPD:'Speed',POS:'Positioning'};
+    return h('div.detail-inner',h('header',portrait(p,90,g.data),h('div',h('small',(p.live?.shirtClub===g.club.id?'#'+p.live.shirtNumber+' · ':'')+p.pos+' · '+p.age+' years'),h('h2',p.name)),h('b',String(p.ovr)),radar),
+      h('div.selection-facts',fact('Fitness',Math.round((ps?.fitness ?? 1)*100)+'%'),
+        fact('Sharpness',Math.round((ps?.sharpness ?? 0)*100)+'%'),fact('Morale',Math.round((ps?.morale ?? 0)*100)+'%')),
+      h('section.sheet-attributes',h('h3',usable?'Comparison · '+usable.name:'Player attributes'),sixValues(p).map(([key,n],i)=>
+        h('div.attribute-line',h('span',labels[key] || key),h('div',h('i',{style:{width:n+'%',background:n>=80?'#91df87':n>=65?'#e7d079':'#df8c70'}})),
+          h('b',String(n)),other && h('em',String(other[i][1]))))),
+      h('label.compare-player','Compare with',h('select.input',{'aria-label':'Compare with',onchange:e=>{
+        app.sheetComparison=+e.target.value; aside.replaceChildren(details(p));
+      }},h('option',{value:'',selected:!usable},'Choose a teammate'),squad.filter(x=>x.id!==p.id && (x.pos==='GK')===(p.pos==='GK')).map(x=>
+        h('option',{value:x.id,selected:usable?.id===x.id},x.name+' · '+x.pos+' · '+x.ovr)))),
+      h('div.detail-actions',h('button.btn.sm',{onclick:()=>openPlayer(app,p.id)},'Full profile'),
+        h('button.btn.sm',{onclick:()=>swapDialog(app,p.id)},'Swap player'),assignment && h('button.btn.sm',{onclick:()=>openRole(app,index,slots[index][0],p)},roleById(assignment.role).name+' · Instructions')));
+  }
+  const aside=h('aside.sheet-detail',details(selected));
+  function selectCard(id) {
+    const p=byId.get(id);
+    if(!p)return;
+    app.sheetPlayer=id; aside.replaceChildren(details(p));
+    for(const card of desk.querySelectorAll('.fc[data-player]'))card.setAttribute('aria-pressed',String(+card.dataset.player===id));
+  }
+  const desk=h('section.sheet-desk',
     h('div.sheet-tools', h('label','Formation ',formationSelector(app,squad)),
       h('strong','Starting XI · '+(strength ? Math.round(strength.overall) : '—')+' OVR'),
       h('button.btn.sm',{onclick:()=>{g.autoSelect();app.autosave();app.refresh();}},'Auto pick'),
-      h('button.btn.sm',{disabled:!issues.length,onclick:()=>issueList(app,issues)},issues.length ? issues.length+' selection issues' : 'Match ready'),
+      issues.length ? h('button.btn.sm',{onclick:()=>issueList(app,issues)},issues.length+' selection issues') : h('span.ready-status',{role:'status'},'✓ XI ready · all players available'),
       h('button.btn.sm',{onclick:()=>swapDialog(app)},'Swap players')),
-    pitch(app,slots,byId,true),benchStrip(app,squad,byId),
-    h('details.panel.sheet-drawer',h('summary','Reserves · '+squad.filter(p=>!t.lineup.includes(p.id)&&!t.bench.includes(p.id)).length),reservesPanel(app,squad,byId)),
-    h('small.dim','Card ratings · Bronze below 65 · Silver 65–74 · Gold 75–83 · Elite 84+'));
+    h('div.team-workspace',h('div.sheet-left',pitch(app,slots,byId,false,selectCard),benchStrip(app,squad,byId,selectCard),
+      h('details.panel.sheet-drawer',h('summary','Reserves · '+squad.filter(p=>!t.lineup.includes(p.id)&&!t.bench.includes(p.id)).length),reservesPanel(app,squad,byId,selectCard))),aside));
+  if(selected) selectCard(selected.id);
+  return desk;
 }
 
 export function renderTactics(app) {
@@ -204,11 +237,11 @@ function relaxCards(el, slots, landscape) {
   const pr = el.getBoundingClientRect();
   const nodes = [...el.querySelectorAll('.sq-slot')];
   if (!pr.width || !pr.height || nodes.length !== slots.length) return;
-  const sr = nodes[0].getBoundingClientRect();
+  const sr = {width:Math.max(...nodes.map(n=>n.offsetWidth)),height:Math.max(...nodes.map(n=>n.offsetHeight))};
   if (!sr.width) return;
 
-  const minX = (sr.width / pr.width) * 100 + 0.6;
-  const minY = (sr.height / pr.height) * 100 + 0.6;
+  const minX = ((sr.width+4) / el.clientWidth) * 100 + 0.6;
+  const minY = ((sr.height+4) / el.clientHeight) * 100 + 0.6;
   const pos = slots.map(([, x, y]) => (landscape ? {x:toPitch(y),y:100-toPitch(x)} : { x, y: toPitch(y) }));
 
   // Place each card nearest to its tactical anchor. The edges of already
@@ -240,7 +273,7 @@ function relaxCards(el, slots, landscape) {
   });
 }
 
-function pitch(app, slots, byId, landscape=false) {
+function pitch(app, slots, byId, landscape=false, selectPlayer=null) {
   const g = app.game;
   const t = g.save.tactics;
 
@@ -266,7 +299,7 @@ function pitch(app, slots, byId, landscape=false) {
   slots.forEach(([slot, x, y], i) => {
     const id = t.lineup[i];
     const p = id ? byId.get(id) : null;
-    const node = slotNode(app, { index: i, slot, player: p });
+    const node = slotNode(app, { index: i, slot, player: p },selectPlayer);
     node.style.left = `${x}%`;
     node.style.bottom = `${toPitch(y)}%`;
     el.appendChild(node);
@@ -311,7 +344,7 @@ function pitch(app, slots, byId, landscape=false) {
     moveSlot(app, +dragSrc.index, x, y);
   });
 
-  if (landscape) return el;
+  if (landscape || selectPlayer) return el;
   return h('div.panel', { style: { padding: '12px' } }, el,
     h('p.tiny.muted', { style: { textAlign: 'center', marginTop: '8px' } },
       'Drag a card onto another to swap. Drag onto open space to move the '
@@ -341,12 +374,12 @@ function moveSlot(app, index, x, y) {
   const shape = base.map((sl) => [...sl]);
   shape[index] = [slotNameAt(nx, ny), nx, ny];
   t.shape = shape;
-  app.refresh();
+  app.autosave();app.refresh();
 }
 
 const roleCodes = {goalkeeper:'GK',sweeperKeeper:'SK',ballPlayingKeeper:'BPK',defender:'DEF',stopper:'STP',ballPlaying:'BPD',fullback:'FB',wingback:'AWB',falseback:'FBack',invertedFullback:'IWB',holding:'HLD',centreHalf:'CH',deepPlaymaker:'DLP',boxToBox:'B2B',playmaker:'PM',halfWinger:'HW',shadowStriker:'SS',classicTen:'10',winger:'W',insideForward:'IF',widePlaymaker:'WPM',wideMidfielder:'WM',advancedForward:'AF',poacher:'P',targetForward:'TF',falseNine:'F9'};
 
-function slotNode(app, { index, slot, player }) {
+function slotNode(app, { index, slot, player },selectPlayer) {
   const g = app.game;
   const t = g.save.tactics;
   const fit = player ? fitLabel(player, slot) : null;
@@ -367,7 +400,7 @@ function slotNode(app, { index, slot, player }) {
         slot, fit, offPosition: off, width: '68px',
         rating: fitRating(player, slot) + roleBonus(player, role, slot),
         condition: player.live?.fitness ?? player.condition,
-        onClick: () => openPlayer(app, player.id),
+        selectable:!!selectPlayer, onClick: () => selectPlayer ? selectPlayer(player.id) : openPlayer(app,player.id),
       })
     : fcEmpty(slot, '68px'));
 
@@ -387,6 +420,7 @@ function slotNode(app, { index, slot, player }) {
     node.append(h('span.sheet-condition', { title: condition, 'aria-label': condition }, fitness+'% '+state));
   }
 
+  if(player && t.captain===player.id) node.append(h('small.captain-tag',{title:'Captain'},'C'));
   wireDrag(app, node);
   return node;
 }
@@ -446,7 +480,7 @@ function openRole(app, index, slot, player) {
 
 /* ------------------------------------------------------- bench and rest */
 
-function benchStrip(app, squad, byId) {
+function benchStrip(app, squad, byId,selectPlayer) {
   const g = app.game;
   const t = g.save.tactics;
   const inXI = new Set(t.lineup.filter(Boolean));
@@ -458,7 +492,7 @@ function benchStrip(app, squad, byId) {
     const node = h('div', { draggable: true, dataset: { id: String(id), kind: 'bench' },
                             style: { flex: 'none' } },
       fcCard(p, g.data, { width: '78px', condition: p.live?.fitness ?? p.condition,
-                          onClick: () => openPlayer(app, p.id) }));
+                          selectable:true,onClick: () => selectPlayer(p.id) }));
     wireDrag(app, node);
     strip.appendChild(node);
   });
@@ -480,7 +514,7 @@ function benchStrip(app, squad, byId) {
     h('div', { style: { padding: '0 2px 2px' } }, strip));
 }
 
-function reservesPanel(app, squad, byId) {
+function reservesPanel(app, squad, byId,selectPlayer) {
   const g = app.game;
   const t = g.save.tactics;
   const inXI = new Set(t.lineup.filter(Boolean));
@@ -490,7 +524,7 @@ function reservesPanel(app, squad, byId) {
   const grid = h('div.res-grid', { dataset: { kind: 'reserve' } });
   for (const p of rest) {
     const node = h('div', { draggable: true, dataset: { id: String(p.id), kind: 'reserve' } },
-      fcCard(p, g.data, { condition: p.live?.fitness ?? p.condition, onClick: () => openPlayer(app, p.id) }),
+      fcCard(p, g.data, { condition: p.live?.fitness ?? p.condition, selectable:true,onClick: () => selectPlayer(p.id) }),
       h('div.res-caption', h('b', p.name), h('span', `${p.pos} · ${p.ovr} OVR`)));
     wireDrag(app, node);
     grid.appendChild(node);

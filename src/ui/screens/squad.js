@@ -6,7 +6,7 @@
 import { h, icon } from '../../core/dom.js';
 import { money, wage, posGroup } from '../../core/fmt.js';
 import { portrait, flag, ovrPill, posPill, potPill, meter, usageMeter, statusChip,
-         dataTable, pageHead, panel, toast, statStrip, subTabs, sixValues, ratingWord,
+         dataTable, panel, toast, statStrip, subTabs, sixValues, ratingWord,
          matchRatingColour }
   from '../components.js';
 import { avgRating, TRAINING, trainingById, SQUAD_ROLES, squadRoleOf, ovrBreakdown,
@@ -20,7 +20,7 @@ import { placementOf, assignTo } from '../../game/tactics.js';
 export function renderSquad(app) {
   const g = app.game;
   const squad = g.mySquad();
-  const view = app.squadView || (app.squadView = { tab: window.matchMedia('(max-width:700px)').matches ? 'hub' : 'pitch', hub: 'status', filter: 'all' });
+  const view = app.squadView || (app.squadView = { tab: 'pitch', hub: 'status', filter: 'all' });
   // 'list' was what the hub used to be called; an open screen must not break.
   view.hub ||= 'status';view.filter ||= 'all';
   if (view.tab === 'list') view.tab = 'hub';
@@ -35,11 +35,6 @@ export function renderSquad(app) {
         .reduce((a, p) => a + p.ovr, 0) / Math.min(11, squad.length) : 0;
 
   return h('div',
-    pageHead('Squad', g.club.name,
-      subTabs(view.tab, (id) => { view.tab = id; app.refresh(); },
-        [['pitch', 'Team Management'], ['hub', 'Squad Hub'],
-         ['training', 'Training']])),
-
     view.tab !== 'pitch' && statStrip(
       ['Squad', String(squad.length), squad.length < 18 ? 'var(--amber)' : null,
         `${available} available`],

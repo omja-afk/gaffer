@@ -1,3 +1,4 @@
+import { managerFigure } from '../manager.js';
 import { h, clear, icon } from '../../core/dom.js';
 import { audioGesture, mix, sound } from '../../core/audio.js';
 import { getSettings, setSetting } from '../../game/save.js';
@@ -27,7 +28,7 @@ export function pressRoom(app, phase, fixture) {
   const reporter=post?'Alex Shaw':'Maya Reed';
   const home=game.data.clubById.get(fixture.home ?? fixture.homeId), away=game.data.clubById.get(fixture.away ?? fixture.awayId);
   const photographer=h('div.interview-photo',h('span.reporter-standin',{'aria-hidden':'true'},post?'AS':'MR'));
-  const managerShot=h('div.manager-shot',{dataset:{outfit:manager.avatar || 'Tracksuit'}},h('span',{class:'manager-avatar '+(manager.avatar || 'Tracksuit').toLowerCase().replaceAll(' ','-'),title:manager.avatar}));
+  const managerShot=h('div.manager-shot',{dataset:{outfit:manager.avatar || 'Tracksuit'}});
   const stage=h('div.interview-stage',photographer,managerShot,
     h('div.interview-manager',h('span',manager.name),h('small',game.club.name+' manager')),
     h('div.interview-correspondent',h('span',reporter),h('small',post?'Mixed-zone reporter':'Press correspondent')));
@@ -68,9 +69,9 @@ export function pressRoom(app, phase, fixture) {
   room.activateMedia=()=>{
     sync();
     if (photographer.dataset.media) return;
-    if(playerCard && getSettings().portraits)loadMediaPortrait(playerCard,game.base(player.id),game.data.startYear);
+    if(playerCard && getSettings().portraits)loadMediaPortrait(playerCard,game.base(player.id),game.data.startYear,game.data.photos);
     photograph(post?'mixed':'press',reporter+' at the '+(post?'stadium mixed zone':'press conference'),photographer);
-    photograph('manager',manager.name+' in '+(manager.avatar || 'Tracksuit'),managerShot);
+    managerShot.append(managerFigure(manager));
   };
   return room;
 }

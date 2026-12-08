@@ -5,7 +5,7 @@ play a season: squad, tactics, training, transfers, matchday, the board.
 
 Two editions ship with it:
 
-| | **EA SPORTS FC 27** | **FIFA 18** |
+| | **Contemporary** | **Classic** |
 |---|---|---|
 | Season | 2026/27 | 2017/18 |
 | Players | 17,849 | 17,741 |
@@ -14,8 +14,7 @@ Two editions ship with it:
 | Ratings & attributes | EA's public ratings database | sofifa, Sept 2017 |
 | Potential / value / wage | modelled (see below) | the game's own numbers |
 
-Desktop only, deliberately — the squad grids, the tactics pitch and the matchday
-screen all need the width. Below 1100px it says so instead of rendering badly.
+The desktop workspace uses a navigation rail. Smaller screens move the destinations above the content and stack the scouting report and player details.
 
 ## Two sites
 
@@ -23,8 +22,8 @@ The editions are separate sites, so squads, saves and bookmarks never mix:
 
 | | |
 |---|---|
-| EA SPORTS FC 27 | <https://omja-afk.github.io/gaffer/> |
-| FIFA 18 | <https://omja-afk.github.io/gaffer/fifa18/> |
+| Contemporary | <https://omja-afk.github.io/gaffer/> |
+| Classic | <https://omja-afk.github.io/gaffer/fifa18/> |
 
 Both run the same code from `src/`; each page declares its edition in a single
 line and `src/core/edition.js` is what everything downstream reads. Save slots
@@ -41,7 +40,7 @@ rail on the left.
 - **Squad** — the XI as cards on the pitch. Drag a card onto another to swap, or
   onto open grass to move the position itself: his role is read from where he
   lands, so pulling the holding midfielder forward in a 4-3-3 makes him a number
-  ten and he is rated as one. All twenty-nine formations EA SPORTS FC 27 ships — the named
+  ten and he is rated as one. All twenty-nine formations — the named
   variants included, so 4-3-3 Holding, Attack and Defend are three different
   sides — eight tactical presets, and a
   **role and focus for every shirt** — twenty-five of them, each shifting what
@@ -148,8 +147,7 @@ serving from cache while you are testing.
 
 ```
 tools/raw/fc27_players.csv     EA public ratings API snapshot, edition fc27, 2026-09-12
-tools/raw/fifa18_players.csv   sofifa scrape of FIFA 18
-tools/raw/badges.json          club crest / nation flag URLs (tools/harvest_badges.py)
+tools/raw/fifa18_players.csv   sofifa scrape of Classic
          ↓
 data/<edition>/{meta,clubs,players}.json
 ```
@@ -158,12 +156,12 @@ Both editions are normalised to exactly the same schema — 34 attributes, posit
 contracts, club and league structure — so the game never branches on which one is
 loaded.
 
-**FIFA 18 ships real potential, values and wages. EA does not publish any of those
+**Classic ships real potential, values and wages. EA does not publish any of those
 three for FC 27**, so they are modelled: the build fits the relationship between
-rating, age and price on the FIFA 18 rows and transfers that surface onto FC 27,
+rating, age and price on the Classic rows and transfers that surface onto FC 27,
 then applies league standing, the gap to a player's ceiling, and nine seasons of
 transfer-market inflation. `check_calibration()` prints the resulting percentile
-ladder next to FIFA 18's real one on every build. Club budgets, reputations and
+ladder next to Classic's real one on every build. Club budgets, reputations and
 stadium capacities are derived the same way. They are a model, not data — treat the
 FC 27 numbers as plausible rather than authoritative.
 
@@ -244,8 +242,6 @@ Design notes worth knowing before changing things:
 
 ## Credits and licence
 
-Unofficial fan project. Not affiliated with, endorsed by, or connected to EA Sports,
-EA SPORTS FC, FIFA, or any club or competition shown. Player data comes from public
-community datasets; club crests, nation flags and player portraits are loaded from
-EA's public ratings images at display time and are the property of their owners.
-Code is MIT; the data is not mine to license.
+GAFFER is an independent football management simulation. Player ratings come from the edition datasets. Player photography and club emblems are bundled locally. Each archived work names the photographer or artist, source and licence. [Media credits](assets/media/credits.html)
+
+The code is MIT licensed. The source data and photographs retain their own terms.

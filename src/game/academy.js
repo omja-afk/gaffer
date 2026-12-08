@@ -307,7 +307,7 @@ export function upgrade(game, which) {
     return { ok: false, message: 'The budget will not cover that.' };
   }
   cs.budget -= cost;
-  s.finance.spend.push({ day: s.day, kind: 'academy', amount: cost });
+  s.finance.spend.push({ season: s.seasonNo, day: s.day, kind: 'academy', amount: cost });
   a[which] = level + 1;
   const label = which === 'facility' ? 'facilities' : 'youth coaching';
   game.post('board', `Academy ${label} improved`,

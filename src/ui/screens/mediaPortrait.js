@@ -1,8 +1,14 @@
 // Interview photography is independent of the ratings database's portrait CDN.
+import { archiveImage } from '../../core/data.js';
 import { h } from '../../core/dom.js';
 
 const cache = new Map();
 const local = {
+  177003: {
+    src:new URL('../../../assets/media/modric.jpg',import.meta.url).href,
+    page:'https://commons.wikimedia.org/wiki/File:Luka_Modric_Croatia_v_Portugal_2_July_2026-055.jpg',
+    artist:'Bryan Berlin / WikiPortraits', license:'CC BY-SA 4.0', terms:'https://creativecommons.org/licenses/by-sa/4.0/'
+  },
   262621: {
     src:new URL('../../../assets/media/mamardashvili.jpg',import.meta.url).href,
     page:'https://commons.wikimedia.org/wiki/File:Giorgi_Mamardashvili_04012026_(1).jpg',
@@ -43,16 +49,20 @@ async function lookup(player,year) {
   return {src:image.thumburl,page:image.descriptionurl,artist,license,terms};
 }
 
-export async function loadMediaPortrait(container,player,year) {
+export async function loadMediaPortrait(container,player,year,archive) {
   if(!player || player.youth || player.id<=0)return;
-  if(!cache.has(player.id))cache.set(player.id,local[player.id] || lookup(player,year).catch(()=>null));
+  const photoFile=archive?.[player.id];
+  const bundled=local[player.id] || (photoFile && {...photoFile,src:archiveImage(player.id),artist:photoFile.author});
+  if(!cache.has(player.id))cache.set(player.id,bundled || lookup(player,year).catch(()=>null));
   const photo=await cache.get(player.id);
   if(!photo)return;
   const image=h('img',{alt:player.name,decoding:'async',referrerPolicy:'no-referrer'});
   image.onload=()=>{
+    container.dataset.playerPhoto='ready';
     container.querySelector('.portrait').replaceChildren(image);
     container.append(h('span.photo-credit',h('a',{href:photo.page,target:'_blank',rel:'noopener'},photo.artist),
       ' · ',h('a',{href:photo.terms,target:'_blank',rel:'noopener'},photo.license)));
   };
+  image.onerror=()=>{container.dataset.playerPhoto='unavailable';};
   image.src=photo.src;
 }

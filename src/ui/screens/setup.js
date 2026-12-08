@@ -1,3 +1,4 @@
+import { appearanceEditor } from '../manager.js';
 import { audioGesture, crowd, mix } from '../../core/audio.js';
 import { setSetting } from '../../game/save.js';
 /* The front end: continue a career, or start one — edition, league, club, manager. */
@@ -62,9 +63,7 @@ function screen(s, draw, cb) {
   const ed = edition();
   const other = otherEdition();
 
-  const footer = h('p.setup-legal',
-    'An unofficial fan project. Squad data from EA\'s public FC 27 ratings database '
-    + 'and a 2017 FIFA 18 dataset. Not affiliated with EA Sports or FIFA.');
+  const footer = h('p.setup-legal','Independent football management simulation.');
 
   if (s.step === 0) {
     return h('div.setup.menu', h('div.setup-in',
@@ -247,8 +246,7 @@ function managerStep(s, draw, cb) {
   const club = s.data.clubById.get(s.clubId);
   const squad = (s.data.byClub.get(s.clubId) || []).slice(0, 5);
 
-  const preview=h('span.manager-avatar',{class:s.avatar.toLowerCase().replaceAll(' ','-'),'aria-label':s.avatar});
-  const nations=[...new Set([...Object.keys(s.data.nations),...s.data.players.map(p=>p.nat).filter(Boolean)])].sort();
+  const nations=[...new Set(s.data.players.map(p=>p.nat).filter(Boolean))].sort();
   const natFlag=h('span',flag(s.nationality,s.data,24));
   const nameInput = h('input.input', {
     'aria-label':'Manager name',placeholder: 'Your name', value: s.managerName,
@@ -278,11 +276,10 @@ function managerStep(s, draw, cb) {
     h('div.grid.g2', { style: { marginTop: '16px' } },
       h('div.panel', h('h3', 'Your details'),
         h('div.panel-body',
-          preview,h('label.field','Manager name',nameInput),
+          appearanceEditor(s),h('label.field','Manager name',nameInput),
           h('label.field','Nationality',h('span.nation-picker',natFlag,h('input.input',{list:'manager-nations',value:s.nationality,oninput:e=>{s.nationality=e.target.value;natFlag.replaceChildren(flag(s.nationality,s.data,24));}})),h('datalist#manager-nations',nations.map(n=>h('option',{value:n})))),
-          ...[['Outfit','avatar',['Tracksuit','Suit','Touchline coat']],['Coaching philosophy','philosophy',['Balanced','Counter','Possession']]].map(([label,key,values]) =>
-            h('label.field', label, h('select.input',{onchange:e => {s[key]=e.target.value;if(key==='avatar'){preview.className='manager-avatar '+s.avatar.toLowerCase().replaceAll(' ','-');preview.setAttribute('aria-label',s.avatar);}}},
-              values.map((v) => h('option',{selected:s[key] === v},v))))))),
+          h('label.field','Coaching philosophy',h('select.input',{onchange:e=>{s.philosophy=e.target.value;}},
+            ['Balanced','Counter','Possession'].map(v=>h('option',{selected:s.philosophy===v},v)))))),
       h('div.panel', h('h3', 'Difficulty'),
         h('div.panel-body',
           h('div', { style: { display: 'grid', gap: '5px' } },
@@ -302,7 +299,7 @@ function managerStep(s, draw, cb) {
         onclick: () => {if(!nations.includes(s.nationality))return toast('Select a nationality from the list.','warn');cb.onStart({
           editionId: s.editionId, clubId: s.clubId,
           managerName: s.managerName.trim() || 'The Gaffer',
-          nationality: s.nationality, avatar:s.avatar, philosophy:s.philosophy, difficulty: s.difficulty,
+          nationality: s.nationality, face:s.face || 0, avatar:s.avatar, philosophy:s.philosophy, difficulty: s.difficulty,
         });},
       }, icon('play'), 'Take the job')));
 }

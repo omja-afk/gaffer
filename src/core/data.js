@@ -8,19 +8,17 @@
 export const EDITIONS = [
   {
     id: 'fc27',
-    label: 'EA SPORTS FC 27',
+    label: 'Contemporary',
     season: '2026/27',
     startYear: 2026,
-    blurb: 'The current game. Every senior squad as rated in the FC 27 ratings '
-         + 'database — Haaland, Yamal, Bellingham, Pedri and 17,000 more.',
+    blurb: 'Manage the squads of the 2026/27 season.',
   },
   {
     id: 'fifa18',
-    label: 'FIFA 18',
+    label: 'Classic',
     season: '2017/18',
     startYear: 2017,
-    blurb: 'The classic save. Ronaldo at the Bernabéu, Messi and Suárez at the Camp '
-         + 'Nou, Neymar freshly at PSG — with FIFA 18\'s own values and wages.',
+    blurb: 'Take charge in 2017/18, with historical squads, fees and wages.',
   },
 ];
 
@@ -49,7 +47,7 @@ export const ATTR_GROUPS = [
 
 /* Bumped whenever tools/build_data.py changes what it writes. Without it a browser
  * that has the old data files cached keeps using them after a redeploy. */
-export const DATA_VERSION = '17';
+export const DATA_VERSION = '18';
 
 const cache = new Map();
 
@@ -73,11 +71,13 @@ export async function loadEdition(editionId, onProgress) {
 
   const base = `${DATA_BASE}${editionId}`;
   onProgress?.('Reading squads…');
-  const [meta, clubsRaw, playersRaw, europe] = await Promise.all([
+  const [meta, clubsRaw, playersRaw, europe, photos, marks] = await Promise.all([
     getJSON(`${base}/meta.json`),
     getJSON(`${base}/clubs.json`),
     getJSON(`${base}/players.json`),
     getJSON(`${base}/europe.json`),
+    getJSON(new URL('../../assets/media/archive/index.json',import.meta.url)).catch(()=>({})),
+    getJSON(new URL('../../assets/media/archive/clubs.json',import.meta.url)).catch(()=>({})),
   ]);
 
   onProgress?.('Building the world…');
@@ -100,7 +100,11 @@ export async function loadEdition(editionId, onProgress) {
 
   const clubs = clubsRaw.clubs;
   const clubById = new Map();
-  for (const c of clubs) clubById.set(c.id, c);
+  for (const c of clubs) {
+    const asset = c.name === 'Liverpool' && photos.liverpool ? 'liverpool' : marks[c.name]?.asset;
+    c.crest = asset ? archiveImage(asset) : null;
+    clubById.set(c.id, c);
+  }
 
   const byClub = new Map();
   for (const p of players) {
@@ -125,8 +129,7 @@ export async function loadEdition(editionId, onProgress) {
     players, byId,
     clubs, clubById, byClub,
     leagues: meta.leagues, leagueById,
-    nations: meta.nations || {},
-    portraitBase: meta.portraitBase,
+    photos,
   };
   addEuropeanVisitors(data);
   for (const club of clubById.values()) club.shirts={...europe.shirts?.[club.id],...europe.premierLeague?.kits?.[club.id]};
@@ -136,12 +139,7 @@ export async function loadEdition(editionId, onProgress) {
 
 const expandRate = (c) => (c === 'H' ? 'High' : c === 'L' ? 'Low' : 'Medium');
 
-/** URL for a player's official portrait, or null if the edition has none. */
-export function portraitUrl(data, playerId) {
-  return data.portraitBase ? data.portraitBase.replace('{id}', playerId) : null;
-}
-
-export const flagUrl = (data, nation) => data.nations[nation] || null;
+export const archiveImage = key => new URL('../../assets/media/archive/'+key+'.webp',import.meta.url).href;
 
 // UEFA-only visitors stay outside the transfer market. Their names and positions
 // come from actual match sheets. The engine uses a common model rating for them.

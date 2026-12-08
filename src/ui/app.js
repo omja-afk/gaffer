@@ -1,3 +1,10 @@
+import { sections, currentSection, sectionItem } from './sections.js';
+import { managerFigure } from './manager.js';
+import { replyOptions } from '../game/story.js';
+import { renderFixtures } from './screens/competition.js';
+import { renderBriefing } from './screens/hub.js';
+import { showMoment, momentHistory } from './screens/splash.js';
+import { budgetOverview, myCareer, browseJobs, managerProfile, officeFrame } from './screens/office.js';
 import { sound } from '../core/audio.js';
 /* The shell: nav rail, top bar, routing, and the advance-the-day loop. */
 
@@ -6,7 +13,6 @@ import { money, fmtDate, ordinal } from '../core/fmt.js';
 import { crest, toast, modal, closeModal } from './components.js';
 import { saveGame, getSettings } from '../game/save.js';
 import { maybeSync } from '../game/cloudsync.js';
-import { positionOf } from '../game/season.js';
 
 import { renderHub } from './screens/hub.js';
 import { renderTactics } from './screens/tactics.js';
@@ -24,27 +30,25 @@ import { renderMatchday } from './screens/matchday.js';
 import { renderPreMatch } from './screens/prematch.js';
 import { renderNegotiate } from './screens/negotiate.js';
 
-const NAV = [
-  { id: 'hub', label: 'Hub', icon: 'home', render: renderHub },
-  { id: 'squad', label: 'Squad', icon: 'squad', render: renderSquad },
-  { id: 'tactics',label:'Tactics',icon:'tactics',render:renderTactics },
-  { id: 'table', label: 'Table', icon: 'table', render: renderTable },
-  { id: 'calendar', label: 'Calendar', icon: 'calendar', render: renderCalendar },
-  { id: 'stats', label: 'Stats', icon: 'chart', render: renderStats },
-  { id: 'market', label: 'Transfers', icon: 'transfer', render: renderMarket },
-  { id: 'academy', label: 'Academy', icon: 'train', render: renderAcademy },
-  { id: 'inbox', label: 'Inbox', icon: 'mail', render: renderInbox, badge: (g) => g.unread() },
-  { id: 'club', label: 'Club', icon: 'shield', render: renderClub },
-  { id: 'board', label: 'Board', icon: 'board', render: renderBoard },
-  { id: 'settings', label: 'Options', icon: 'cog', render: renderSettings },
-];
-
-/* Reachable screens that are not on the rail: you get to them from the flow of
-   the game, not by clicking a nav button. */
-const OFF_RAIL = {
-  prematch: { id: 'prematch', label: 'Matchday', render: renderPreMatch },
-  negotiate: { id: 'negotiate', label: 'Negotiation', render: renderNegotiate },
+const screens = {
+  hub:renderHub, briefing:renderBriefing, table:renderTable, fixtures:renderFixtures, stats:renderStats,
+  inbox:renderInbox, squad:renderSquad, tactics:renderTactics, academy:renderAcademy, market:renderMarket,
+  transfersHistory:app=>h('section.office-career',h('h1','Transfer History'),momentHistory(app,true)),
+  finances:budgetOverview, calendar:renderCalendar, career:myCareer, jobs:browseJobs, board:renderBoard,
+  manager:managerProfile, club:renderClub, settings:renderSettings, prematch:renderPreMatch, negotiate:renderNegotiate
 };
+
+function rememberControl(root) {
+  const el=document.activeElement;
+  if(!root.contains(el) || !el.matches('button,select,input,[role=button],summary'))return ()=>{};
+  const name=node=>node.getAttribute('aria-label') || node.getAttribute('name') || node.textContent.trim();
+  const label=name(el);
+  return ()=>{
+    if(el.isConnected || document.querySelector('.modal') || !label)return;
+    const replacement=[...root.querySelectorAll(el.tagName)].find(n=>name(n)===label && !n.disabled);
+    replacement?.focus({preventScroll:true});
+  };
+}
 
 export class App {
   constructor(root, game, data) {
@@ -53,8 +57,16 @@ export class App {
     this.data = data;
     this.screen = 'hub';
     this.scrollMemory = {};
+    this.onModalClosed=()=>queueMicrotask(()=>this.presentNext());
     this.keys=e=>{
       if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.('input,textarea,select,[contenteditable=true]') || document.querySelector('.modal')) return;
+      const nav=e.target.closest?.('nav');
+      if(nav && ['ArrowLeft','ArrowRight'].includes(e.key)) {
+        const items=[...nav.querySelectorAll('button:not(:disabled)')];
+        const i=items.indexOf(e.target.closest('button'));
+        if(i>=0){e.preventDefault();items[(i+(e.key==='ArrowRight'?1:-1)+items.length)%items.length].focus();return;}
+      }
+      if(this.screen!=='matchday' && ['[',']'].includes(e.key)) {e.preventDefault();this.cycleSection(e.key===']'?1:-1);return;}
       if(e.key==='?') { e.preventDefault(); this.shortcutHelp(); return; }
       if(this.screen==='matchday') {
         if (/^[1-3]$/.test(e.key)) this.root.querySelectorAll('.md-chance.on .md-call')[Number(e.key)-1]?.click();
@@ -70,12 +82,15 @@ export class App {
     const wasPlaying=this.screen==='matchday' && this.matchUI?.playing;
     if (wasPlaying) this.matchUI.stop();
     modal({title:'Keyboard shortcuts',size:'narrow',body:h('dl.shortcuts',
-      [['Space','Advance one day'],['1 / 2 / 3','Choose a key-moment action'],['S','Open substitutions during a match'],['Esc','Close dialog or go back'],['?','Show shortcuts']].map(([k,v])=>h('div',h('dt',k),h('dd',v)))),
+      [['[ / ]','Previous / next career section'],['Space','Advance one day'],['1 / 2 / 3','Choose a key-moment action'],['S','Open substitutions during a match'],['Esc','Close dialog or go back'],['?','Show shortcuts']].map(([k,v])=>h('div',h('dt',k),h('dd',v)))),
       onClose:()=>{if(wasPlaying)this.matchUI.play();}});
   }
 
   render() {
     if(this.root.activeKeys!==this.keys) {
+      document.removeEventListener('career-dialog-closed',this.root.activeMomentListener);
+      this.root.activeMomentListener=this.onModalClosed;
+      document.addEventListener('career-dialog-closed',this.onModalClosed);
       document.removeEventListener('keydown',this.root.activeKeys);
       document.addEventListener('keydown',this.keys); this.root.activeKeys=this.keys;
     }
@@ -88,7 +103,8 @@ export class App {
     }
 
     this.contentEl = h('div.content');
-    mount(this.root, h('div.shell', this.clubBar(), this.tabBar(), this.contentEl));
+    mount(this.root, h('div.shell.career-shell',{style:{'--club-accent':g.club.colours?.[0] || '#39897d'}},
+      this.clubBar(), this.tabBar(), this.contentEl));
     this.renderScreen();
   }
 
@@ -96,42 +112,21 @@ export class App {
      that moves the game forward. */
   clubBar() {
     const g = this.game;
-    const cs = g.myClubState();
-    const pos = positionOf(g.save.table, g.save.manager.clubId);
-    const next = g.nextFixture();
-    const hasMatch = !!g.save.pendingMatch;
-
-    const label = hasMatch
-      ? (this.screen === 'prematch' ? 'Play match' : 'Matchday')
-      : next && next.day === g.day + 1 ? 'To Matchday'
-      : 'Advance · ' + fmtDate(g.startYear, g.day + 1, 'short');
-
-    const stat = (cap, value, accent) => h('div.cb-stat',
-      h('label', cap), h('b', { style: accent ? { color: accent } : {} }, value));
-
-    return h('header.clubbar',
-      h('div.cb-mark', 'GAFFER'),
-      h('div.cb-club', crest(g.club, 40), h('span.manager-avatar',{class:(g.save.manager.avatar || 'Tracksuit').toLowerCase().replaceAll(' ','-'),title:g.save.manager.avatar || 'Tracksuit'}),
-        h('div.cb-names',
-          h('b', g.club.name),
-          h('i', `${g.save.manager.name} · ${g.league.name}`))),
-      h('div.cb-stats',
-        stat('Position', g.save.table[g.save.manager.clubId]?.p ? ordinal(pos) : '—'),
-        stat('Budget', money(cs.budget), cs.budget <= 0 ? 'var(--red)' : null),
-        stat('Date', fmtDate(g.startYear, g.day, 'short')),
-        stat('Season', g.seasonLabel)),
-      h('div.grow'),
-      g.transferWindow()
-        ? h('span.chip.good', `${g.transferWindow().name} window`) : null,
-      h(`button.btn-advance${hasMatch ? '.match' : ''}`,
-        { onclick: () => this.advance(), disabled: !!g.save.sacked },
-        label, icon(hasMatch ? 'play' : 'next')),
-      // Advancing a day at a time through a quiet fortnight is the sort of
-      // clicking the games let you skip.
-      !hasMatch && h('button.btn-jump', {
-        onclick: () => this.askJump(), disabled: !!g.save.sacked || hasMatch,
-        title: 'Advance to a date',
-      }, icon('calendar'), 'Advance options'));
+    const s=g.save,m=s.manager,hasMatch=!!s.pendingMatch;
+    const chats=s.inbox.filter(x=>replyOptions(g,x).length);
+    const inbox=(mode)=>{
+      this.inboxFilter=mode==='chat'?'decisions':'all'; this.inboxSel=null; this.go('inbox');
+    };
+    return h('header.clubbar',h('b.career-wordmark','GAFFER'),h('div.cb-identity',crest(g.club,37),h('div',h('strong',g.club.name),h('small',g.seasonLabel+' · '+g.league.name)),
+      h('button.club-favourite',{'aria-label':'Favourite club','aria-pressed':String(!!m.favourite),title:'Favourite club',onclick:e=>{
+        m.favourite=!m.favourite;e.currentTarget.textContent=m.favourite?'★':'☆';e.currentTarget.setAttribute('aria-pressed',String(m.favourite));this.autosave();
+      }},m.favourite?'★':'☆')),
+      h('div.cb-manager',managerFigure(m),h('span',m.name)),
+      h('div.cb-actions',h('time',fmtDate(g.startYear,g.day,'day')),
+        h('button',{onclick:()=>inbox('all')},icon('mail',15),'Inbox',h('b',String(g.unread()))),
+        h('button',{onclick:()=>inbox('chat')},icon('doc',15),'Chat',h('b',String(chats.length))),
+        h('button.btn-advance',{onclick:()=>this.advance(),disabled:!!s.sacked},hasMatch?(this.screen==='prematch'?'Play match':'Matchday'):'Next day',icon('next',17)),
+        !hasMatch && h('button.btn-jump',{onclick:()=>this.askJump(),disabled:!!s.sacked || hasMatch,'aria-label':'Advance options',title:'Choose a date'},icon('calendar',17))));
   }
 
   /** Run the days forward to a chosen point. */
@@ -212,22 +207,44 @@ export class App {
     } finally { this.advancing = false; }
   }
 
-  /* FC's shape: one horizontal row of tabs under the club band, not a rail. */
+  /* Cycle the persistent career destinations. */
+  cycleSection(direction) {
+    const index=sections.indexOf(currentSection(this));
+    sectionItem(this,sections[(index+direction+sections.length)%sections.length][1][0]);
+  }
+
   tabBar() {
-    return h('nav.tabbar', NAV.map((n) => {
-      const count = n.badge ? n.badge(this.game) : 0;
-      return h(`button.tab${this.screen === n.id ? '.on' : ''}`,
-        { onclick: () => this.go(n.id) },
-        icon(n.icon, 16), h('span', n.label),
-        count ? h('span.pip', count > 9 ? '9+' : String(count)) : null);
-    }));
+    const [label,items]=currentSection(this);
+    const sub=this.screen==='market' ? this.marketTab || 'search' : this.squadView?.tab || 'pitch';
+    return h('div.tabbar.career-navigation',
+      h('nav.primary-sections',{'aria-label':'Career sections'},
+        sections.map(([name,children])=>h('button.tab',{class:label===name?'on':'',
+          'aria-current':label===name?'page':null,onclick:()=>sectionItem(this,children[0])},name))),
+      h('nav.context-sections',{'aria-label':label+' destinations'},items.map(item=>{
+        const [id,name,tab]=item,active=this.screen===id && (!tab || tab===sub);
+        return h('button',{class:active?'on':'','aria-current':active?'page':null,onclick:()=>sectionItem(this,item)},name);
+      })));
+  }
+
+  presentNext() {
+    if(this.root.activeKeys!==this.keys || this.screen==='matchday' || document.querySelector('.modal'))return;
+    const s=this.game.save;
+    const moment=s.moments?.find(m=>m.id>(s.momentSeen || 0));
+    if(!moment)return;
+    const previous=s.momentSeen;
+    s.momentSeen=moment.id;
+    const result=saveGame(this.game);
+    if(!result.ok){s.momentSeen=previous;toast(result.error,'bad');return;}
+    showMoment(this,moment);
   }
 
   renderScreen() {
-    const nav = OFF_RAIL[this.screen] || NAV.find((n) => n.id === this.screen) || NAV[0];
+    const render = screens[this.screen] || renderHub;
     clear(this.contentEl);
     try {
-      this.contentEl.appendChild(nav.render(this));
+      const screen=render(this);
+      this.contentEl.append(currentSection(this)[0]==='Clubhouse' ? officeFrame(this,screen) : screen);
+      queueMicrotask(()=>this.presentNext());
     } catch (err) {
       console.error(err);
       this.contentEl.appendChild(h('div.empty',
@@ -239,18 +256,22 @@ export class App {
   }
 
   go(screen) {
+    const focus=rememberControl(this.root);
     this.screen = screen;
     this.render();
+    focus();
   }
 
   /** Re-draw the current screen, and the chrome that reflects its state. */
   refresh() {
     if (this.screen === 'matchday') return;
+    const focus=rememberControl(this.root);
     const bar = this.root.querySelector('.clubbar');
     if (bar) bar.replaceWith(this.clubBar());
     const tabs = this.root.querySelector('.tabbar');
     if (tabs) tabs.replaceWith(this.tabBar());
     this.renderScreen();
+    focus();
   }
 
   /* ----------------------------------------------------------- advance */
@@ -339,6 +360,7 @@ export class App {
           : null,
       ),
       actions: [
+        h('button.btn',{onclick:()=>{closeModal();this.go('jobs');}},'Browse jobs'),
         h('button.btn.pri', {
           onclick: () => {
             closeModal();

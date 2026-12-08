@@ -172,7 +172,7 @@ function sixStats(p) {
  * Six-axis player radar. These are GAFFER's familiar headline groups, derived
  * from the detailed source attributes; they are not an extra official rating.
  */
-function playerRadarPanel(p, compare = null) {
+export function playerRadarPanel(p, compare = null) {
   const a = sixValues(p);
   const b = compare ? sixValues(compare) : null;
   const point = (value, i, radius = 68) => {
@@ -261,7 +261,7 @@ function comparePlayers(app, a, b) {
     })),
     h('p.tiny.muted',
       'Similarity and the radar are GAFFER calculations from the underlying attributes, '
-      + 'not official FC 27 labels.'));
+      + 'based on the player’s attributes.'));
 
   modal({ title: 'Compare players', size: 'wide', body, actions: [
     h('button.btn', { onclick: () => openPlayer(app, a.id) }, `Back to ${a.name}`),

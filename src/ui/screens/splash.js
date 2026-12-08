@@ -1,118 +1,60 @@
-/* The transfer splash.
- *
- * A signing that announces itself with a toast is a line of text; the games
- * stop everything and put the two crests on the screen with the fee under them,
- * because signing somebody is the most interesting thing that happens in a
- * transfer window and it should feel like it.
- *
- * The pundits are the only invented part, and they are reading the same numbers
- * the deal was made on — the fee against the valuation, his age against his
- * ceiling — so they can be sceptical of a bad deal rather than politely
- * enthusiastic about every one.
- */
-
 import { h } from '../../core/dom.js';
-import { money } from '../../core/fmt.js';
-import { crest, portrait, modal, closeModal } from '../components.js';
-import { stableUnit } from '../../core/rng.js';
+import { fmtDate, money } from '../../core/fmt.js';
+import { shirtOptions } from '../../game/kits.js';
+import { getSettings } from '../../game/save.js';
+import { crest, modal, closeModal } from '../components.js';
+import { managerFigure, careerArt } from '../manager.js';
+import { loadMediaPortrait } from './mediaPortrait.js';
 
-const PUNDITS = ['Lina Pasquini', 'Elmo Blumberg', 'Kuno Lindwurm', 'Sophia Byrne',
-                 'Urbano Suarez', 'Gunner Asper', 'Anastasie Poulin', 'Steven Burns',
-                 'Zachariah Schultz'];
-
-/* Each line is picked by what the deal actually is, not at random. */
-const LINES = {
-  bargain: ['That fee will look cheap in no time.',
-            'Somebody has been asleep at the wheel letting that one go.',
-            'For that money? Take it and run.'],
-  steep: ['That is a lot of money for a footballer.',
-          'He will have to be very good indeed to be worth that.',
-          'The price is the risk here, not the player.'],
-  young: ['There is a vision here. Just trust it.',
-          'Buy the ceiling, not the player. This is the ceiling.',
-          'Give him two years and nobody will remember the fee.'],
-  old: ['Depends how quickly he finds his feet.',
-        'Two good seasons left in him, maybe three.',
-        'A short-term answer to a long-term question.'],
-  neutral: ['That fee is looking tidy already.',
-            'Hard to argue with the business.',
-            'Talk is done — time to deliver.'],
-  out: ['A big hole to fill, and not much time to fill it.',
-        'The money is good. The replacement had better be too.',
-        'Somebody has got themselves a player there.'],
-};
-
-/* Three different pundits saying three different things. Picking each one
- * independently gave two of them the same sentence, which reads less like a
- * panel and more like a glitch: pick one starting point and walk from it. */
-function quotes(player, kind, n = 3) {
-  const pool = LINES[kind] || LINES.neutral;
-  const l0 = Math.floor(stableUnit(player.id, 40) * pool.length);
-  const p0 = Math.floor(stableUnit(player.id, 30) * PUNDITS.length);
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    out.push({
-      who: PUNDITS[(p0 + i * 3) % PUNDITS.length],
-      text: pool[(l0 + i) % pool.length],
-    });
-  }
-  return out;
+export function momentTitle(m) {
+  if(m.player) return m.player.fullName || m.player.name;
+  if(m.type==='appointment') return m.manager.name;
+  return m.title;
 }
 
-/**
- * Announce a completed transfer.
- *
- * `direction` is 'in' or 'out' and decides which way the crests read and what
- * happens to the budget line in the corner.
- */
-export function transferSplash(app, { player, from, to, fee, direction, budget, delta }) {
-  const ps = player.live;
-  const value = ps?.value ?? player.value;
-  const age = ps?.age ?? player.age;
-  const pot = ps?.pot ?? player.pot;
-
-  const kind = direction === 'out' ? 'out'
-    : fee <= value * 0.78 ? 'bargain'
-    : fee >= value * 1.45 ? 'steep'
-    : age <= 23 && pot - (ps?.ovr ?? player.ovr) >= 5 ? 'young'
-    : age >= 31 ? 'old' : 'neutral';
-
-  const body = h('div.splash',
-    h('div.splash-bud',
-      h('label', 'Budget'),
-      h('b', money(budget)),
-      delta ? h('span', { class: delta > 0 ? 'up' : 'down' },
-        `${delta > 0 ? '+' : '−'}${money(Math.abs(delta))}`) : null),
-
-    h('div.splash-shot', portrait(player, 190, app.game.data)),
-
-    h('div.splash-quotes',
-      quotes(player, kind).map((q) => h('div.splash-q',
-        h('b', q.who), h('p', q.text)))),
-
-    h('div.splash-deal',
-      h('div.splash-crests',
-        crest(from, 54),
-        h('span.splash-arrow', '▶'),
-        crest(to, 54)),
-      h('div.splash-kind', direction === 'out' ? 'TRANSFER OUT' : app.game.save.recordSigning?.id === player.id ? 'CLUB RECORD SIGNING' : 'TRANSFER IN'),
-      h('div.splash-name', h('span', firstName(player)), h('b', lastName(player))),
-      h('div.splash-fee', fee > 0 ? money(fee) : 'Free transfer')));
-
-  modal({
-    title: '',
-    size: 'wide',
-    className: 'splash-modal',
-    body,
-    actions: [h('button.btn.pri', { onclick: () => closeModal() }, 'Advance')],
-  });
+export function showMoment(app,m) {
+  const g=app.game, club=g.data.clubById.get(m.clubId), player=m.player;
+  const arrival=m.type==='signing', trophy=m.type==='trophy', appointment=m.type==='appointment';
+  const side = id => id == null ? null : g.data.clubById.get(id);
+  const from=side(m.from), to=side(m.to);
+  const label=m.importance || (appointment?'Manager appointed':trophy?'Champions':'European qualification');
+  const heading=momentTitle(m);
+  const playerShot=player && h('div.moment-player',
+    h('div.portrait',arrival ? managerFigure(m.manager,true) : crest(from || club,105)),
+    h('small.presented-by',arrival?'Presented by '+m.manager.name:(from || club).name));
+  const distinction=label==='Career record signing'?'record':label==='Club legend farewell'?'legend':'standard';
+  const kit=shirtOptions(club)[0];
+  const shirt=arrival && m.number ? h('div.presentation-shirt',{style:{'--shirt':kit.colour}},
+    h('span',player.name.replace(/^(?:\S\.\s*)+/,'')),h('b',String(m.number))) : null;
+  const fact=(name,value)=>value==null?null:h('div',h('small',name),h('strong',String(value)));
+  const stats=m.service;
+  const duration=m.years!=null ? m.years+(m.years===1?' year':' years') : m.deal==='Loan'?'Season loan':null;
+  const details=player ? [
+    fact('Position',player.pos),fact('Age',player.age),fact('Overall',player.ovr),arrival && fact('Potential',player.pot),
+    fact('Nationality',player.nat),fact(m.deal==='Loan'?'Agreement':'Transfer fee',m.fee?money(m.fee):m.deal==='Loan'?'Loan':'Free'),
+    fact('Contract',duration),!arrival && stats && [fact('Competitive apps',stats.apps),fact('Goals',stats.goals),
+      fact('Assists',stats.assists),fact('Seasons played',stats.seasons.length),fact('Trophies',stats.trophies.length)]
+  ] : [fact('Club',club.name),fact('Season',m.season),fact('Manager',m.manager.name)];
+  const body=h('section.career-film',{dataset:{kind:m.type,distinction},class:getSettings().reducedMotion || getSettings().mediaMotion===false?'still':''},
+    h('div.film-landscape'),
+    h('header.film-mast',crest(club,34),h('strong',club.name),h('span','GAFFER TV')),
+    h('div.film-stage',appointment && h('div.appointment-emblem',crest(club,114)),playerShot || managerFigure(m.manager,true),shirt,
+      trophy ? h('img.trophy-prop',{src:careerArt('trophy'),alt:'Trophy'}) : null),
+    h('div.film-caption',h('small',label),h('h2',heading),
+      player ? h('div.film-move',from && crest(from,23),from?.name || 'Free agent',h('b','→'),to && crest(to,23),to?.name,m.deal && h('em',m.deal)) :
+        h('p',appointment?'Takes charge at '+club.name:m.detail || club.name+' lift the trophy')),
+    !arrival && stats?.apps>0 && h('div.farewell-line',stats.apps+' competitive appearances for '+club.name+' in this career',
+      stats.trophies.length>0 && h('small',stats.trophies.join(' · '))),
+    h('div.film-facts',details),
+    h('footer.film-foot',h('span',fmtDate(m.year,m.day)),h('button.btn.pri',{onclick:closeModal},'Skip presentation')));
+  modal({title:label,className:'film-modal',size:'wide',body});
+  if(player && getSettings().portraits)loadMediaPortrait(playerShot,g.base(player.id),g.data.startYear,g.data.photos);
 }
 
-const firstName = (p) => {
-  const n = (p.fullName || p.name || '').trim().split(/\s+/);
-  return n.length > 1 ? n.slice(0, -1).join(' ') : '';
-};
-const lastName = (p) => {
-  const n = (p.fullName || p.name || '').trim().split(/\s+/);
-  return n[n.length - 1] || p.name;
-};
+export function momentHistory(app,transfersOnly=false) {
+  const s=app.game.save;
+  const rows=(s.moments || []).filter(m=>(!transfersOnly || m.player) && m.id <= (s.momentSeen || 0)).slice().reverse();
+  return h('div.film-history', rows.length ? rows.map(m=>h('button',{onclick:()=>showMoment(app,m)},
+    crest(app.game.data.clubById.get(m.clubId),30),h('span',h('small',m.importance || m.type),h('b',momentTitle(m))),
+    h('time',fmtDate(m.year,m.day)),h('span','Replay ›'))) : h('p.dim','Completed career moments will appear here.'));
+}

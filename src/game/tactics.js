@@ -404,84 +404,56 @@ export function teamStrength(entries, tactics) {
 const selectionScore = (p, slot) =>
   fitRating(p, slot) * (0.85 + 0.15 * clamp(p.condition ?? 1, 0, 1.1));
 
-/**
- * Best available XI for a formation.
- *
- * Two passes: a greedy fill (scarcest slot first), then pairwise improvement —
- * swap any two shirts, or swap a starter for someone left out, whenever it raises
- * the total. Greedy alone gets the hard slots wrong often enough to matter.
- */
+// The wing-back position uses the same side's specialist full-back when a
+// squad lists RB/LB as its primary positions.
+const flankPartner = {RWB:'RB', LWB:'LB', RB:'RWB', LB:'LWB'};
+
+function selectionTier(p, slot) {
+  if (p.pos === slot || p.pos === flankPartner[slot]) return 0;
+  if (slot === 'GK' || p.pos === 'GK') return 5;
+  if (p.alt?.includes(slot)) return 1;
+  if (p.alt?.includes(flankPartner[slot]) || fitRating(p, slot) >= p.ovr - 3) return 2;
+  return fitRating(p, slot) >= p.ovr - 8 ? 3 : 4;
+}
+
+/** Minimum-cost assignment across the entire XI. A versatile player cannot
+ * take the only specialist's place and leave a different shirt uncovered.
+ * Lack of cover falls back to the best available emergency option. */
 export function autoPickXI(available, formationId, slots = formationOf(formationId).slots) {
-  const slotNames = slots.map((s) => s[0]);
-  const pool = available.slice();
-  const chosen = new Array(slotNames.length).fill(null);
-
-  // Scarcest first — goalkeepers, then whichever slot has the fewest good options.
-  const scarcity = (slot) => {
-    if (slot === 'GK') return -1;
-    return pool.filter((p) => fitRating(p, slot) >= p.ovr - 3).length;
-  };
-  const order = slotNames
-    .map((slot, index) => ({ slot, index }))
-    .sort((a, b) => scarcity(a.slot) - scarcity(b.slot));
-
-  const used = new Set();
-  for (const s of order) {
-    let best = null, bestScore = -Infinity;
-    for (const p of pool) {
-      if (used.has(p.id)) continue;
-      const score = selectionScore(p, s.slot);
-      if (score > bestScore) { best = p; bestScore = score; }
-    }
-    if (!best) continue;
-    chosen[s.index] = best.id;
-    used.add(best.id);
+  const n = slots.length;
+  const m = Math.max(n, available.length);
+  const weights = [0, 9, 22, 140, 320, 1800];
+  const costs = slots.map(([slot]) => Array.from({length:m}, (_,j) => {
+    const p = available[j];
+    return p ? weights[selectionTier(p,slot)] - selectionScore(p,slot) : 4000;
+  }));
+  const rowBias = new Float64Array(n+1), colBias = new Float64Array(m+1);
+  const matched = new Int32Array(m+1), previous = new Int32Array(m+1);
+  for (let i=1; i<=n; i++) {
+    matched[0]=i;
+    let column=0;
+    const distance = new Float64Array(m+1).fill(Infinity), used = new Uint8Array(m+1);
+    do {
+      used[column]=1;
+      const row=matched[column];
+      let next=0, step=Infinity;
+      for (let j=1;j<=m;j++) {
+        if (used[j]) continue;
+        const cost=costs[row-1][j-1]-rowBias[row]-colBias[j];
+        if(cost<distance[j]) { distance[j]=cost; previous[j]=column; }
+        if(distance[j]<step) { step=distance[j]; next=j; }
+      }
+      for(let j=0;j<=m;j++) {
+        if(used[j]) {rowBias[matched[j]]+=step; colBias[j]-=step;}
+        else distance[j]-=step;
+      }
+      column=next;
+    } while(matched[column]);
+    while(column) {const prior=previous[column]; matched[column]=matched[prior]; column=prior;}
   }
-
-  // Local improvement.
-  const byId = new Map(pool.map((p) => [p.id, p]));
-  const scoreAt = (id, i) => {
-    const p = byId.get(id);
-    return p ? selectionScore(p, slotNames[i]) : -1000;
-  };
-
-  for (let pass = 0; pass < 4; pass++) {
-    let improved = false;
-
-    // Swap two players already in the side.
-    for (let i = 0; i < chosen.length; i++) {
-      for (let j = i + 1; j < chosen.length; j++) {
-        if (!chosen[i] || !chosen[j]) continue;
-        const now = scoreAt(chosen[i], i) + scoreAt(chosen[j], j);
-        const swapped = scoreAt(chosen[j], i) + scoreAt(chosen[i], j);
-        if (swapped > now + 0.01) {
-          [chosen[i], chosen[j]] = [chosen[j], chosen[i]];
-          improved = true;
-        }
-      }
-    }
-
-    // Bring someone in from outside the XI.
-    const inXI = new Set(chosen.filter(Boolean));
-    for (let i = 0; i < chosen.length; i++) {
-      let best = chosen[i], bestScore = chosen[i] ? scoreAt(chosen[i], i) : -Infinity;
-      for (const p of pool) {
-        if (inXI.has(p.id)) continue;
-        const s = selectionScore(p, slotNames[i]);
-        if (s > bestScore + 0.01) { best = p.id; bestScore = s; }
-      }
-      if (best !== chosen[i]) {
-        if (chosen[i]) inXI.delete(chosen[i]);
-        chosen[i] = best;
-        inXI.add(best);
-        improved = true;
-      }
-    }
-
-    if (!improved) break;
-  }
-
-  return chosen;
+  const xi=Array(n).fill(null);
+  for(let j=1;j<=available.length;j++) if(matched[j]) xi[matched[j]-1]=available[j-1].id;
+  return xi;
 }
 
 /** Seven substitutes: a spare keeper first, then the best of what is left. */

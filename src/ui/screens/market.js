@@ -9,7 +9,6 @@ import { portrait, flag, crest, ovrPill, posPill, dataTable, panel, pageHead,
          toast, modal, closeModal, meter, statusChip, fcCard, statStrip, subTabs }
   from '../components.js';
 import { openPlayer } from './player.js';
-import { transferSplash } from './splash.js';
 import { loanEligibility } from '../../game/deals.js';
 
 const POSITIONS = ['GK', 'CB', 'LB', 'RB', 'LWB', 'RWB', 'CDM', 'CM', 'CAM',
@@ -33,25 +32,9 @@ export function renderMarket(app) {
   const loansIn = squad.filter((p) => p.live?.loan).length;
   const out = g.loanedOut();
 
-  // The count on the heading is everything in flight, not just bids of ours:
-  // a club asking to take one of yours on loan is a negotiation too.
-  const liveTalks = g.save.negotiations.filter(
-      (n) => n.stage !== 'done' && n.stage !== 'dead').length
-    + g.save.offersIn.length + (g.save.loanOffersIn || []).length;
-
   const freeAgents = g.freeAgents();
-  const tabs = subTabs(tab, (id) => { app.marketTab = id; app.refresh(); }, [
-    ['search', 'Scouting'],
-    ['free', 'Free agents', freeAgents.length],
-    ['loans', 'Loan market'],
-    ['shortlist', 'Shortlist', g.save.shortlist.length],
-    ['contracts', 'Contracts', expiring],
-    ['offers', 'Offers in', g.save.offersIn.length + (g.save.loanOffersIn || []).length],
-    ['talks', 'Active negotiations', liveTalks],
-  ]);
-
   return h('div',
-    pageHead('Transfers', win ? `${win.name} window open` : 'Window closed', tabs),
+    pageHead('Recruitment', win ? win.name+' window open' : 'Window closed'),
 
     // The numbers every transfer decision is made against, kept on screen rather
     // than a click away on another tab.
@@ -282,10 +265,7 @@ function searchTab(app) {
       h('div.range-ends',h('small',min),h('small',max)));
   }
   const controls = h('div.panel', { style: { marginBottom: '14px' } },
-    h('div.panel-body', h('div.scout-filters', {
-      style: { display: 'grid', gridTemplateColumns: 'minmax(160px,1.4fr) repeat(7, minmax(0,1fr)) auto',
-               gap: '10px', alignItems: 'end' },
-    },
+    h('div.panel-body', h('div.scout-filters',
       h('div.field', h('label', 'Name'),
         h('input.input', { value: f.text, placeholder: 'Search players…',
           oninput: (e) => { f.text = e.target.value; clearTimeout(app._t);
@@ -424,7 +404,7 @@ function searchPlayers(app, f) {
 function targetColumns(app) {
   const g = app.game;
   return [
-    { key: 'pos', label: 'Pos', width: '52px', value: (p) => p.pos,
+    { key: 'pos', label: 'Pos', width: '44px', value: (p) => p.pos,
       render: (p) => posPill(p.pos), defaultDir: 1 },
     { key: 'name', label: 'Player', value: (p) => p.name, defaultDir: 1,
       render: (p) => h('div', { style: { display: 'flex', alignItems: 'center', gap: '9px' } },
@@ -445,12 +425,12 @@ function targetColumns(app) {
       value: (p) => p.live?.pot ?? p.pot,
       render: (p) => h('span.num', { style: { color: 'var(--ink-2)' } },
         String(p.live?.pot ?? p.pot)) },
-    { key: 'price', label: 'Price', width: '92px', align: 'right',
+    { key: 'price', label: 'Price', width: '77px', align: 'right',
       value: (p) => p.price, render: (p) => h('span.num',money(p.price),p.price>g.myClubState().budget?h('small.over-budget','Over budget'):null) },
-    { key: 'wage', label: 'Wage', width: '84px', align: 'right',
+    { key: 'wage', label: 'Wage', width: '72px', align: 'right',
       value: (p) => p.live?.contract.wage ?? p.wage,
       render: (p) => h('span.num.tiny', wage(p.live?.contract.wage ?? p.wage)) },
-    { key: 'act', label: '', width: '150px', sortable: false,
+    { key: 'act', label: '', width: '94px', sortable: false,
       render: (p) => h('div', { style: { display: 'flex', gap: '5px', justifyContent: 'flex-end' } },
         h('button.btn.sm', {
           onclick: (e) => { e.stopPropagation(); toggleShortlist(app, p); },
@@ -458,7 +438,7 @@ function targetColumns(app) {
         h('button.btn.sm.pri', {
           onclick: (e) => { e.stopPropagation(); app.negotiatingId = p.id; app.go('negotiate'); },
           disabled: !g.transferWindow(),
-        }, 'Bid')) },
+        }, 'Buy')) },
   ];
 }
 
@@ -537,14 +517,7 @@ function offersTab(app) {
         h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
           h('button.btn.pri', {
             onclick: () => {
-              const before = g.myClubState().budget;
-              g.acceptOffer(o.id);
-              transferSplash(app, {
-                player: p, from: g.club, to: g.data.clubById.get(o.fromClubId),
-                fee: o.fee, direction: 'out',
-                budget: g.myClubState().budget,
-                delta: g.myClubState().budget - before,
-              });
+              if (!g.acceptOffer(o.id)) return toast('The buyer can no longer complete this transfer.', 'warn');
               app.refresh();
             },
           }, `Accept ${money(o.fee)}`),

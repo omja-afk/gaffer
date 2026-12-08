@@ -21,7 +21,11 @@ const press = (label, parent) => {
   el.click();
 };
 const store = new Map();
-Object.defineProperty(window,'localStorage',{value:{getItem:k=>store.get(k) ?? null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}});
+let rejectWrites = false;
+Object.defineProperty(window,'localStorage',{value:{getItem:k=>store.get(k) ?? null,setItem:(k,v)=>{
+  if(rejectWrites) throw new DOMException('Test storage is full','QuotaExceededError');
+  store.set(k,v);
+},removeItem:k=>store.delete(k)}});
 let copies = 0;
 Object.defineProperty(navigator,'clipboard',{value:{writeText:async () => { copies++; },write:async () => { copies++; }}});
 const intervals = new Map();
@@ -49,11 +53,39 @@ async function run() {
   const game = Game.create(data,{clubId:club.id,managerName:'Regression Manager',seed:2707});
   const app = new App(root,game,data);
   setSetting('watchOnly',true); setSetting('portraits',!!gallery); setSetting('cloudSync',false); setSetting('tacticalView',false);
+  if(gallery?.startsWith('career-')) {
+    const clubName=new URLSearchParams(location.search).get('club');
+    const chosen=data.clubs.find(x=>x.name===clubName) || club;
+    const game=Game.create(data,{clubId:chosen.id,managerName:'Alex Morgan',face:1,avatar:'Suit',seed:2707});
+    const app=new App(root,game,data), view=gallery.slice(7);
+    app.go('hub');await pause(20);
+    if(view!=='appointment') {
+      closeModal();
+      if(view==='signing') {
+        const p=game.freeAgents().filter(x=>x.pos!=='GK').find(x=>game.registrationRoom(x.wage)==null);
+        game.signFreeAgent(p.id,{years:3,wage:p.wage});app.go('market');
+      } else if(view==='departure') {
+        const player=game.mySquad().find(x=>x.id===262621) || game.mySquad()[0];
+        const buyer=game.save.leagueClubs.find(id=>id!==chosen.id && game.save.clubs[id].budget>=player.value);
+        game.save.offersIn.push({id:'gallery',playerId:player.id,fee:player.value,fromClubId:buyer,ask:player.value,expiresDay:14});
+        app.marketTab='offers';app.go('market');press(/^Accept €/);
+      } else if(view==='trophy'){
+        game.save.table[chosen.id].pts=90;
+        game.save.day=game.calendar.seasonEnd;
+        game.endSeason();app.go('career');
+      } else if(view==='finances' && clubName){
+        game.upgradeAcademy('facility');
+        app.go('finances');
+      } else if(view==='squad'){app.go('squad');root.querySelectorAll('.sq-slot .fc')[3].click();}
+      else app.go(view);
+    }
+    await scene(gallery);
+  }
   if (gallery === 'leicester') {
     const foxes = data.clubs.find(c => c.name === 'Leicester City');
     const demo = Game.create(data,{clubId:foxes.id,managerName:'Leicester',seed:804});
     const sheet = new App(root,demo,data);
-    sheet.squadView={tab:'pitch',hub:'status',filter:'all'}; sheet.go('squad');
+    sheet.squadView={tab:'pitch',hub:'status',filter:'all'}; demo.save.momentSeen=1;sheet.go('squad');
     await scene('leicester');
   }
   saveGame(game);
@@ -68,12 +100,29 @@ async function run() {
   root.querySelector('.league-picks button').click();
   root.querySelector('button.pick, .pick').click();
   const nation=root.querySelector('[list="manager-nations"]');
-  check(!!nation && !!document.getElementById('manager-nations') && !!root.querySelector('.manager-avatar'),'Manager setup provides searchable countries and an outfit preview');
+  check(!!nation && !!document.getElementById('manager-nations') && !!root.querySelector('.appearance-editor .coach-art'),'Manager setup provides searchable countries and an outfit preview');
+  setSetting('autoSave',false);
+  rejectWrites=true;
   app.render();
-  check(root.textContent.includes('Pre-season predictions') && !!root.querySelector('.hub-diary .crest'),'Hub opens with predictions and a fixture diary with badges');
-  const fixturePanel = box('.hub-matchlead > .panel');
-  const fixtureItems = [box('.nextfix > div:last-child'), box('.hub-matchlead .panel-body button')];
-  check(fixtureItems.every(r => r && r.left >= fixturePanel.left && r.right <= fixturePanel.right + 1), 'Fixture date and team setup action fit inside the fixture card');
+  await pause(10);
+  check(!document.querySelector('.career-film') && !game.save.momentSeen,'A failed save holds back the presentation and preserves its place');
+  rejectWrites=false;
+  app.refresh();await pause(10);
+  check(document.querySelector('.career-film[data-kind=appointment]') && loadSave(game.save.id).momentSeen===1,'Appointment is durably recorded before presentation with autosave disabled');
+  press(/^Skip presentation$/);
+  setSetting('autoSave',true);
+  app.refresh();await pause(10);
+  check(!document.querySelector('.career-film') && root.querySelectorAll('.primary-sections .tab').length===5,'Five primary destinations and no repeated appointment');
+  for (const name of ['Touchline','Team Room','Recruitment','Clubhouse','Identity']) {
+    press(new RegExp('^'+name+'$'),root.querySelector('.primary-sections'));
+    check(root.querySelectorAll('.context-sections').length===1 && !root.querySelector('.career-tiles,.career-legend') &&
+      root.querySelector('.context-sections').getAttribute('aria-label')===name+' destinations',
+      name+' has a single consistent subsection menu');
+  }
+  app.go('hub');
+  check(root.querySelector('.central-standings tr.managed') && root.querySelectorAll('.fixture-side').length===2,'Central opens on live standings and two opposing clubs');
+  const fixturePanel=box('.central-fixture');
+  check([...root.querySelectorAll('.fixture-side')].every(el=>el.getBoundingClientRect().right<=fixturePanel.right),'Both clubs fit inside the fixture panel');
   await scene('hub');
   app.squadView={tab:'pitch',hub:'status',filter:'all'};app.go('squad');await pause(90);
   const allCards=[...root.querySelectorAll('.sq-slot')].map(el=>el.getBoundingClientRect());
@@ -114,6 +163,8 @@ async function run() {
   press(/^Swap players$/);const original=game.save.tactics.lineup[0],backup=game.save.tactics.bench[0];press(/^Swap$/,document.querySelector('.modal'));
   check(game.save.tactics.lineup[0]===backup && game.save.tactics.bench.includes(original),'Keyboard swap exchanges an XI player and a substitute in the save');
   game.autoSelect();app.go('squad');root.querySelector('.sq-slot .fc').click();
+  check(root.querySelector('.sheet-detail h2').textContent===game.player(game.save.tactics.lineup[0]).name && !document.querySelector('.modal'),'Squad selection updates the adjacent player panel');
+  press(/^Full profile$/);
   const radar=document.querySelector('.player-radar polygon.pr-shape');
   check(radar?.getAttribute('points').split(' ').length===6 && !radar.getAttribute('points').includes('NaN') && document.querySelector('.player-book').firstChild.classList.contains('pcard'),'Player identity and six measured attributes open together');
   await scene('profile');
@@ -273,6 +324,15 @@ async function run() {
   app.go('settings'); press(/^Keyboard shortcuts/);check(!!document.querySelector('.shortcuts'),'Options lists keyboard controls');close();
   const size=root.querySelector('label select.input');size.value='large';size.dispatchEvent(new Event('change'));check(getSettings().textSize==='large' && document.documentElement.classList.contains('large-text'),'Text preference persists and applies');size.value='standard';setSetting('textSize','standard');app.render();
   app.go('market'); check(root.querySelectorAll('.range-ends').length===3 && !!root.querySelector('.fit-report'),'Recruitment exposes slider endpoints and tactical fit');
+  const crestSrc=root.querySelector('.cb-identity img.crest');
+  await crestSrc.decode();
+  check(new URL(crestSrc.src).origin===location.origin && crestSrc.naturalWidth>0,'The same locally archived Liverpool crest loads in Recruitment');
+  check(![...root.querySelectorAll('img')].some(img=>/\.ea\.com\//.test(img.src)),'Recruitment uses local media');
+  const resultsPanel=root.querySelector('.recruit-results'),buy=resultsPanel.querySelector('tbody tr td:last-child button:last-child');
+  check(buy.textContent==='Buy' && buy.getBoundingClientRect().right<=resultsPanel.getBoundingClientRect().right+1 &&
+    resultsPanel.querySelector('.tbl').getBoundingClientRect().width<=resultsPanel.clientWidth+1,'The full Buy action fits inside the scouting results');
+  check([...root.querySelectorAll('.scout-filters select')].filter(s=>['All leagues','Any nation'].includes(s.selectedOptions[0].text)).every(s=>s.offsetWidth>=110),
+    'League and nationality controls have room for their labels');
   if(innerWidth>=1000) check(box('.recruit-actions').bottom<=innerHeight && box('.recruit-actions').top>=0,'Recruitment actions are visible on arrival');
   check(!!root.querySelector('.over-budget'),'Unaffordable fees are identified in search results');
   await scene('transfers');
@@ -322,7 +382,7 @@ async function run() {
   const archived=Game.create(data,{clubId:club.id,managerName:'Archive replay',seed:2707});
   archived.save.day=(Date.parse(historic[0])-Date.UTC(data.startYear,6,1))/86400000;
   archived.save.pendingMatch={type:'cup',cup:'champions',home:historic[1],away:historic[2],report:historic[3],venue:historic[4],day:archived.day,competition:'Champions League · League phase'};
-  app.game=archived;
+  archived.save.momentSeen=1;app.game=archived;
   app.go('prematch');
   check(root.textContent.includes('Kick-off · '+data.europe.kickoffs['2049560']+' UTC'),'Exact UEFA match carries its published UTC kick-off');
   await scene('anfield');
@@ -335,7 +395,7 @@ async function run() {
   check(document.querySelector('.modal .tactical-facts')?.tBodies[0].rows.length===6,'Saved report reopens the recorded tactical breakdown');
   press(/^Close report$/);
   const practice=Game.create(data,{clubId:club.id,managerName:'Touchline check',seed:476});
-  const lab=new App(root,practice,data);setSetting('watchOnly',false);
+  practice.save.momentSeen=1;const lab=new App(root,practice,data);setSetting('watchOnly',false);
   while(!practice.save.pendingMatch)practice.advance();
   practice.autoSelect();lab.go('prematch');press(/^Kick off/);
   const live=lab.liveMatch,touch=lab.matchUI;
@@ -353,7 +413,7 @@ async function run() {
   check(getSettings().confirmQuickSim,'Options restores the Sim to End confirmation');
   const oldData=await loadEdition('fifa18'), madrid=oldData.clubs.find(c=>c.name.includes('Real Madrid') && !c.name.includes('Castilla'));
   const old=new App(root,Game.create(oldData,{clubId:madrid.id,managerName:'Classic Manager',seed:1817}),oldData);
-  old.go('table');press(/^Champions League$/);
+  old.game.save.momentSeen=1;old.go('table');press(/^Champions League$/);
   check(old.game.day<0 && root.querySelectorAll('.euro-tie').length===5,'Classic career opens with the June first qualifying round');
   while((old.game.save.cups.champions.round<0 || old.game.save.cups.champions.awaitingMain) && old.game.day<77) {if(old.game.save.pendingMatch)old.game.instantSimPendingMatch();old.game.advance();}
   old.refresh();

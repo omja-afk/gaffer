@@ -4,7 +4,7 @@
 
 import { h, icon } from '../../core/dom.js';
 import { money, wage, ordinal, fmtDate } from '../../core/fmt.js';
-import { panel, pageHead, crest, meter, usageMeter, statStrip, subTabs, formRun }
+import { panel, pageHead, crest, meter, usageMeter, statStrip, formRun }
   from '../components.js';
 import { positionOf, standings } from '../../game/season.js';
 
@@ -15,7 +15,6 @@ export function renderBoard(app) {
   const row = g.save.table[me];
   const rec = g.save.manager.record;
   const winPct = rec.p ? rec.w / rec.p : 0;
-  const tab = app.boardTab || (app.boardTab = 'standing');
 
   const pos = row?.p ? positionOf(g.save.table, me) : null;
   const target = cs.objective.position;
@@ -39,14 +38,7 @@ export function renderBoard(app) {
         cs.budget <= 0 ? 'var(--red)' : 'var(--good)',
         `${wage(cs.wageBudget)} wage room`]),
 
-    subTabs(tab, (id) => { app.boardTab = id; app.refresh(); },
-      [['standing', 'Your standing'],
-       ['finances', 'Finances'],
-       ['history', 'Honours & history', g.save.trophies.length]]),
-
-    tab === 'standing' ? standing(app, cs, rec, winPct, pos, target)
-      : tab === 'finances' ? finances(app, cs)
-      : history(app));
+    standing(app, cs, rec, winPct, pos, target));
 }
 
 const confColour = (v) => (v > 0.65 ? 'var(--good)' : v > 0.4 ? 'var(--amber)' : 'var(--red)');
@@ -156,7 +148,7 @@ function miniTable(app) {
 
 /* ------------------------------------------------------------- finances */
 
-function finances(app, cs) {
+export function finances(app, cs) {
   const g = app.game;
   const squad = g.mySquad();
   const wageBill = g.wageBill();
@@ -205,8 +197,9 @@ function finances(app, cs) {
 
 /* -------------------------------------------------------------- history */
 
-function history(app) {
+export function history(app) {
   const g = app.game;
+  const teamName = id => g.data.clubById.get(id ?? g.club.id)?.name || '—';
   return h('div.grid.g2',
     panel('Trophy cabinet',
       g.save.trophies.length
@@ -215,7 +208,7 @@ function history(app) {
                                 padding: '9px 14px',
                                 borderBottom: '1px solid var(--line-soft)' } },
               h('span', { style: { color: 'var(--gold)' } }, icon('trophy', 20)),
-              h('span', { style: { flex: 1, fontSize: '13.5px' } }, t.name),
+              h('span', { style: { flex: 1, fontSize: '13.5px' } }, t.name, h('small.dim', ' · '+teamName(t.clubId))),
               h('span.num.muted', t.season))))
         : h('div.empty',
             h('p', 'Empty. For now.'),
@@ -224,10 +217,10 @@ function history(app) {
     panel('Season by season',
       g.save.history.length
         ? h('table.tbl',
-            h('thead', h('tr', h('th', 'Season'), h('th.right', 'Pos'),
+            h('thead', h('tr', h('th', 'Season'), h('th','Club'), h('th.right', 'Pos'),
               h('th.right', 'Pts'), h('th.right', 'W-D-L'))),
             h('tbody', g.save.history.slice().reverse().map((s) =>
-              h('tr', h('td.num', s.season),
+              h('tr', h('td.num', s.season), h('td',teamName(s.clubId)),
                 h('td.right.num', ordinal(s.position)),
                 h('td.right.num', String(s.pts)),
                 h('td.right.num.tiny', `${s.w}-${s.d}-${s.l}`)))))
@@ -236,10 +229,15 @@ function history(app) {
 
 function spending(app) {
   const g = app.game;
+  const ledger = g.save.finance;
+  const current = g.save.seasonNo;
+  const dated = (x, i, out) => ({
+    ...x, out, season: x.season ?? (current === 0 || (out && i >= (ledger.seasonStart ?? Infinity)) ? current : null)
+  });
   const items = [
-    ...g.save.finance.spend.map((x) => ({ ...x, out: true })),
-    ...g.save.finance.income.map((x) => ({ ...x, out: false })),
-  ].sort((a, b) => b.day - a.day).slice(0, 12);
+    ...ledger.spend.map((x, i) => dated(x, i, true)),
+    ...ledger.income.map((x, i) => dated(x, i, false)),
+  ].sort((a, b) => (b.season ?? -1) - (a.season ?? -1) || b.day - a.day).slice(0, 12);
 
   if (!items.length) return h('div.empty', 'No transfer business yet.');
   return h('div', items.map((x) => {
@@ -251,7 +249,8 @@ function spending(app) {
       style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '7px 14px',
                borderBottom: '1px solid var(--line-soft)' },
     },
-      h('span.tiny.muted', { style: { width: '54px' } }, fmtDate(g.startYear, x.day, 'short')),
+      h('span.tiny.muted', { style: { width: '90px' } },
+        x.season == null ? 'Season unrecorded' : fmtDate(g.data.startYear + x.season, x.day).slice(4)),
       h('span', { style: { flex: 1, fontSize: '13px' } }, label),
       h('span.num', { style: { color: x.out ? 'var(--red)' : 'var(--good)' } },
         (x.out ? '−' : '+') + money(x.amount)));

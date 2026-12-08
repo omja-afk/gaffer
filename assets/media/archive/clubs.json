@@ -1,0 +1,42 @@
+{
+  "Borussia Dortmund": {
+    "asset": "club-borussia-dortmund",
+    "name": "Borussia Dortmund",
+    "page": "https://commons.wikimedia.org/wiki/File:Borussia_Dortmund_logo.svg",
+    "author": "Lispir (Lispir)",
+    "license": "Public domain",
+    "terms": "https://commons.wikimedia.org/wiki/File:Borussia_Dortmund_logo.svg"
+  },
+  "FC Bayern München": {
+    "asset": "club-fc-bayern-m-nchen",
+    "name": "FC Bayern München",
+    "page": "https://commons.wikimedia.org/wiki/File:FC_Bayern_M%C3%BCnchen_logo_(2024).svg",
+    "author": "FC Bayern Munich",
+    "license": "Public domain",
+    "terms": "https://commons.wikimedia.org/wiki/File:FC_Bayern_M%C3%BCnchen_logo_(2024).svg"
+  },
+  "Inter": {
+    "asset": "club-inter",
+    "name": "Inter",
+    "page": "https://commons.wikimedia.org/wiki/File:FC_Internazionale_Milano_2021.svg",
+    "author": "FC Internazionale Milano S.p.A. / Bureau Borsche",
+    "license": "Public domain",
+    "terms": "https://commons.wikimedia.org/wiki/File:FC_Internazionale_Milano_2021.svg"
+  },
+  "Juventus": {
+    "asset": "club-juventus",
+    "name": "Juventus",
+    "page": "https://commons.wikimedia.org/wiki/File:Juventus_FC_-_logo_black_(Italy,_2020).svg",
+    "author": "Interbrand – Global Brand Consultancy / Juventus Football Club SpA",
+    "license": "Public domain",
+    "terms": "https://commons.wikimedia.org/wiki/File:Juventus_FC_-_logo_black_(Italy,_2020).svg"
+  },
+  "Milan": {
+    "asset": "club-milan",
+    "name": "Milan",
+    "page": "https://commons.wikimedia.org/wiki/File:Logo_of_AC_Milan.svg",
+    "author": "A.C. Milan\n\nUploaded by Vargklo at en.wikipedia",
+    "license": "Public domain",
+    "terms": "https://commons.wikimedia.org/wiki/File:Logo_of_AC_Milan.svg"
+  }
+}

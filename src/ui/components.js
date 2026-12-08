@@ -2,6 +2,7 @@
 
 import { h, icon, clear } from '../core/dom.js';
 import { ovrClass, posGroup, money, initials, shortName } from '../core/fmt.js';
+import { archiveImage } from '../core/data.js';
 import { getSettings } from '../game/save.js';
 
 /* ----------------------------------------------------------------- crest */
@@ -15,20 +16,21 @@ export function crest(club, size = 32) {
   const s = getSettings();
   const [c1, c2] = club?.colours || ['#24354f', '#8aa0bd'];
 
-  const badge = () => h('div.crest.ph', {
+  const badge = () => h('div.crest.ph.club-monogram', {
+    role:'img','aria-label':club?.name || 'Club', title:club?.name,
     style: {
       width: size + 'px', height: size + 'px',
       fontSize: Math.round(size * 0.40) + 'px',
       background: `linear-gradient(150deg, ${c1}, ${c2})`,
       textShadow: '0 1px 2px rgba(0,0,0,.5)',
     },
-  }, initials(club?.name || '?'));
+  }, (club?.name || '?').split(/\s+/).length === 1 ? (club?.name || '?').slice(0,3).toUpperCase() : initials(club.name));
 
   if (!s.crests || !club?.crest) return badge();
 
   const wrap = h('div', { style: { position:'relative', width: size + 'px', height: size + 'px', flex: 'none' } }, badge());
   const img = h('img.crest', {
-    src: club.crest, width: size, height: size, alt: '', loading: 'lazy',
+    src: club.crest, width: size, height: size, alt: club.name, loading: size>=32 ? 'eager' : 'lazy',
     referrerPolicy: 'no-referrer',
     style: { position:'absolute', inset:0, width: size + 'px', height: size + 'px', opacity:0 },
   });
@@ -40,78 +42,38 @@ export function crest(club, size = 32) {
 
 /* -------------------------------------------------------------- portrait */
 
-/**
- * Player photo. Official portraits come from EA's public ratings CDN by player id;
- * not every player has one (a FIFA 18 veteran who has since retired, an academy
- * youngster who never existed), so every portrait falls back to a generated one.
- */
+/** Photographs are bundled and keyed by player identity. A kit and monogram
+ * also identify a player offline or when no photograph is archived. */
 export function portrait(player, size = 44, data = null) {
-  const s = getSettings();
-  // 'fill' lets a card size the photo in CSS; an inline pixel width would beat
-  // the stylesheet and the card could never scale with its container.
   const fill = size === 'fill';
-  const box = fill ? { width: '100%', height: '100%', flex: 'none', position: 'relative' }
-                   : { width: size + 'px', height: size + 'px', flex: 'none', position: 'relative' };
-  const fallback = () => generatedPortrait(player, size);
-  if (!s.portraits || !data?.portraitBase || player?.youth || player?.id < 0) return fallback();
-
-  const wrap = h('div', { style: box });
-  wrap.appendChild(fallback());
-  const img = h('img.portrait', {
-    src: data.portraitBase.replace('{id}', player.id),
-    alt: '', loading: 'lazy', referrerPolicy: 'no-referrer',
-    style: {
-      width: fill ? '100%' : size + 'px', height: fill ? '100%' : size + 'px',
-      position: 'absolute', inset: 0, opacity: 0, transition: 'opacity .2s',
-    },
-  });
-  img.addEventListener('load', () => { img.style.opacity = '1'; });
-  img.addEventListener('error', () => img.remove(), { once: true });
-  wrap.appendChild(img);
-  return wrap;
+  const box = h('div.portrait.player-likeness', {
+    title:player?.name, style:{width:fill?'100%':size+'px',height:fill?'100%':size+'px',
+      '--jersey':data?.clubById.get(player?.live?.clubId ?? player?.clubId)?.colours?.[0] || '#345966'}
+  },h('span.kit-monogram', initials(player?.name || '–')));
+  if(!getSettings().portraits || player?.youth || !data?.photos?.[player.id]) return box;
+  const photo = data.photos[player.id];
+  const img=h('img.portrait',{alt:player.name,loading:'lazy',decoding:'async',
+    title:photo.author+' · '+photo.license,
+    onload:()=>box.classList.add('has-photo'),onerror:e=>e.currentTarget.remove()});
+  img.src=archiveImage(player.id);
+  box.append(img);
+  return box;
 }
 
-/** A deterministic silhouette in the player's own colours — never a broken image. */
-function generatedPortrait(player, size) {
-  const fill = size === 'fill';
-  const id = player?.id ?? 0;
-  const hue = (id * 47) % 360;
-  const g = posGroup(player?.pos || 'CM');
-  const tint = g === 'gk' ? 45 : g === 'df' ? 198 : g === 'mf' ? 140 : 352;
-
-  const svg = `
-    <svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <linearGradient id="g${id}" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="hsl(${tint} 42% 26%)"/>
-          <stop offset="1" stop-color="hsl(${(tint + 24) % 360} 38% 14%)"/>
-        </linearGradient>
-      </defs>
-      <rect width="48" height="48" fill="url(#g${id})"/>
-      <circle cx="24" cy="18" r="8.4" fill="hsl(${hue} 18% 62%)" opacity=".85"/>
-      <path d="M8 48c0-9.2 7.2-14.4 16-14.4S40 38.8 40 48z" fill="hsl(${hue} 18% 62%)" opacity=".85"/>
-    </svg>`;
-
-  return h('div.portrait', {
-    style: {
-      width: fill ? '100%' : size + 'px', height: fill ? '100%' : size + 'px',
-      background: `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}") center/cover`,
-    },
-  });
+const regionCodes = new Map();
+const regions = new Intl.DisplayNames(['en'],{type:'region',fallback:'none'});
+for(const a of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') for(const b of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+  const code=a+b, name=regions.of(code);
+  if(name) regionCodes.set(name,code);
 }
-
+const flagAliases = {France:'FR',Germany:'DE',Serbia:'RS',Congo:'CG',Holland:'NL',Turkey:'TR',Türkiye:'TR','Korea Republic':'KR','United States':'US',
+  'Republic of Ireland':'IE','Czech Republic':'CZ','Ivory Coast':'CI','Côte d’Ivoire':'CI','China PR':'CN',
+  'Korea DPR':'KP',Russia:'RU',England:'ENG',Scotland:'SCO',Wales:'WAL','Northern Ireland':'NIR'};
 export function flag(nation, data, size = 18) {
-  const aliases={Türkiye:'Turkey',Netherlands:'Holland',Holland:'Netherlands'};
-  const url=data?.nations?.[nation] || data?.nations?.[aliases[nation]];
-  const codes={Holland:'NL',Netherlands:'NL',Türkiye:'TR',Turkey:'TR',Austria:'AT',Belgium:'BE',Denmark:'DK',Switzerland:'CH',Romania:'RO',Poland:'PL'};
-  const fallback=()=>h('span.chip.tiny',{role:'img','aria-label':nation || 'Unknown nationality',title:nation},
-    codes[nation] ? String.fromCodePoint(...[...codes[nation]].map(c=>c.charCodeAt(0)+127397)) : (nation || '—').slice(0,3).toUpperCase());
-  if(!url) return fallback();
-  return h('img.flag', {
-    onerror:e=>e.target.replaceWith(fallback()),
-    src: url, alt: nation, title: nation, loading: 'lazy', referrerPolicy: 'no-referrer',
-    style: { width: size + 'px', height: Math.round(size * 0.72) + 'px' },
-  });
+  const code=flagAliases[nation] || regionCodes.get(nation);
+  const glyph=code?.length===2 ? String.fromCodePoint(...[...code].map(c=>c.charCodeAt(0)+127397))
+    : code || (nation || '—').slice(0,3).toUpperCase();
+  return h('span.local-flag',{role:'img','aria-label':nation || 'Nationality',title:nation,style:{fontSize:(code?.length===2 ? size : Math.min(size,11))+'px'}},glyph);
 }
 
 /* ------------------------------------------------------------- data bits */
@@ -224,6 +186,7 @@ export function closeModal() {
   closing.scrim.remove();
   if (closing.prior?.isConnected) closing.prior.focus({preventScroll:true});
   closing.onClose?.();
+  document.dispatchEvent(new Event('career-dialog-closed'));
 }
 
 /* --------------------------------------------------------------- toast */
@@ -359,8 +322,9 @@ export function fcCard(player, data, opts = {}) {
     title: slot ? `${player.name} — ${fit || 'natural'} at ${slot}` : player.name,
   });
   if (onClick) {
+    card.dataset.player=player.id;
     card.tabIndex = 0; card.setAttribute('role','button');
-    card.setAttribute('aria-label', `Open ${player.name}, ${slot || player.pos}, rated ${shown}`);
+    card.setAttribute('aria-label', `${opts.selectable ? 'Select':'Open'} ${player.name}, ${slot || player.pos}, rated ${shown}`);
     card.addEventListener('keydown', (e) => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); card.click(); } });
   }
   if (width) card.style.setProperty('--fcw', width);

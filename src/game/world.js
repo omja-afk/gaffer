@@ -1,3 +1,4 @@
+import { recordMoment, transferMoment, registerShirts, creditAppearance, wonTrophy } from './moments.js';
 import { startQualifying, recordQualifier, finishQualifier } from './qualifying.js';
 import { nextAccess } from './euroaccess.js';
 import { recordEuropeanResult, closeEuropeanRound, cupFixtures } from './europe.js';
@@ -84,7 +85,7 @@ export class Game {
 
   /* ------------------------------------------------------------ creation */
 
-  static create(data, { clubId, managerName, nationality, difficulty = 'normal', philosophy = 'Balanced', avatar = 'Tracksuit', seed = (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0 }) {
+  static create(data, { clubId, managerName, nationality, difficulty = 'normal', philosophy = 'Balanced', avatar = 'Tracksuit', face = 0, seed = (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0 }) {
     const rng = makeRng(seed);
 
     const club = data.clubById.get(clubId);
@@ -105,7 +106,7 @@ export class Game {
       seasonNo: 0,
       manager: {
         name: managerName || 'The Gaffer',
-        philosophy, avatar, nation: nationality || '—',
+        philosophy, avatar, face, nation: nationality || '—',
         clubId,
         rep: Math.round(club.rep * 0.55),
         joinedDay: 0,
@@ -187,6 +188,8 @@ export class Game {
     // Pick a starting side for the user.
     if (philosophy !== 'Balanced') save.tactics.tempo = philosophy === 'Counter' ? 'counter' : 'short';
     g.autoSelect();
+    registerShirts(g);
+    recordMoment(g,'appointment');
     g.post('board', 'Welcome to the club',
       `The board have handed you the ${club.name} job. Your brief for the season: `
       + `${save.clubs[clubId].objective.text}. Pre-season starts now — get a look at the `
@@ -350,6 +353,7 @@ export class Game {
     ps.loanListed = false;
     roster.push(+playerId);
 
+    transferMoment(this, +playerId, null, me, 0, 'Free transfer', years);
     this.post('transfer', `Signed on a free: ${b.name}`,
       `${b.name} (${ps.ovr} rated, ${ps.age}) has joined on a free transfer, `
       + `on €${Math.round(wage / 1000)}k a week for ${years} `
@@ -537,16 +541,20 @@ export class Game {
     if (!fixtures) return;
     const me = this.save.manager.clubId;
 
-    for (const f of fixtures) {
-      if (f.home === me || f.away === me) {
-        this.save.pendingMatch = {
-          home: f.home, away: f.away, type: 'league', round,
-          competition: this.league.name, day: this.save.day,
-        };
-        continue;
-      }
-      const res = this.simulate(f.home, f.away, this.league.name);
-      this.commitResult(res, { type: 'league' });
+    const mine = fixtures.find(f => f.home === me || f.away === me);
+    if (mine) {
+      this.save.pendingMatch = {...mine,type:'league',round,competition:this.league.name,
+        day:this.save.day,simultaneousRound:true};
+    } else this.finishLeagueRound(round);
+  }
+
+  finishLeagueRound(round) {
+    const s = this.save;
+    const played = new Set(s.results.filter(r => r.type==='league' && r.day===s.day).map(r => r.homeId));
+    for (const fixture of s.fixtures[round] || []) {
+      if (played.has(fixture.home)) continue;
+      const res = this.simulate(fixture.home,fixture.away,this.league.name);
+      this.commitResult(res,{type:'league',round});
     }
   }
 
@@ -585,7 +593,7 @@ export class Game {
     if (cup.winner) {
       const w = this.data.clubById.get(cup.winner);
       if (cup.winner === this.save.manager.clubId) {
-        this.save.trophies.push({ name: cup.name, season: this.seasonLabel });
+        wonTrophy(this, cup.name);
         this.post('board', `${cup.name} winners!`,
           `You have won the ${cup.name}. The board are delighted and the city is celebrating.`);
         this.save.clubs[cup.winner].boardConfidence = clamp(
@@ -744,14 +752,16 @@ export class Game {
         const ps = s.states[line.id];
         if (!ps) continue;
         applyMatchToPlayer(ps, line, this.rng, res.competition);
-        if (clubId === me && ps.appearanceClause && line.minutes && meta.type !== 'friendly') {
+        if (clubId === me && meta.type !== 'friendly') creditAppearance(this,ps,line,res.competition);
+        if (ps.appearanceClause && clubId === (ps.appearanceClause.payer ?? me) && line.minutes && meta.type !== 'friendly') {
           const clause = ps.appearanceClause;
           if (--clause.remaining <= 0) {
-            this.myClubState().budget -= clause.amount;
+            s.clubs[clubId].budget -= clause.amount;
             if (s.clubs[clause.club]) s.clubs[clause.club].budget += clause.amount;
-            s.finance.spend.push({day:s.day,kind:'appearance bonus',amount:clause.amount,playerId:ps.id});
+            const ledger = clubId === me ? s.finance : s.offices?.[clubId]?.finance;
+            ledger?.spend.push({season:s.seasonNo, day:s.day, kind:'appearance bonus', amount:clause.amount, playerId:ps.id});
             delete ps.appearanceClause;
-            this.post('transfer','Appearance clause triggered',this.base(ps.id).name+' reached ten competitive appearances since signing.');
+            if(clubId===me) this.post('transfer','Appearance clause triggered',this.base(ps.id).name+' reached ten competitive appearances since signing.');
           }
         }
         if (conceded === 0 && line.minutes >= 60) {
@@ -833,6 +843,7 @@ export class Game {
     const confidence = this.myClubState().boardConfidence, fans=this.myClubState().fanConfidence;
     this.save.lastMatchReport = { season:this.seasonLabel, day:this.day, type:pm.type, ...(pm.cup ? {cup:pm.cup} : {}), ...(pm.report ? {report:pm.report,venue:pm.venue} : {}), ...(pm.neutral ? {neutral:true,finalGround:this.save.cups[pm.cup]?.finalGround} : {}), ...(pm.decider ? {decider:pm.decider} : {}), ...res };
     this.commitResult(res, pm);
+    if (pm.simultaneousRound) this.finishLeagueRound(pm.round);
     if (pm.decider) {
       const tie = this.save.cups[pm.cup].ties.find(t => t.home===pm.home && t.away===pm.away);
       this.save.lastMatchReport.qualifier = this.data.clubById.get(tie.winner).name;
@@ -1110,7 +1121,7 @@ export class Game {
     ps.unhappy = null;
     ps.morale = clamp(ps.morale + 0.12, 0, 1);
     ps.squadRole = ({star:'crucial', prospect:'sporadic'})[terms.role] || terms.role || 'rotation';
-    if (terms.addOns) ps.appearanceClause = {club:fromId, amount:terms.addOns, remaining:10};
+    if (terms.addOns) ps.appearanceClause = {club:fromId, payer:toId, amount:terms.addOns, remaining:10};
     if (terms.buyBack) ps.buyBack = {club:fromId, fee:Math.round(fee * 1.5), until:s.seasonNo + 2};
 
     // Paying over several years only charges this season's instalment now; the
@@ -1121,8 +1132,8 @@ export class Game {
     const extras = (terms.signOn || 0) + (terms.agentFee || 0);
     s.clubs[toId].budget -= now + extras;
     if (s.clubs[fromId]) s.clubs[fromId].budget += now;
-    if (extras) s.finance.spend.push({day:s.day,kind:'signing fees',amount:extras,playerId});
-    s.finance.spend.push({ day: s.day, kind: 'transfer', amount: now, playerId });
+    if (extras) s.finance.spend.push({ season: s.seasonNo, day: s.day,kind:'signing fees',amount:extras,playerId});
+    s.finance.spend.push({ season: s.seasonNo, day: s.day, kind: 'transfer', amount: now, playerId });
     if (parts > 1) {
       s.finance.obligations = s.finance.obligations || [];
       for (let i = 1; i < parts; i++) {
@@ -1141,10 +1152,7 @@ export class Game {
       ps.loan = {parentClubId:toId,wageShare:1,untilSeason:s.seasonNo,buyOption:0};
       ps.loanWage = ps.contract.wage;
     }
-    if (!s.recordSigning || fee > s.recordSigning.fee) {
-      s.recordSigning = {id:playerId,fee,season:this.seasonLabel};
-      this.post('news','Club record signing',`${this.base(playerId).name} set a new career transfer record.`);
-    }
+    transferMoment(this,+playerId,fromId,toId,fee,terms.loanBack ? 'Loan-back' : 'Permanent transfer',terms.years);
     const b = this.base(playerId);
     this.post('transfer', `Signed: ${b?.name}`,
       `${b?.name} (${ps.ovr} rated, ${ps.age}) joins from `
@@ -1176,12 +1184,13 @@ export class Game {
     const cut = Math.round(off.fee * (ps.sellOn?.pct || 0) / 100);
     if (cut && s.clubs[ps.sellOn.clubId]) s.clubs[ps.sellOn.clubId].budget += cut;
     if (s.clubs[off.fromClubId]) s.clubs[off.fromClubId].budget -= off.fee;
-    if (cut) s.finance.spend.push({day:s.day,kind:'sell-on',amount:cut,playerId:off.playerId});
+    if (cut) s.finance.spend.push({ season: s.seasonNo, day: s.day,kind:'sell-on',amount:cut,playerId:off.playerId});
     ps.sellOn = null; ps.appearanceClause = null; ps.buyBack = null;
     s.clubs[s.manager.clubId].budget += off.fee - cut;
-    s.finance.income.push({ day: s.day, kind: 'transfer', amount: off.fee, playerId: off.playerId });
+    s.finance.income.push({ season: s.seasonNo, day: s.day, kind: 'transfer', amount: off.fee, playerId: off.playerId });
 
     this.movePlayer(off.playerId, off.fromClubId);
+    transferMoment(this,off.playerId,s.manager.clubId,off.fromClubId,off.fee,'Permanent transfer');
     s.offersIn = s.offersIn.filter((o) => o.playerId !== off.playerId);
 
     this.post('transfer', `Sold: ${b?.name}`,
@@ -1249,8 +1258,9 @@ export class Game {
       const right = p.live.buyBack, buyer = right && s.clubs[right.club];
       if (!right || right.until < s.seasonNo || p.live.loan || !buyer || buyer.budget < right.fee || p.value < right.fee * 1.15) continue;
       buyer.budget -= right.fee; this.myClubState().budget += right.fee;
-      s.finance.income.push({day:s.day,kind:'buy-back',amount:right.fee,playerId:p.id});
+      s.finance.income.push({ season: s.seasonNo, day: s.day,kind:'buy-back',amount:right.fee,playerId:p.id});
       this.movePlayer(p.id,right.club); delete p.live.buyBack; delete p.live.appearanceClause;
+      transferMoment(this,p.id,s.manager.clubId,right.club,right.fee,'Buy-back clause');
       this.post('transfer','Buy-back clause exercised',p.name+' has returned to '+this.data.clubById.get(right.club).name+'.');
     }
     for (const o of offers) {
@@ -1336,7 +1346,7 @@ export class Game {
     if (!t.formation) t.formation = bestFormationFor(squad);
     t.lineup = autoPickXI(squad, t.formation, shapeOf(t));
     t.bench = autoPickBench(squad, t.lineup);
-    if (!t.captain) {
+    if (!this.save.rosters[this.club.id].includes(t.captain)) {
       const cap = squad.slice().sort((a, b) =>
         (b.ovr + (b.live?.age ?? b.age)) - (a.ovr + (a.live?.age ?? a.age)))[0];
       t.captain = cap?.id ?? null;
@@ -1396,10 +1406,11 @@ export class Game {
     s.clubs[me].boardConfidence = clamp(
       s.clubs[me].boardConfidence + (met ? 0.25 : -0.2), 0, 1);
 
-    if (pos === 1) s.trophies.push({ name: this.league.name, season: this.seasonLabel });
+    if (pos === 1) wonTrophy(this,this.league.name);
+    if (qualified) recordMoment(this,'qualification',{title:qualified.name, detail:ticket.stage===4 ? 'League / group stage place secured' : 'Qualifying place secured'});
 
     s.history.push({
-      season: this.seasonLabel, position: pos, size,
+      clubId:me, season: this.seasonLabel, position: pos, size,
       pts: s.table[me].pts, w: s.table[me].w, d: s.table[me].d, l: s.table[me].l,
       gf: s.table[me].gf, ga: s.table[me].ga,
       cups: Object.values(s.cups).map((c) => ({
@@ -1418,8 +1429,48 @@ export class Game {
     return { seasonEnd: s.seasonReview };
   }
 
+  jobOpenings() {
+    const s=this.save;
+    if (!s.seasonReview) return [];
+    const ranked=[...s.leagueClubs].sort((a,b)=>this.data.clubById.get(b).rep-this.data.clubById.get(a).rep);
+    const diff=DIFFICULTIES.find(d=>d.id===s.difficulty) || DIFFICULTIES[1];
+    return standings(s.table).map((row,i)=>{
+      const club=this.data.clubById.get(row.clubId);
+      const target=boardObjective(ranked.indexOf(club.id)+1,ranked.length,diff).position;
+      return {club,position:i+1,target};
+    }).filter(x=>x.club.id!==s.manager.clubId && x.position>x.target);
+  }
+
+  takeJob(id) {
+    if (!this.jobOpenings().some(x=>x.club.id===id)) return false;
+    this.startNextSeason(id);
+    return true;
+  }
+
+  changeOffice(id) {
+    const s=this.save, m=s.manager, offices=s.offices ||= {};
+    for(const ps of Object.values(s.states)) {
+      if(ps.appearanceClause) ps.appearanceClause.payer ??= m.clubId;
+    }
+    (m.spells ||= []).push({clubId:m.clubId,name:this.club.name,to:s.history.at(-1)?.season,record:{...m.record}});
+    for(const entry of [...s.trophies,...s.history]) entry.clubId ??= m.clubId;
+    offices[m.clubId]={academy:s.academy,finance:s.finance,tactics:s.tactics,clubRecords:s.clubRecords,recordSigning:s.recordSigning};
+    const next=offices[id];
+    s.academy=next?.academy || initAcademy();
+    s.finance=next?.finance || {spend:[],income:[]};
+    s.finance.seasonStart ??= s.finance.spend.length;
+    s.tactics=next?.tactics || defaultTactics('4-2-3-1');
+    s.clubRecords=next?.clubRecords; s.recordSigning=next?.recordSigning;
+    delete offices[id];
+    Object.assign(s,{offersIn:[],loanOffersIn:[],shortlist:[],scouting:[],promises:[],lastMatchReport:null,
+      boardPledge:null,boardWarningDay:null,confidenceHistory:[],media:{},sacked:false,inbox:[]});
+    m.clubId=id; m.joinedDay=s.day; m.record={p:0,w:0,d:0,l:0};
+    this.rebuildIndexes();
+    if(!next) runIntake(this,this.rng);
+  }
+
   /** Roll into the next season: age everyone, reset stats, new fixtures. */
-  startNextSeason() {
+  startNextSeason(newClub = null) {
     const s = this.save;
     const rng = this.rng;
     s.europeAccess=s.nextEuropeAccess || nextAccess(this);
@@ -1428,6 +1479,7 @@ export class Game {
     s.lastTalk = null;
     s.negotiations = [];
     s.seasonNo++;
+    s.finance.seasonStart = s.finance.spend.length;
     s.day = 0;
     s.warned = false;
 
@@ -1505,7 +1557,7 @@ export class Game {
       if (cs) cs.budget -= total;
       for (const o of due) if (s.clubs[o.creditor]) s.clubs[o.creditor].budget += o.amount;
       s.finance.obligations = s.finance.obligations.filter((o) => o.season !== s.seasonNo);
-      s.finance.spend.push({ day: 0, kind: 'instalment', amount: total });
+      s.finance.spend.push({ season: s.seasonNo, day: 0, kind: 'instalment', amount: total });
       this.post('board', 'Transfer instalments due',
         `${due.length} instalment${due.length === 1 ? '' : 's'} from earlier deals `
         + `(${due.map((o) => o.note).join('; ')}) have been taken from this season's budget: `
@@ -1513,16 +1565,29 @@ export class Game {
     }
 
     this.processArrivals();
+    for(const [clubId,office] of Object.entries(s.offices || {})) {
+      const ledger=office.finance;
+      ledger.seasonStart=ledger.spend.length;
+      for(const o of (ledger.obligations || []).filter(o=>o.season===s.seasonNo)) {
+        s.clubs[clubId].budget-=o.amount;
+        if(s.clubs[o.creditor]) s.clubs[o.creditor].budget+=o.amount;
+        ledger.spend.push({season:s.seasonNo,day:0,kind:'instalment',amount:o.amount});
+      }
+      ledger.obligations=(ledger.obligations || []).filter(o=>o.season!==s.seasonNo);
+    }
+    if(newClub) this.changeOffice(newClub);
     const ranked = s.leagueClubs
       .map((cid) => ({ cid, rep: this.data.clubById.get(cid).rep }))
       .sort((a, b) => b.rep - a.rep);
     const diff = DIFFICULTIES.find((d) => d.id === s.difficulty) || DIFFICULTIES[1];
     s.clubs[s.manager.clubId].objective = boardObjective(
       ranked.findIndex((r) => r.cid === s.manager.clubId) + 1, s.leagueClubs.length, diff,
-      s.history.at(-1)?.position);
+      newClub ? null : s.history.at(-1)?.position);
 
     this.setupSeason(rng);
     this.autoSelect();
+    registerShirts(this);
+    if(newClub) recordMoment(this,'appointment');
     s.rngState = rng.state();
     this.post('board', `${this.seasonLabel} — the brief`,
       `A new season. The board's expectation: `

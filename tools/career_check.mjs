@@ -10,7 +10,7 @@ import { enquire, negotiationDay } from '../src/game/negotiation.js';
 import { buildFixtures, buildCalendar, buildCup, standings } from '../src/game/season.js';
 import { clubProfile } from '../src/game/clubdata.js';
 import { makeRng } from '../src/core/rng.js';
-import { pressingOf } from '../src/game/tactics.js';
+import { pressingOf, shapeOf } from '../src/game/tactics.js';
 
 const store = new Map();
 globalThis.localStorage = {getItem:k => store.get(k) ?? null, setItem:(k,v) => store.set(k,v), removeItem:k => store.delete(k)};
@@ -19,6 +19,29 @@ globalThis.fetch = async url => ({ ok:true, json:async () => JSON.parse(await re
 const data = await loadEdition('fc27');
 const liverpool = data.clubs.find(c => c.name === 'Liverpool');
 const fresh = () => Game.create(data,{clubId:liverpool.id,managerName:'Morgan Vale',seed:2707});
+{
+  const side=fresh(), t=side.save.tactics;
+  t.formation='5-4-1';t.shape=null;side.autoSelect();
+  const roles=shapeOf(t).map(([slot],i)=>[slot,side.player(t.lineup[i])]);
+  assert.ok(roles.filter(([pos])=>pos==='CB').every(([,player])=>player.pos==='CB'));
+  assert.ok(['RB','RWB'].includes(roles.find(([pos])=>pos==='RWB')[1].pos));
+  assert.ok(['LB','LWB'].includes(roles.find(([pos])=>pos==='LWB')[1].pos));
+  while(side.save.pendingMatch?.type!=='league') {
+    if(side.save.pendingMatch)side.instantSimPendingMatch();
+    side.advance();
+  }
+  assert.ok(Object.values(side.save.table).every(row=>row.p===0));
+  const pm=side.save.pendingMatch, loaded=new Game(data,structuredClone(side.save));
+  loaded.instantSimPendingMatch();
+  assert.equal(loaded.save.results.filter(r=>r.type==='league' && r.day===pm.day).length,side.save.fixtures[pm.round].length);
+  assert.ok(Object.values(loaded.save.table).every(row=>row.p===1));
+  // Earlier saves already settled all other games before presenting the user's fixture.
+  delete side.save.pendingMatch.simultaneousRound;
+  for(const f of side.save.fixtures[pm.round].filter(f=>f.home!==liverpool.id && f.away!==liverpool.id))
+    side.commitResult(side.simulate(f.home,f.away,side.league.name),{type:'league'});
+  side.instantSimPendingMatch();
+  assert.ok(Object.values(side.save.table).every(row=>row.p===1));
+}
 const g = fresh();
 for (const id of g.save.leagueClubs) {
   const ground = clubProfile(g, data.clubById.get(id));

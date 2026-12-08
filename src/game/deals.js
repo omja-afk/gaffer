@@ -1,3 +1,4 @@
+import { transferMoment } from './moments.js';
 /* The rest of a transfer window: loans, contract renewals, listing players, and
  * haggling over the bids that come in for your own.
  *
@@ -122,6 +123,7 @@ export function takeLoan(game, playerId, offer) {
   // Only the share you agreed to shows up on the wage bill.
   ps.loanWage = Math.round(ps.contract.wage * ps.loan.wageShare);
 
+  transferMoment(game,playerId,fromId,s.manager.clubId,0,'Loan');
   game.post('transfer', `Loan: ${base.name}`,
     `${base.name} joins on loan from ${game.data.clubById.get(fromId)?.name} `
     + `until the end of the season. We cover ${Math.round(ps.loan.wageShare * 100)}% `
@@ -145,10 +147,11 @@ export function buyLoanee(game, playerId) {
 
   cs.budget -= fee;
   if (s.clubs[parent]) s.clubs[parent].budget += fee;
-  s.finance.spend.push({ day: s.day, kind: 'transfer', amount: fee, playerId });
+  s.finance.spend.push({ season: s.seasonNo, day: s.day, kind: 'transfer', amount: fee, playerId });
   ps.loan = null;
   ps.loanWage = null;
 
+  transferMoment(game,playerId,parent,s.manager.clubId,fee,'Option to buy',ps.contract.years);
   game.post('transfer', `Signed: ${base.name}`,
     `${base.name}'s loan has been made permanent for ${money(fee)}.`);
   return { ok: true, message: `${base.name} is ours permanently.` };
@@ -280,6 +283,7 @@ export function acceptLoanOut(game, offerId) {
   };
   // What THEY pay. Our retained share is the rest, and still on our wage bill.
   ps.loanWage = Math.round(ps.contract.wage * off.wageShare);
+  transferMoment(game,off.playerId,s.manager.clubId,off.fromClubId,0,'Loan');
   ps.loanListed = false;
   s.loanOffersIn = s.loanOffersIn.filter((o) => o.id !== offerId);
 

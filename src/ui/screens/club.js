@@ -1,3 +1,4 @@
+import { managerFigure } from '../manager.js';
 import { shirtOptions } from '../../game/kits.js';
 import { venueImage } from './venue.js';
 import { honourSources } from '../../game/matchfacts.js';
@@ -48,8 +49,9 @@ export function renderClub(app) {
   const squadValue = squad.reduce((s, p) => s + (p.live?.value || 0), 0);
   const wageBill = g.wageBill();
 
-  const leagues = g.save.trophies.filter((t) => t.name === g.league.name).length;
-  const cups = g.save.trophies.length - leagues;
+  const honours=g.save.trophies.filter(t=>!t.clubId || t.clubId===club.id);
+  const leagues = honours.filter((t) => t.name === g.league.name).length;
+  const cups = honours.length - leagues;
 
   /* --- the three standings, each from something real ------------------- */
 
@@ -99,7 +101,7 @@ export function renderClub(app) {
       /* --- the facts ------------------------------------------------ */
       h('div.cl-facts',
         h('h3','Trophies in this career'),
-        !g.save.trophies.length ? h('div.empty-shelf',icon('star',30),h('p','Win your first trophy to fill this shelf.')) : h('div.cl-trophies',
+        !honours.length ? h('div.empty-shelf',icon('star',30),h('p','Win your first trophy to fill this shelf.')) : h('div.cl-trophies',
           h('div.cl-trophy',
             h('b', String(leagues)),
             h('span', 'League titles')),
@@ -167,7 +169,7 @@ const band = (v) => Math.max(0, Math.min(4, Math.floor(v * 5 - 1e-9)));
 
 export function managerIdentity(g) {
   const m = g.save.manager;
-  return h('div.manager-id', h('span.manager-avatar', {class: (m.avatar || 'Tracksuit').toLowerCase().replaceAll(' ','-'), title:m.avatar || 'Tracksuit'}),
+  return h('div.manager-id', managerFigure(m),
     h('div',h('b',m.name), h('small', [m.nation,m.philosophy || 'Balanced',m.style].filter(Boolean).join(' · '))));
 }
 

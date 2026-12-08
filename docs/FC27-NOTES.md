@@ -20,6 +20,8 @@ scope and every access limitation are recorded in Section 7.
 
 GAFFER is a browser football manager game with a playable touchline. Take a club from July friendlies into the league and cups. Set the team, manage contracts and decide what to say to players, the board and the press. Calendar advancement stops for your fixtures. Kick-off, the interval and the result are decisions you take in the same career.
 
+The Contemporary and Classic editions share five destinations. Touchline, Team Room, Recruitment, Clubhouse and Identity use a desktop rail and one contextual menu. The Liverpool 5-4-1, a 592-pixel scouting table and the two interview rooms are included in the [release gallery](career-audit/redesign-validation.md). The [reference-film audit](career-audit/primary-reference-films.md) records the research completed before the redesign.
+
 It runs with **no build step**. Vanilla ES modules, served as files. Open
 `index.html` from a static host and it works; GitHub Pages serves the repo
 exactly as it sits.
@@ -326,7 +328,7 @@ those pages.
 
 The save menu gives each career a crest, manager, season, result and next fixture where available. Division flags and CSS-drawn half stars survive missing badge assets and fonts. Loading feedback follows the data request. A live outfit preview and a country picker complete the manager setup. Tunnel ambience starts on request and tunnel movement respects reduced motion.
 
-At 1280 × 720 the pitch is 387 px tall and the bench ends at y=670. The pitch uses short role codes, 12 px names and 20 px ratings. Fitness, morale and availability also have text descriptions. The pre-match report uses three columns on desktop. The phone fixture card wraps its date and puts the team setup action on its own row. The Anfield image is dated and credited in the venue view. [Browser measurements and screenshots](FC-EXPERIENCE-AUDIT.md#interface-verification)
+In the earlier layout audit at 1280 × 720, the pitch was 387 px tall and the bench ended at y=670. The pitch uses short role codes, 12 px names and 20 px ratings. Fitness, morale and availability also have text descriptions. The pre-match report uses three columns on desktop. The phone fixture card wraps its date and puts the team setup action on its own row. The Anfield image is dated and credited in the venue view. [Browser measurements and screenshots](FC-EXPERIENCE-AUDIT.md#interface-verification)
 
 The front door uses an original image of a floodlit ground viewed from the touchline. It was generated with OpenAI ImageGen for the game and exported as a 1,500-pixel JPEG. The image brief called for a realistic night stadium, grass in the foreground, no text and no branding. Career identity and interactive controls are live HTML. The team sheet gives the pitch the main column, and the inspector groups roles, instructions, defensive height and saved plans. Training, form lists and negotiations retain layouts suited to their own tasks. [Menu artwork](../assets/touchline.jpg) · [Visual audit and gallery](FC-EXPERIENCE-AUDIT.md)
 
@@ -380,9 +382,7 @@ which is the thing that makes scanning a squad possible at all.
 - **Direct player control and 3D football** remain outside the game. Matchday uses the tactical pitch and manager decisions.
 - **Women’s football, create-a-club and Player Career** remain outside this edition.
 - **Mobile and tablet** support the career companion, including the Hub, inbox, fixture list, table, stats and result. Squad opens as a list on phones. The full formation editor is designed for the larger pitch available on desktop.
-- **Licensed anything.** Crests and portraits come from EA's public asset CDN;
-  nothing is redistributed from the repo.
-
+- **Photography coverage.** The local archive covers 158 named players and six club emblems. Other player cards use a club-coloured shirt and initials. Interviews can resolve additional credited photographs by identity. The full [source and licence register](../assets/media/credits.html) accompanies the assets.
 ---
 
 ### Keeping the deployed game and the played game the same game

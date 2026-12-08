@@ -24,6 +24,7 @@ export function renderInbox(app) {
   const unread = all.filter((m) => !m.read).length;
 
   const items = filter === 'all' ? all
+    : filter === 'decisions' ? all.filter(m=>replyOptions(g,m).length)
     : filter === 'unread' ? all.filter((m) => !m.read)
     : all.filter((m) => m.kind === filter);
 
@@ -54,7 +55,7 @@ export function renderInbox(app) {
         latest ? latest.title.slice(0, 26) : 'nothing yet']),
 
     subTabs(filter, (id) => { app.inboxFilter = id; app.inboxSel = null; app.refresh(); },
-      [['all', 'All', all.length], ['unread', 'Unread', unread],
+      [['all', 'All', all.length], ['unread', 'Unread', unread], ['decisions','Chat',all.filter(m=>replyOptions(g,m).length).length],
        ...KINDS.map(([id, label]) => [id, label, countOf(id)])]),
 
     h('div.grid.g-side', { style: { alignItems: 'start' } },

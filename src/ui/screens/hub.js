@@ -1,3 +1,4 @@
+import { fixtureFacts } from '../../game/matchfacts.js';
 import { replyOptions, reply } from '../../game/story.js';
 import { managerIdentity } from './club.js';
 import { latestReportButton } from './report.js';
@@ -13,6 +14,30 @@ import { avgRating } from '../../game/progress.js';
 import { openPlayer } from './player.js';
 
 export function renderHub(app) {
+  const g=app.game, me=g.club.id, next=g.save.pendingMatch || g.nextFixture();
+  const rows=standings(g.save.table), myRank=rows.findIndex(r=>r.clubId===me);
+  const first=Math.max(0,Math.min(myRank-2,rows.length-5));
+  const labels=['P','W','D','L','GF','GA','GD','PTS'];
+  const table=h('section.central-standings',h('header',h('small',g.seasonLabel+' · Standings'),h('h1',g.league.name),h('span.league-symbol',icon('ball',30))),
+    h('table',{ 'aria-label':g.league.name+' standings'},h('thead',h('tr',h('th',{colspan:2},'Club'),labels.map(k=>h('th',k)))),
+      h('tbody',rows.slice(first,first+5).map((r,i)=>{
+        const c=g.data.clubById.get(r.clubId);
+        return h('tr',{class:c.id===me?'managed':''},h('td',r.p ? String(first+i+1) : '—'),h('th',{scope:'row'},h('div',crest(c,30),c.name)),
+          [r.p,r.w,r.d,r.l,r.gf,r.ga,r.gf-r.ga,r.pts].map(n=>h('td',String(n))));
+      }))),h('footer',latestReportButton(app)));
+  let preview=h('p.dim','Season complete');
+  if(next){
+    const home=g.data.clubById.get(next.home),away=g.data.clubById.get(next.away),facts=fixtureFacts(g,next);
+    const side=c=>h('div.fixture-side',crest(c,82),h('strong',c.name),
+      next.type==='league' && h('small',String(g.save.table[c.id]?.pts ?? 0)+' pts'));
+    preview=h('div.fixture-programme',h('small',fmtDate(g.startYear,next.day ?? g.day,'day')),
+      h('h3',next.competition || g.league.name),next.type==='league' && h('p','Matchday '+(next.round+1)),facts.venue?.[0] && h('p',facts.venue[0]),
+      h('div.fixture-pair',side(home),h('span','VS'),side(away)));
+  }
+  return h('div.central-room',h('div.central-grid',table,h('aside.central-fixture',h('h2','Next Fixture'),preview)));
+}
+
+export function renderBriefing(app) {
   const g = app.game;
   const me = g.save.manager.clubId;
   const row = g.save.table[me];

@@ -4,11 +4,10 @@
 Inputs (tools/raw/):
   fc27_players.csv    EA public ratings API snapshot, edition fc27, 2026-09-12
   fifa18_players.csv  sofifa scrape of FIFA 18 (Sept 2017)
-  badges.json         club crest / nation flag URLs harvested from EA (optional)
 
 Outputs (data/<edition>/):
   meta.json      edition label, season, league table, club->league map
-  clubs.json     one row per club: strength, finances, colours, crest
+  clubs.json     one row per club: strength, finances, colours
   players.json   one row per player: identity, ratings, 34 attributes, economy
 
 Both editions are normalised to exactly the same schema so the game never has to
@@ -125,48 +124,6 @@ def strip_accents(s):
 
 def norm_key(s):
     return re.sub(r"[^a-z0-9]", "", strip_accents(s or "").lower())
-
-
-# Club-type words and ornaments that differ between the two sources' spellings of
-# the same club: "Real Madrid CF" vs "Real Madrid", "1. FC Köln" vs "FC Koln".
-CLUB_NOISE = {
-    "fc", "cf", "afc", "sc", "ac", "as", "ss", "ssc", "rc", "cd", "ud", "sv",
-    "fk", "bk", "if", "sk", "nk", "hc", "vfl", "vfb", "tsg", "fsv", "msv", "spvgg",
-    "bsc", "club", "clube", "sociedad", "calcio", "futbol", "football", "futebol",
-    "deportivo", "atletico", "athletic", "sporting", "real", "united", "city",
-    "town", "county", "rovers", "wanderers", "albion", "athletic", "futbolclub",
-    "de", "do", "da", "du", "des", "del", "la", "le", "el", "and", "y",
-    "1", "04", "05", "96", "1899", "1900", "1902", "1904", "1909", "ii",
-}
-
-
-# Clubs the two sources name differently enough that no amount of token-stripping
-# joins them up. Keyed by norm_key of the edition's spelling -> EA's spelling.
-CLUB_ALIASES = {
-    "athleticclubdebilbao": "Athletic Club",
-    "bayer04leverkusen": "Leverkusen",
-    "borussiamonchengladbach": "M'gladbach",
-    "brightonhovealbion": "Brighton",
-    "eintrachtfrankfurt": "Frankfurt",
-    "fcbayernmunich": "FC Bayern München",
-    "herthabscberlin": "Hertha BSC",
-    "latium": "SS Lazio",
-    "leicestercity": "Leicester City",
-    "milan": "Milano FC",
-    "parissaintgermain": "Paris SG",
-    "realbetisbalompie": "Real Betis",
-    "sportinglisbon": "Sporting CP",
-    "tottenhamhotspur": "Spurs",
-    "westbromwichalbion": "West Brom",
-}
-
-
-def club_loose_key(name):
-    """A forgiving key for matching the same club across two naming conventions."""
-    words = re.split(r"[^a-z0-9]+", strip_accents(name or "").lower())
-    kept = [w for w in words if w and w not in CLUB_NOISE]
-    # If stripping removed everything ("Real Madrid" is all noise words), fall back.
-    return "".join(kept) if kept else norm_key(name)
 
 
 # ------------------------------------------------------------------ loading
@@ -626,52 +583,10 @@ PLAYER_FIELDS = (["id", "name", "fullName", "pos", "alt", "clubId", "nat", "age"
                   "height", "weight", "workAtt", "workDef", "traits"] + ATTRS)
 
 
-def write_edition(eid, label, season, players, badges):
+def write_edition(eid, label, season, players):
     clubs = build_clubs(players, None)
     club_id = {(c["name"], c["league"]): c["id"] for c in clubs}
     leagues = build_leagues(clubs, players)
-
-    # Attach crests harvested from EA where the club name matches. Try the exact
-    # name first, then a forgiving key — the two sources spell the same club
-    # differently often enough ("Real Madrid CF" vs "Real Madrid") that without the
-    # second pass most of a FIFA 18 division falls back to generated badges.
-    raw_clubs = badges.get("clubs") or {}
-    crest_exact = {norm_key(k): v for k, v in raw_clubs.items()}
-    crest_loose = {}
-    for k, v in raw_clubs.items():
-        crest_loose.setdefault(club_loose_key(k), v)
-    flag_by_key = {norm_key(k): v for k, v in (badges.get("nations") or {}).items()}
-
-    # An alias pointing at a club EA does not ship is a typo, not a missing crest:
-    # it would silently fall through to a generated badge. Say so.
-    if raw_clubs:
-        dead = [f"{k} -> {v!r}" for k, v in CLUB_ALIASES.items()
-                if norm_key(v) not in crest_exact]
-        if dead:
-            print(f"    !! {len(dead)} CLUB_ALIASES point at names EA does not have:")
-            for d in dead:
-                print(f"         {d}")
-
-    hit = exact_hits = 0
-    for c in clubs:
-        key = norm_key(c["name"])
-        url = crest_exact.get(key)
-        if url:
-            exact_hits += 1
-        else:
-            alias = CLUB_ALIASES.get(key)
-            url = (crest_exact.get(norm_key(alias)) if alias else None) \
-                or crest_loose.get(club_loose_key(c["name"]))
-        if url:
-            c["crest"] = url
-            hit += 1
-
-    nations = {}
-    for p in players:
-        if p["nat"] and p["nat"] not in nations:
-            u = flag_by_key.get(norm_key(p["nat"]))
-            if u:
-                nations[p["nat"]] = u
 
     rows = []
     for p in players:
@@ -691,26 +606,19 @@ def write_edition(eid, label, season, players, badges):
               separators=(",", ":"), ensure_ascii=False)
     json.dump({
         "id": eid, "label": label, "season": season,
-        "leagues": leagues, "nations": nations,
+        "leagues": leagues,
         "playerCount": len(players), "clubCount": len(clubs),
-        "portraitBase": ("https://ratings-images-prod.pulse.ea.com/FC25/full/"
-                         "player-portraits/p{id}.png"),
     }, open(os.path.join(d, "meta.json"), "w"), separators=(",", ":"), ensure_ascii=False)
 
     size = sum(os.path.getsize(os.path.join(d, f)) for f in os.listdir(d))
     print(f"  {eid}: {len(players)} players, {len(clubs)} clubs, "
           f"{sum(1 for l in leagues if l['playable'])} playable leagues, "
-          f"{hit} crests, {len(nations)} flags, {size/1e6:.1f} MB")
+          f"{size/1e6:.1f} MB")
     return leagues
 
 
 def main():
-    badges = {}
-    bp = os.path.join(RAW, "badges.json")
-    if os.path.exists(bp):
-        badges = json.load(open(bp, encoding="utf-8"))
-    else:
-        print("  (no badges.json -- crests will fall back to generated ones)")
+
 
     print("Loading raw data...")
     f18 = load_fifa18()
@@ -731,8 +639,8 @@ def main():
         p["wage"] = round_wage(p["wage"] or 500)
 
     print("Writing editions...")
-    fc27_leagues = write_edition("fc27", "EA SPORTS FC 27", "2026/27", fc27, badges)
-    f18_leagues = write_edition("fifa18", "FIFA 18", "2017/18", f18, badges)
+    fc27_leagues = write_edition("fc27", "Contemporary", "2026/27", fc27)
+    f18_leagues = write_edition("fifa18", "Classic", "2017/18", f18)
 
     warn_untiered(fc27_leagues, "fc27")
     warn_untiered(f18_leagues, "fifa18")

@@ -57,12 +57,8 @@ export function renderSettings(app) {
           toggle('watchOnly','Watch-only match default','Let the assistant resolve key chances. Half-time still stops.'),
           toggle('tacticalView','Show tactical pitch','Use the pitch alongside commentary.'),
           toggle('reducedMotion','Reduce motion','Reduce transitions and camera movement.'),
-          toggle('portraits', 'Official player photos',
-            'Pulls real player portraits from EA\'s public ratings images. Players '
-            + 'without one (academy youngsters, and most of the FIFA 18 squads whose '
-            + 'careers have since ended) fall back to a generated portrait.'),
-          toggle('crests', 'Official club crests',
-            'Uses real club artwork where it exists; otherwise a badge in the club\'s colours.'),
+          toggle('portraits', 'Player photography', 'Show credited photographs when available. Club shirts identify the other players.'),
+          toggle('crests', 'Club emblems', 'Show archived emblems where available, or a team badge in club colours.'),
           h('div.field', { style: { marginTop: '14px' } },
             h('label', 'Match commentary speed'), speedSel))),
 
@@ -98,15 +94,8 @@ export function renderSettings(app) {
 
         panel('Where the data comes from', h('div.panel-body',
           h('p.tiny.dim', { style: { lineHeight: 1.7 } },
-            'FC 27 squads and ratings come from a snapshot of EA\'s public player '
-            + 'ratings database (September 2026). FIFA 18 squads, ratings, values and '
-            + 'wages come from a 2017 scrape of sofifa. Potential, values and wages for '
-            + 'FC 27 are not published by EA and are modelled here from the relationship '
-            + 'between rating, age and price in the FIFA 18 data.'),
-          h('p.tiny.dim', { style: { lineHeight: 1.7, marginTop: '8px' } },
-            'This is an unofficial fan project, not affiliated with or endorsed by '
-            + 'EA Sports or FIFA. Careers are saved in this browser; they only leave it '
-            + 'if you connect a Supabase project of your own above.'))))));
+            'The contemporary squads use September 2026 ratings. Potential, fees and wages are estimates calibrated against the 2017 dataset. Classic careers use the 2017 squad and wage records.'),
+          h('a', {href:new URL('../../../assets/media/credits.html',import.meta.url).href,target:'_blank',rel:'noopener'}, 'Photography and emblem credits'))))));
 }
 
 function savesList(app) {
