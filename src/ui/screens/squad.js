@@ -13,6 +13,8 @@ import { avgRating, TRAINING, trainingById, SQUAD_ROLES, squadRoleOf, ovrBreakdo
          formLabel, moraleLabel, sharpnessLabel, conditionLabel, competitionRows }
   from '../../game/progress.js';
 import { planLabel } from '../../game/plans.js';
+import { developmentPanel } from './development.js';
+import { wageOrigin } from '../../core/wages.js';
 import { openPlayer } from './player.js';
 import { pitchView } from './tactics.js';
 import { placementOf, assignTo } from '../../game/tactics.js';
@@ -94,17 +96,21 @@ function listView(app, squad, view) {
   const set = COLUMN_SETS[view.hub] || COLUMN_SETS.status;
   const columns=set.columns(app,squad);
   if(!columns.some(c=>c.key==='age')) columns.splice(2,0,{key:'age',label:'Age',width:'46px',align:'center',value:p=>p.live?.age ?? p.age});
-  const order = view.sort?.[view.hub];
+  const order = view.sort?.[view.hub] || {key:set.sort,dir:-1};
+  const sortValue = (key,dir) => key==='age' ? String(dir) : key+':'+dir;
+  const sortOptions = columns.filter(c=>c.label && c.sortable!==false).flatMap(c=>[1,-1].map(dir=>{
+    const labels = c.key==='age' ? ['youngest first','oldest first'] : ['name','pos'].includes(c.key) ? ['A–Z','Z–A'] : ['low to high','high to low'];
+    return h('option',{value:sortValue(c.key,dir)},c.label+' · '+labels[dir===1?0:1]);
+  }));
   const ageOrder = h('select.input', {'aria-label':'Squad order', onchange:e=>{
-    if(!e.target.value) delete (view.sort ||= {})[view.hub];
-    else (view.sort ||= {})[view.hub]={key:'age',dir:Number(e.target.value)};
+    const [key,dir] = e.target.value.includes(':') ? e.target.value.split(':') : ['age',e.target.value];
+    (view.sort ||= {})[view.hub]={key,dir:Number(dir)};
     app.refresh();
-  }}, h('option',{value:''},'Squad order'), h('option',{value:'1'},'Age · youngest first'),
-      h('option',{value:'-1'},'Age · oldest first'));
-  ageOrder.value = order?.key==='age' ? String(order.dir) : '';
+  }}, sortOptions);
+  ageOrder.value = sortValue(order.key,order.dir);
   const table = dataTable(filtered, columns, {
     sortKey:view.sort?.[view.hub]?.key || set.sort,sortDir:view.sort?.[view.hub]?.dir || -1,
-    onSort:(key,dir)=>{(view.sort ||= {})[view.hub]={key,dir};ageOrder.value=key==='age'?String(dir):'';},
+    onSort:(key,dir)=>{(view.sort ||= {})[view.hub]={key,dir};ageOrder.value=sortValue(key,dir);},
     onRow: (p) => { view.sel = p.id; app.refresh(); },
     rowId: (p) => p.id,
     selected: view.sel,
@@ -189,6 +195,7 @@ function hubDetail(app, p, hubTab, squadAvg) {
     body = facts(
       ['Expected market value', money(ps?.value ?? p.value)],
       ['Weekly wage', wage(ps?.contract.wage ?? p.wage)],
+      ['Wage basis', wageOrigin(g,p)],
       ['Contract until', `${ps?.contract.years ?? 0}y 0m`,
         (ps?.contract.years ?? 9) <= 1 ? 'var(--amber)' : null],
       ['Release clause', ps?.contract.release ? money(ps.contract.release) : 'None'],
@@ -218,7 +225,9 @@ function hubDetail(app, p, hubTab, squadAvg) {
         h('span', h('i', 'TODAY'), String(b.effective)),
         h('span', h('i', 'FORM'), mod(b.form)),
         h('span', h('i', 'MORALE'), mod(b.morale)),
-        h('span', h('i', 'FITNESS'), mod(b.sharpness))) : null),
+        h('span', h('i', 'FITNESS'), Math.round(ps.fitness*100)+'%'),
+        h('span', h('i', 'SHARPNESS'), Math.round(ps.sharpness*100)+'% ('+mod(b.sharpness)+' OVR)')) : null),
+    developmentPanel(app,p),
     h('div.pbig-body', body),
     h('div.pbig-selection',
       h('span', h('i', 'MATCHDAY SQUAD'),
@@ -257,6 +266,7 @@ function trainingView(app, squad) {
 
   const setAll = (id) => {
     for (const p of squad) if (p.live) p.live.training = id;
+    app.autosave();
     toast(`Whole squad switched to ${trainingById(id).name}`);
     app.refresh();
   };
@@ -284,11 +294,13 @@ function trainingView(app, squad) {
       render: (p) => h('div',Math.round((p.live?.fitness ?? 1)*100)+'%',meter(p.live?.fitness ?? 1, 1, 0.78, 0.6)) },
     { key: 'status', label: '', width: '104px', sortable: false,
       render: (p) => statusChip(p) || '' },
+    { key: 'plan', label:'Plan', sortable:false, render:p=>h('button.btn.sm',{onclick:()=>openPlayer(app,p.id,'Development')},planLabel(p.live) || 'Set a plan') },
     { key: 'reg', label: 'Programme', width: '172px', sortable: false,
       render: (p) => h('select.input', {
         style: { fontSize: '12px', padding: '4px 6px' },
         onchange: (e) => {
           if (p.live) p.live.training = e.target.value;
+          app.autosave();
           app.refresh();
         },
         onclick: (e) => e.stopPropagation(),
@@ -337,7 +349,7 @@ const nameCol = (app) => ({
     portrait(p, 28, app.game.data),
     h('div', h('div', { style: { fontWeight: 600 } }, p.name),
       h('div.tiny.muted', { style: { display: 'flex', alignItems: 'center', gap: '5px' } },
-        flag(p.nat, app.game.data, 14), `${p.live?.age ?? p.age}`,
+        flag(p.nat, app.game.data, 14),
         (p.alt || []).length ? ` \u00b7 ${p.alt.join(' ')}` : ''))),
   defaultDir: 1,
 });
@@ -480,12 +492,12 @@ const COLUMN_SETS = {
           const lab = planLabel(p.live);
           if (!lab) {
             return h('button.btn.sm', {
-              onclick: (e) => { e.stopPropagation(); openPlayer(app, p.id); },
+              onclick: (e) => { e.stopPropagation(); openPlayer(app, p.id, 'Development'); },
             }, 'Set a plan');
           }
           const pct = Math.round((p.live.plan.progress || 0) * 100);
           return h('div.plan-cell',
-            h('b', p.live.plan.target),
+            h('b', lab),
             h('div.cl-bar', h('i', { style: { width: `${pct}%`, background: 'var(--acc)' } })),
             h('span.tiny.muted', `${pct}%`));
         } },
@@ -504,7 +516,7 @@ const COLUMN_SETS = {
         render: (p) => h('span.num', money(p.live?.value ?? p.value)) },
       { key: 'wage', label: 'Wage', width: '92px', align: 'right',
         value: (p) => p.live?.contract.wage ?? p.wage,
-        render: (p) => h('span.num', wage(p.live?.contract.wage ?? p.wage)) },
+        render: (p) => h('span.num', {title:wageOrigin(app.game,p)}, wage(p.live?.contract.wage ?? p.wage)) },
       { key: 'contract', label: 'Contract', width: '92px', align: 'right',
         value: (p) => p.live?.contract.years ?? 0,
         render: (p) => {

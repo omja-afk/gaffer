@@ -126,18 +126,19 @@ export class App {
         h('button',{onclick:()=>inbox('all')},icon('mail',15),'Inbox',h('b',String(g.unread()))),
         h('button',{onclick:()=>inbox('chat')},icon('doc',15),'Chat',h('b',String(chats.length))),
         h('button.btn-advance',{onclick:()=>this.advance(),disabled:!!s.sacked},hasMatch?(this.screen==='prematch'?'Play match':'Matchday'):'Next day',icon('next',17)),
-        !hasMatch && h('button.btn-jump',{onclick:()=>this.askJump(),disabled:!!s.sacked || hasMatch,'aria-label':'Advance options',title:'Choose a date'},icon('calendar',17))));
+        this.screen !== 'matchday' && h('button.btn-jump',{onclick:()=>this.askJump(),disabled:!!s.sacked,'aria-label':'Advance options',title:'Choose a date'},icon('calendar',17))));
   }
 
   /** Run the days forward to a chosen point. */
   askJump() {
+    if (this.advancing) return;
     const g = this.game;
     const next = g.nextFixture();
     const win = g.transferWindow();
 
-    const choice = (label, note, toDay) => h('button.btn.talk', {
-      disabled: toDay == null || toDay <= g.day,
-      onclick: () => { closeModal(); this.runTo(toDay); },
+    const choice = (label, note, toDay, playMatch = false) => h('button.btn.talk', {
+      disabled: toDay == null || (toDay <= g.day && !(playMatch && g.save.pendingMatch)),
+      onclick: () => { closeModal(); this.runTo(toDay, { playMatch }); },
     },
       h('div', { style: { fontWeight: 700, fontSize: '13px' } }, label),
       h('div.tiny.muted', note));
@@ -149,8 +150,11 @@ export class App {
       size: 'narrow',
       body: h('div',
         h('p.tiny.dim', { style: { marginBottom: '12px', lineHeight: 1.6 } },
-          'Training and transfer business continue each day. The calendar stops before every one of your matches.'),
+          'Date jumps simulate fixtures, training and transfers through the selected date. Choose the next match to manage it yourself.'),
         h('div', { style: { display: 'grid', gap: '6px' } },
+          h('button.btn.talk',{onclick:()=>{
+            closeModal();this.calView={tab:'month',month:null};this.go('calendar');
+          }},icon('calendar',16),'Choose a calendar date'),
           choice('The next day', fmtDate(g.startYear, g.day + 1, 'day'), g.day + 1),
           choice('End of the week', fmtDate(g.startYear, endOfWeek, 'day'), endOfWeek),
           next
@@ -158,7 +162,7 @@ export class App {
                 `${fmtDate(g.startYear, next.day, 'day')} — `
                 + `${g.data.clubById.get(next.home === g.save.manager.clubId
                     ? next.away : next.home)?.name}`,
-                next.day)
+                next.day, true)
             : null,
           win
             ? choice('The window shutting',
@@ -177,9 +181,9 @@ export class App {
     });
   }
 
-  async runTo(targetDay) {
+  async runTo(targetDay, { playMatch = false } = {}) {
     const g = this.game;
-    if (this.advancing || g.save.sacked || this.screen === 'matchday') return;
+    if (this.advancing || g.save.sacked || this.screen === 'matchday' || !Number.isInteger(targetDay) || targetDay < g.day) return;
     this.advancing = true;
     const start = g.day;
     const mail = g.save.inbox[0]?.id;
@@ -188,21 +192,32 @@ export class App {
     try {
       await new Promise((resolve) => setTimeout(resolve, 25));
       let out = {};
-      while (!g.save.pendingMatch && g.day < targetDay && !g.save.sacked) {
+      let played = 0;
+      while (!g.save.sacked) {
+        if (g.save.pendingMatch) {
+          if (playMatch) break;
+          g.instantSimPendingMatch();
+          played++;
+        }
+        if (g.day >= targetDay || g.save.sacked) break;
         out = g.advance();
         if (out.seasonEnd) break;
-        if ((g.day - start) % 7 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+        if ((g.day - start) % 7 === 0) {
+          if (button) button.textContent = fmtDate(g.startYear,g.day,'short')+' / '+fmtDate(g.startYear,targetDay,'short');
+          await new Promise(resolve=>setTimeout(resolve,0));
+        }
       }
       if (out.seasonEnd) this.showSeasonEnd(out.seasonEnd);
       else if (g.save.sacked) { this.render(); this.showSacked(); }
       else if (g.save.pendingMatch) this.go('prematch');
+      else if (this.screen === 'prematch') this.go('calendar');
       else this.refresh();
       this.autosave();
       if (g.day > start) {
         const index = g.save.inbox.findIndex((m) => m.id === mail);
         const count = index < 0 ? g.save.inbox.length : index;
         sound(count ? 'inbox' : 'day');
-        toast(`${fmtDate(g.startYear, g.day, 'day')} · ${count} new messages${g.save.pendingMatch ? ' · Matchday' : ''}`);
+        toast(`${fmtDate(g.startYear, g.day, 'day')} · ${count} new messages${played ? ' · '+played+' played' : ''}${g.save.pendingMatch ? ' · Matchday' : ''}`);
       }
     } finally { this.advancing = false; }
   }
@@ -311,7 +326,7 @@ export class App {
   }
 
   doAdvance() {
-    return this.runTo(this.game.day + 1);
+    return this.runTo(this.game.day + 1, { playMatch: true });
   }
 
   kickoff() {

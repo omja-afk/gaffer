@@ -4,7 +4,7 @@ import { promiseMinutes, activePromise } from '../../game/story.js';
 /* The player profile: the card, the six headline stats, every attribute,
  * season numbers, contract, and the actions you can take on him. */
 
-import { h, icon, clear } from '../../core/dom.js';
+import { h, icon } from '../../core/dom.js';
 import { money, wage, ovrClass, pct, posGroup } from '../../core/fmt.js';
 import { ATTR_GROUPS, ATTR_LABELS, photoCredits } from '../../core/data.js';
 import { attrValue } from '../../game/development.js';
@@ -14,12 +14,15 @@ import { avgRating, happiness, renewalDemand, TRAINING, contractExpiring,
          ovrBreakdown, formLabel, moraleLabel, sharpnessLabel, conditionLabel,
          squadRoleOf, SQUAD_ROLES, competitionRows, unattributedApps }
   from '../../game/progress.js';
-import { fitRating, fitLabel, FORMATIONS, placementOf, assignTo }
+import { fitRating, fitLabel, placementOf, assignTo }
   from '../../game/tactics.js';
-import { RETRAIN_SLOTS, retrainPlan, startRetrain, cancelPlan, positionsOf }
+import { approachButton } from './purchase.js';
+import { developmentPanel } from './development.js';
+import { wageOrigin, wageSource } from '../../core/wages.js';
+import { positionsOf }
   from '../../game/plans.js';
 
-export function openPlayer(app, playerId) {
+export function openPlayer(app, playerId, initialTab = 'Overview') {
   const g = app.game;
   const p = g.player(playerId);
   if (!p) return;
@@ -42,10 +45,10 @@ export function openPlayer(app, playerId) {
       tab==='Attributes' ? [attributes(p,app),similarPlayersPanel(app,p)] :
       tab==='Season' ? [seasonPanel(app,p) || h('p.dim','No appearances recorded in this career.')] :
       tab==='Contract' ? [contractPanel(app,p,isMine),isMine?moodPanel(app,p):interestPanel(app,p),isMine?conversation():null] :
-      [positionsPanel(app,p),isMine?planPanel(app,p):h('p.dim','Development plans are available for your squad.')];
+      [positionsPanel(app,p),isMine?developmentPanel(app,p):h('p.dim','Development plans are available for your squad.')];
     content.replaceChildren(...panels.filter(Boolean));
   };
-  draw('Overview');
+  draw(tabs.includes(initialTab) ? initialTab : 'Overview');
   const actions = [];
   if (isMine) {
     actions.push(h('button.btn', {
@@ -80,9 +83,8 @@ export function openPlayer(app, playerId) {
     actions.push(h('button.btn', {
       onclick: () => { toggleShortlist(app, p); closeModal(); },
     }, g.save.shortlist.includes(p.id) ? 'Remove from shortlist' : 'Add to shortlist'));
-    actions.push(h('button.btn.pri', {
-      onclick: () => { closeModal(); app.go('market'); app.pendingTarget = p.id; app.refresh(); },
-    }, icon('transfer'), 'Make an approach'));
+    if (p.clubId != null) actions.push(approachButton(app,p,g.priceFor(p.id,g.club.id),{beforeOpen:closeModal}));
+    else actions.push(h('button.btn',{onclick:()=>{closeModal();app.marketTab='free';app.go('market');}},'View free agents'));
   }
   actions.push(h('button.btn', { onclick: () => closeModal() }, 'Close'));
 
@@ -301,7 +303,7 @@ function attributes(p, app) {
                 title: `Started at ${base[k]}`,
               }, `${moved > 0 ? '+' : ''}${moved}`)
             : h('i.attr-delta'),
-          h('b', {title:peers.length?'Squad average '+Math.round(peers.reduce((sum,q)=>sum+attrValue(q.live,q,k),0)/peers.length):'', style: { color: `var(--r-${ratingWord(now)})` } }, String(now)),peers.length?h('small',{title:'Squad average'},'Ø '+Math.round(peers.reduce((sum,q)=>sum+attrValue(q.live,q,k),0)/peers.length)):null);
+          h('b', {title:peers.length?'Squad average '+Math.round(peers.reduce((sum,q)=>sum+q[k],0)/peers.length):'', style: { color: `var(--r-${ratingWord(now)})` } }, String(now)),peers.length?h('small',{title:'Squad average'},'Ø '+Math.round(peers.reduce((sum,q)=>sum+q[k],0)/peers.length)):null);
       }).filter(Boolean))));
 }
 
@@ -374,6 +376,7 @@ function contractPanel(app, p, isMine) {
   return h('div.panel', h('h3', 'Contract'),
     h('div.panel-body',
       row('Wage', wage(ps.contract.wage)),
+      row('Wage basis', p.live?.contract?.wageOrigin==='opening' && g.base(p.id)?.previousWage!=null ? h('a',{href:wageSource,target:'_blank',rel:'noopener'},'FIFACM database wage') : wageOrigin(g,p)),
       row('Years remaining', `${ps.contract.years}`),
       row('Release clause', ps.contract.release ? money(ps.contract.release) : 'None'),
       row('Market value', money(ps.value)),
@@ -437,10 +440,12 @@ function interestPanel(app, p) {
 function positionsPanel(app, p) {
   const g = app.game;
   const slots = ['GK', 'CB', 'LB', 'RB', 'LWB', 'RWB', 'CDM', 'CM', 'CAM', 'LM', 'RM', 'LW', 'RW', 'CF', 'ST'];
-  return h('div.panel', h('h3', 'Where he can play'),
+  return h('div.panel', h('h3', 'Positional suitability'),
     h('div.panel-body',
+      h('p','Registered positions · '+positionsOf(p).join(', ')),
+      h('p.tiny.dim','Estimated ratings when covering other positions'),
       h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } },
-        slots.map((s) => {
+        slots.filter(s=>!positionsOf(p).includes(s)).map((s) => {
           const r = Math.round(fitRating(p, s));
           const label = fitLabel(p, s);
           if (label === 'out of position') return null;
@@ -466,7 +471,7 @@ function selectionPanel(app, p) {
   const squad = app.game.mySquad();
   const byId = new Map(squad.map((q) => [q.id, q]));
   const at = placementOf(t, p.id);
-  const slots = FORMATIONS[t.formation]?.slots || [];
+  const slots = shapeOf(t);
   const idx = (t.lineup || []).indexOf(p.id);
   const where = at === 'xi'
     ? `Starting at ${(t.shape || slots)[idx]?.[0] || '—'}`
@@ -510,77 +515,6 @@ function roleRow(app, p) {
     }, SQUAD_ROLES.map((r) => h('option',
       { value: r.id, selected: cur.id === r.id }, r.name))),
     h('p.tiny.dim', { style: { marginTop: '6px' } }, cur.note));
-}
-
-/**
- * Teaching him a new position.
- *
- * The best answer to a hole at right-back is often a winger who can be taught
- * to defend, and until now there was no way to make that call: a player was
- * whatever position the ratings database said he was, for ever. Every option
- * prints how long it would take him specifically, so a plan that is not worth
- * starting says so before it is started.
- */
-function planPanel(app, p) {
-  const ps = p.live;
-  if (!ps) return null;
-
-  const body = h('div.panel-body');
-  const draw = () => {
-    clear(body);
-
-    if (ps.plan?.kind === 'position') {
-      const pct = Math.round(ps.plan.progress * 100);
-      body.append(
-        h('div.plan-live',
-          h('div',
-            h('div.tiny.muted.up', { style: { marginBottom: '4px' } }, 'Learning'),
-            h('b', ps.plan.target),h('small',' · about '+Math.ceil((1-ps.plan.progress)*(ps.plan.weeks || retrainPlan(p,ps.plan.target).weeks || 1))+' weeks at current plan pace')),
-          h('div.plan-pct.progress-dial', {style:{'--progress':pct+'%'}}, `${pct}%`)),
-        h('div.cl-bar', { style: { marginTop: '8px' } },
-          h('i', { style: { width: `${pct}%`, background: 'var(--acc)' } })),
-        h('p.tiny.dim', { style: { marginTop: '9px', lineHeight: 1.55 } },
-          'He works at it every week, and faster still when he is actually '
-          + 'picked there.'),
-        h('button.btn.sm.danger', { style: { marginTop: '10px' },
-          onclick: () => { cancelPlan(ps); toast('Plan cancelled.'); draw(); app.refresh(); } },
-          'Cancel the plan'));
-      return;
-    }
-
-    const already = positionsOf(p);
-    const options = RETRAIN_SLOTS
-      .map((slot) => ({ slot, ...retrainPlan(p, slot) }))
-      .filter((o) => o.ok)
-      .sort((a, b) => a.weeks - b.weeks)
-      .slice(0, 6);
-
-    body.append(h('p.tiny.dim', { style: { marginBottom: '10px', lineHeight: 1.55 } },
-      `Plays ${already.join(', ')}. Pick a position to teach him; the quickest `
-      + 'are listed first.'));
-
-    if (!options.length) {
-      body.appendChild(h('div.empty.tiny', 'Nothing useful to teach him.'));
-      return;
-    }
-
-    body.appendChild(h('div.plan-opts', options.map((o) => h(
-      `button.plan-opt${o.hard ? '.hard' : ''}`,
-      {
-        onclick: () => {
-          startRetrain(ps, o.slot);
-          toast(`${p.name} will learn to play at ${o.slot}.`);
-          draw();
-          app.refresh();
-        },
-      },
-      h('b', o.slot),
-      h('span', `${o.weeks} wk`),
-      h('i', o.note)))));
-  };
-  draw();
-
-  return h('div.panel', h('h3', 'Development plan'), body);
 }
 
 /* --------------------------------------------------------------- actions */

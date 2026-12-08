@@ -1,3 +1,4 @@
+import {fmtDate} from '../src/core/fmt.js';
 import {GAME_PLANS,PLAN_GROUPS,readGamePlan} from '../src/game/gameplan.js';
 import { renderSetup } from '../src/ui/screens/setup.js';
 import { closeModal } from '../src/ui/components.js';
@@ -47,6 +48,69 @@ async function scene(name) {
 }
 const close = () => document.querySelector('.modal .x')?.click();
 const box = selector => root.querySelector(selector)?.getBoundingClientRect();
+async function arsenalRegression(data) {
+  const club = data.clubs.find(c=>c.name==='Arsenal');
+  const original = Game.create(data,{clubId:club.id,managerName:'Audit Manager',seed:3704});
+  const legacy = JSON.parse(JSON.stringify(original.save));
+  legacy.tactics.formation='4-4-2-d';delete legacy.openingWagesVersion;
+  const g=new Game(data,legacy), desk=new App(root,g,data);
+  g.save.momentSeen=1;
+  desk.go('tactics');
+  check(root.querySelector('.plan-formation b').textContent==='4-4-2 Holding','A retired formation opens with its current display name');
+  desk.go('squad');
+  check(root.querySelector('select[aria-label="Formation"]')?.selectedOptions[0]?.textContent==='4-4-2 Holding','Team sheet agrees with the saved Tactics formation');
+  g.save.tactics.formation='4-3-1-2';g.save.tactics.shape=null;g.autoSelect();desk.go('tactics');
+  await document.fonts.ready;
+  const boxes=[...root.querySelectorAll('.plan-token small')].map(el=>el.getBoundingClientRect());
+  check(boxes.length===11 && boxes.every((a,i)=>a.width>0 && boxes.slice(i+1).every(b=>a.right<=b.left+.5 || b.right<=a.left+.5 || a.bottom<=b.top+.5 || b.bottom<=a.top+.5)),
+    'All eleven tactical labels occupy separate rectangles at '+innerWidth+' × '+innerHeight);
+  await scene('arsenal-tactics');
+  const p=g.mySquad().find(p=>p.id===232580) || g.mySquad().find(p=>p.pos==='CB');
+  desk.squadView={tab:'hub',hub:'attributes',sel:p.id};desk.go('squad');
+  const choose=(selector,value,scope=root)=>{
+    const el=scope.querySelector(selector);
+    el.value=value;el.dispatchEvent(new Event('change'));
+  };
+  for(const [i,key] of ['sprintSpeed','finishing','standTackle'].entries()) choose('[aria-label="Focus attribute '+(i+1)+'"]',key);
+  check(root.querySelector('.development-editor').textContent.includes('fitness points per week'),'Three chosen skills show their weekly rate and fitness cost');
+  press(/^Start skill focus$/);
+  check(g.state(p.id).plan.keys.length===3 && root.querySelector('.development-editor progress').value===0,'Starting a focus immediately shows its saved progress');
+  await scene('arsenal-development');
+  press(/^Set a plan$/,root.querySelector('.hub-list'));check(!!document.querySelector('.profile-content .development-editor'),'Set a plan opens the Development tab');close();
+  press(/^Cancel plan$/,root.querySelector('.development-editor'));
+  check(!g.state(p.id).plan,'Squad Hub cancels the selected player’s plan');
+  desk.marketTab='talks';desk.go('market');
+  check(root.textContent.includes('No bids of yours') && !root.textContent.includes('an answer from you'),'Empty Buying lane excludes renewal actions');
+  g.post('transfer','Everton complete signing','Everton have signed Sels.');desk.inboxSel=g.save.inbox[0].id;desk.go('inbox');
+  check(!root.querySelector('.mail-detail button'),'Third-party transfer news has no unrelated action');
+  desk.marketTab='search';desk.go('market');
+  const expensive=[...root.querySelectorAll('.recruit-results tbody tr')].find(tr=>tr.querySelector('.over-budget'));
+  check(expensive?.querySelector('td:last-child .pri')?.disabled,'Over-budget players have a disabled cash Buy button');
+  expensive.click();
+  if (!button(/^Negotiate instalments$/,root)?.disabled) {
+    press(/^Negotiate instalments$/);check(desk.negDraft.instalments>1,'Financed approach sets a funded first payment');
+  }
+  const target=original.nextFixture().day;
+  await desk.runTo(target,{playMatch:true});
+  check(g.day===target && !!g.save.pendingMatch,'Manual next-match action leaves this fixture playable');
+  desk.calView={tab:'month',month:null};desk.go('calendar');
+  let next=g.nextFixture(g.day+1);
+  const date=next.day;
+  const endMonth=root.querySelector('[data-sim-day="'+date+'"]');
+  if (!endMonth) press(/^›$/);
+  const dayButton=root.querySelector('[data-sim-day="'+date+'"]');
+  check(!!dayButton && dayButton.getAttribute('aria-label').includes(fmtDate(g.startYear,date,'day')),'A future fixture date is keyboard-accessible on the calendar');
+  dayButton.click();dayButton.click();
+  while(desk.advancing) await pause(15);
+  const results=g.save.results.filter(r=>r.mine);
+  check(g.day===date && !g.save.pendingMatch && desk.screen==='calendar' && [target,date].every(d=>results.filter(r=>r.day===d).length===1),'Clicking a future fixture from a pending match simulates both dates exactly once');
+  check(g.save.lastMatchReport.day===date && g.mySquad().some(p=>p.live.season.minutes>0) && loadSave(g.save.id)?.day===date,'Calendar simulation records match reports, player minutes and the selected save date');
+  await scene('arsenal-calendar');
+  const liveFixture=g.nextFixture(g.day+1);
+  await desk.runTo(liveFixture.day+14);
+  check(g.day===liveFixture.day+14 && !g.save.pendingMatch && g.save.table[g.club.id].p>0 &&
+    g.save.results.some(r=>r.mine && r.type==='league'),'Longer date jumps cross the league opener and update the standings');
+}
 async function run() {
   const params=new URLSearchParams(location.search);
   const edition=gallery?.startsWith('career-') && params.get('edition')==='fifa18' ? 'fifa18' : 'fc27';
@@ -55,6 +119,7 @@ async function run() {
   const game = Game.create(data,{clubId:club.id,managerName:'Regression Manager',seed:2707});
   const app = new App(root,game,data);
   setSetting('watchOnly',true); setSetting('portraits',!!gallery); setSetting('cloudSync',false); setSetting('tacticalView',false);
+  if(gallery?.startsWith('arsenal-')) {await arsenalRegression(data);return;}
   if(gallery?.startsWith('career-')) {
     const clubName=new URLSearchParams(location.search).get('club');
     const chosen=data.clubs.find(x=>x.name===clubName) || club;
@@ -225,15 +290,15 @@ async function run() {
   app.advanceAfter = 0; app.advance();
   press(/^Advance anyway$/); await pause(70);
   check(!game.save.tactics.lineup.includes(bad) && game.day === 11,'Assistant action repairs selection before advancing');
-  await Promise.all([app.runTo(100),app.runTo(100)]);
-  check(game.day === 12 && app.screen === 'prematch' && !game.save.results.some(r=>r.mine),'A long jump stops at pre-match');
+  await Promise.all([app.runTo(12,{playMatch:true}),app.runTo(12,{playMatch:true})]);
+  check(game.day === 12 && app.screen === 'prematch' && !game.save.results.some(r=>r.mine),'Choosing the next match opens pre-match');
   check(root.textContent.includes('Team sheets and previous meetings'),'Both team sheets render in pre-match');
   await scene('prematch');
   if(innerWidth>=1000) check([...root.querySelector('.brief-columns').children].every(el=>el.getBoundingClientRect().bottom<=innerHeight),'All three pre-match panels fit the desktop viewport');
   const kitSelect=root.querySelector('.strip-choice select'),opt=[...kitSelect.options].find(o=>o.value==='home');
   kitSelect.value=opt.value;kitSelect.dispatchEvent(new Event('change'));
   check(game.save.pendingMatch.kitSelection.home==='home','Pre-match saves the selected home shirt');
-  check(root.querySelectorAll('.brief-columns>.panel').length===3 && !!root.querySelector('.mini-xi') && !root.querySelector('.btn-jump'),'Matchday shows three preparation areas and reserves advance for the fixture');
+  check(root.querySelectorAll('.brief-columns>.panel').length===3 && !!root.querySelector('.mini-xi') && !!root.querySelector('.btn-jump'),'Matchday shows three preparation areas and allows simulating onward');
   check([...root.querySelectorAll('.talk')].every(b=>b.scrollHeight<=b.clientHeight+2),'Team-talk quotes fit their buttons');
   press(/^Meet the press$/);
   const pre=document.querySelector('.press-room');
@@ -351,7 +416,9 @@ async function run() {
   if(innerWidth>=1000) check(box('.recruit-actions').bottom<=innerHeight && box('.recruit-actions').top>=0,'Recruitment actions are visible on arrival');
   check(!!root.querySelector('.over-budget'),'Unaffordable fees are identified in search results');
   await scene('transfers');
-  press(/^Approach to Buy$/);check(app.screen==='negotiate' && !!root.querySelector('.neg-log'),'Transfer approach opens a dated negotiation transcript');
+  press(/^(Approach to Buy|Negotiate instalments)$/);check(app.screen==='negotiate' && !!root.querySelector('.neg-log'),'Transfer approach opens a dated negotiation transcript');
+  app.marketTab='talks';app.go('market');
+  check(root.textContent.includes('Deadline ') && root.textContent.includes('Awaiting permission'),'Negotiations renders a live dated enquiry');
   app.go('academy');check(!!root.querySelector('.scout-brief') && !!root.querySelector('.growth-bars'),'Academy shows scout assignments, intake and observed growth');
   await scene('academy');
   for(const id of ['hub','inbox','calendar','table','stats','club','board','settings']){
@@ -372,7 +439,7 @@ async function run() {
   check(samples.some(sample => Math.abs(sample) > .0001),'Web Audio produces a non-silent crowd signal');
   crowd(0); window.AudioContext = nativeAudio;
   await app.runTo(28);
-  check(game.day === 26 && game.save.results.filter(r=>r.mine).length === 1 && copies === 0,'Following weeks stop for the second friendly');
+  check(game.day === 28 && !game.save.pendingMatch && game.save.results.filter(r=>r.mine).length === 2 && copies === 0,'A date jump simulates the intervening friendly and reaches its destination');
   app.go('club');
   const honour = [...root.querySelectorAll('.club-honour')].find(el=>el.querySelector('summary').textContent.includes('European Cup'));
   honour.querySelector('summary').click();
@@ -463,6 +530,7 @@ async function run() {
   press(/^Accept €10,000,000$/);
   check(restored.state(outgoing.id).clubId===buyer && restored.save.offersIn.length===0,'A buyer at its limit holds its bid and completes the negotiated sale');
   await pause(10);closeModal();
+  await arsenalRegression(data);
   app.go('hub');press(/^Last match report$/);
 
 }

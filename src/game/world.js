@@ -16,11 +16,12 @@ import { rivalry } from './clubdata.js';
 
 import { makeRng, clamp, randInt, shuffle, stableUnit } from '../core/rng.js';
 import {
-  FORMATIONS, defaultTactics, autoPickXI, autoPickBench, bestFormationFor, fitRating,
+  formationId, formationOf, defaultTactics, autoPickXI, autoPickBench, bestFormationFor, fitRating,
   shapeOf,
 } from './tactics.js';
 import { makeSide, createMatch, quickResult } from './match.js';
 import { getSettings } from './save.js';
+import { attrValue } from './development.js';
 import { planTick } from './plans.js';
 import {
   buildFixtures, buildCalendar, buildCup, drawCupRound, recordCupResult, closeCupRound,
@@ -81,7 +82,30 @@ export class Game {
     });
     this.rng = makeRng(save.rngState ?? save.seed);
     this.rebuildIndexes();
+    for (const tactics of [save.tactics, ...Object.values(save.offices || {}).map(o => o.tactics), ...Object.values(save.clubs)]) {
+      if (tactics?.formation) tactics.formation = formationId(tactics.formation);
+    }
     this.restoreSaleOffers();
+    if (!save.freeAgentPoolSeeded && save.fixtures?.length) {
+      if (!Object.values(save.states).some(ps => ps.clubId == null)) this.seedFreeAgents(makeRng(save.seed));
+      save.freeAgentPoolSeeded = true;
+    }
+    if (!save.openingWagesVersion) {
+      for (const ps of Object.values(save.states)) {
+        const base = this.base(ps.id);
+        if (!base || ps.clubId !== base.clubId || ps.loan || ps.futureMove) continue;
+        const original = initPlayerState(base).contract;
+        const isOpening = ps.contract.wage === (base.previousWage ?? base.wage) &&
+          ps.contract.years === original.years - save.seasonNo && ps.contract.release === original.release;
+        if (isOpening) {
+          ps.contract.wage = base.wage;
+          ps.contract.wageOrigin = 'opening';
+        }
+      }
+      const club = data.clubById.get('arsenal-premie'), cs = club && save.clubs[club.id];
+      if (cs && !save.seasonNo && cs.wageBudget === Math.round(club.previousWageBill * 1.18)) cs.wageBudget = Math.round(club.wageBill * 1.18);
+      save.openingWagesVersion = 1;
+    }
   }
 
   /* ------------------------------------------------------------ creation */
@@ -125,6 +149,7 @@ export class Game {
       cups: {},
       results: [],
       inbox: [],
+      freeAgentPoolSeeded: true, openingWagesVersion: 1,
       offersIn: [],
       offersOut: [],
       loanOffersIn: [],
@@ -243,8 +268,10 @@ export class Game {
     if (!b) return null;
     const ps = this.save.states[id];
     if (!ps) return { ...b, live: null };
+    const developed = {};
+    for (const key of Object.keys(ps.attr || {})) if (b[key] != null) developed[key] = attrValue(ps,b,key);
     return {
-      ...b,
+      ...b, ...developed,
       ovr: ps.ovr, pot: ps.pot, age: ps.age, value: ps.value,
       wage: ps.contract.wage, clubId: ps.clubId,
       // A position he has been retrained into is a position he plays, so it
@@ -317,11 +344,13 @@ export class Game {
       const ps = initPlayerState(p, rng);
       ps.clubId = null;
       ps.contract.years = 0;
+      delete ps.contract.wageOrigin;
       // A player nobody renewed will take less than he was on.
       ps.contract.wage = Math.max(1000, Math.round(ps.contract.wage * 0.72 / 500) * 500);
       s.states[p.id] = ps;
       released++;
     }
+    s.freeAgentPoolSeeded = true;
     return released;
   }
 
@@ -500,7 +529,7 @@ export class Game {
 
         // A week's work on his development plan. Playing him in the new
         // position is worth half as much again as training at it.
-        if (ps.plan && b) {
+        if (ps.plan?.kind === 'position' && b) {
           const slots = shapeOf(s.tactics);
           const idx = (s.tactics.lineup || []).indexOf(ps.id);
           const playedThere = cid === s.manager.clubId && idx >= 0
@@ -693,11 +722,11 @@ export class Game {
   }
 
   /** A live match for the matchday screen. */
-  createUserMatch() {
+  createUserMatch(options = {}) {
     const pm = this.save.pendingMatch;
     if (!pm) return null;
-    const home = this.buildSide(pm.home, true);
-    const away = this.buildSide(pm.away, false);
+    const home = this.buildSide(pm.home, true, options);
+    const away = this.buildSide(pm.away, false, options);
     return createMatch({
       home, away, rng: this.rng, competition: pm.competition, decider:pm.decider, neutral:!!pm.neutral,
       keyMoments: getSettings().keyMoments !== false,
@@ -714,7 +743,7 @@ export class Game {
    */
   instantSimPendingMatch() {
     if (!this.save.pendingMatch) return null;
-    const match = this.createUserMatch();
+    const match = this.createUserMatch({autoSub:true});
     if (!match) return null;
     const result = match.runToEnd();
     this.finishUserMatch(result);
@@ -1348,7 +1377,7 @@ export class Game {
       const squad = this.roster(cid);
       if (squad.length >= 30) continue;
 
-      const slots = (FORMATIONS[cs.formation] || FORMATIONS['4-2-3-1']).slots.map((x) => x[0]);
+      const slots = formationOf(cs.formation).slots.map((x) => x[0]);
       const moves = aiTransferPass({
         club, squad, states: s.states, candidates: pool, budget: cs.budget,
         needs: squadNeeds(squad, slots),
@@ -1369,6 +1398,7 @@ export class Game {
         this.movePlayer(mv.playerId, mv.to);
         movedThisRound.add(mv.playerId);
         ps.contract.wage = mv.wage;
+        delete ps.contract.wageOrigin;
         cs.budget -= mv.fee;
         if (s.clubs[fromId]) s.clubs[fromId].budget += mv.fee;
 
@@ -1422,7 +1452,7 @@ export class Game {
       if (!p.available) issues.push({ playerId:id,kind: 'bad', text: `${p.name} is unavailable.` });
       const slot = slots[i][0];
       const d = fitRating(p, slot) - p.ovr;
-      if (d <= -8) issues.push({ playerId:id,kind: 'warn', text: `${p.name} is out of position at ${slot}.` });
+      if (d < -3) issues.push({ playerId:id,kind: 'warn', text: `${p.name} has a ${Math.abs(d)}-point position penalty at ${slot}.` });
       if (p.live.fitness < 0.72) issues.push({ playerId:id,kind: 'warn', text: `${p.name} is at ${Math.round(p.live.fitness*100)}% fitness.` });
     });
     return issues;

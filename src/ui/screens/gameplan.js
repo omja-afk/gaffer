@@ -1,6 +1,6 @@
 import {h} from '../../core/dom.js';
 import {crest} from '../components.js';
-import {shapeOf} from '../../game/tactics.js';
+import {shapeOf,formationOf} from '../../game/tactics.js';
 import {GAME_PLANS,PLAN_GROUPS,executionProfile,readGamePlan,writeGamePlan} from '../../game/gameplan.js';
 
 const colours={attacking:'#ff896d',control:'#ffce72',counter:'#6ec6ff',defensive:'#86ddac',custom:'#b3aedc'};
@@ -17,14 +17,32 @@ function glyph(id) {
   return box;
 }
 
+// On a custom shape two shirts may occupy the same spot. Keep their labels
+// readable on this miniature pitch without moving either slot in the saved XI.
+function previewPositions(slots) {
+  const placed=[];
+  for (const [x,y] of slots) {
+    const fits=([a,b])=>placed.every(([px,py])=>Math.abs(px-a)>=14 || Math.abs(py-b)>=15);
+    let point=[Math.max(7,Math.min(93,x)),y];
+    if (!fits(point)) {
+      const candidates=[];
+      for(let row=7;row<=93;row+=15) for(let col=7;col<=93;col+=14) candidates.push([col,row]);
+      candidates.sort((a,b)=>Math.hypot(a[0]-x,a[1]-y)-Math.hypot(b[0]-x,b[1]-y));
+      point=candidates.find(fits) || point;
+    }
+    placed.push(point);
+  }
+  return placed;
+}
+
 function board(entries,tactics,values,section,colour) {
   const slots=shapeOf(tactics), players=new Map(entries.map(e=>[e.index,e.player]));
-  const points=slots.map(([slot,x,y],i)=>{
+  const points=previewPositions(slots.map(([slot,x,y],i)=>{
     const width=section===2?.8+.2*values.width:1;
     const depth=section===2 ? values.press*3+(values.trap?4:0)-4 : (values.mentality-1)*5;
     return [50+(x-50)*width,Math.max(7,Math.min(93,96-y*.91-(i?depth:0)))];
-  });
-  const field=h('div.plan-field',{role:'img','aria-label':tactics.formation+' tactical preview'});
+  }));
+  const field=h('div.plan-field',{role:'img','aria-label':formationOf(tactics.formation).name+' tactical preview'});
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
   svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('preserveAspectRatio','none');
   const ordered=points.map(([x,y],i)=>({x,y,i})).filter(p=>p.i).sort((a,b)=>a.y-b.y);
@@ -48,7 +66,10 @@ function board(entries,tactics,values,section,colour) {
   field.append(svg);
   points.forEach(([x,y],i)=>{
     const p=players.get(i);
-    field.append(h('span.plan-token',{style:{left:x+'%',top:y+'%'},title:slots[i][0]+' · '+(p?.name || 'Vacant')},
+    // Neighbours sharing a line split the available label space at their midpoint.
+    const neighbours=points.filter(([nx,ny],j)=>j!==i && Math.abs(ny-y)<15);
+    const span=Math.min(34,2*x,2*(100-x),...neighbours.map(([nx])=>Math.abs(nx-x)));
+    field.append(h('span.plan-token',{style:{left:x+'%',top:y+'%',width:'calc('+span+'% - 4px)'},title:slots[i][0]+' · '+(p?.name || 'Vacant')},
       h('b',slots[i][0]),h('small',p?.name || 'Vacant')));
   });
   return field;
@@ -105,7 +126,7 @@ export function gamePlanDesk(app,liveSide=null,onApply=null) {
         h('span',label),h('b',section===i?'−':'+')),section===i?h('div.plan-controls',rows.map(control)):null));
     host.style.setProperty('--plan-colour',colours[selected]);
     host.replaceChildren(h('header.plan-title',crest(g.club,37),h('div',h('span',g.club.name),h('h1','Team tactics')),
-      h('div.plan-formation',h('small','Formation'),h('b',t.formation))),
+      h('div.plan-formation',h('small','Formation'),h('b',formationOf(t.formation).name))),
       h('div.plan-grid',
         h('nav.plan-rail',{'aria-label':'Tactical presets'},h('h2','Presets'),GAME_PLANS.map(p=>preset(p.id,p.name)),preset('custom','Custom')),
         h('section.plan-console',h('header.plan-console-head',h('small','Instructions'),h('h2',active?.name || 'Custom')),

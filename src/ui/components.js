@@ -75,9 +75,8 @@ const flagAliases = {France:'FR',Germany:'DE',Serbia:'RS',Congo:'CG',Holland:'NL
   'Korea DPR':'KP',Russia:'RU',England:'ENG',Scotland:'SCO',Wales:'WAL','Northern Ireland':'NIR'};
 export function flag(nation, data, size = 18) {
   const code=flagAliases[nation] || regionCodes.get(nation);
-  const glyph=code?.length===2 ? String.fromCodePoint(...[...code].map(c=>c.charCodeAt(0)+127397))
-    : code || (nation || '—').slice(0,3).toUpperCase();
-  return h('span.local-flag',{role:'img','aria-label':nation || 'Nationality',title:nation,style:{fontSize:(code?.length===2 ? size : Math.min(size,11))+'px'}},glyph);
+  return h('abbr.local-flag',{'aria-label':nation || 'Nationality',title:nation,style:{fontSize:Math.min(size,11)+'px'}},
+    code || nation || '—');
 }
 
 /* ------------------------------------------------------------- data bits */
@@ -255,7 +254,7 @@ export function dataTable(rows, columns, opts = {}) {
       const va = col.value ? col.value(a) : a[col.key];
       const vb = col.value ? col.value(b) : b[col.key];
       if (typeof va === 'string' || typeof vb === 'string') {
-        return String(va ?? '').localeCompare(String(vb ?? '')) * -dir;
+        return String(va ?? '').localeCompare(String(vb ?? '')) * dir;
       }
       return ((vb ?? 0) - (va ?? 0)) * (dir < 0 ? 1 : -1);
     });

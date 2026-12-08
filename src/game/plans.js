@@ -11,6 +11,8 @@
  */
 
 import { clamp } from '../core/rng.js';
+import { trainingById } from './progress.js';
+import { ATTR_LABELS } from '../core/data.js';
 import { fitRating } from './tactics.js';
 
 /** The positions a player can be retrained into. */
@@ -26,7 +28,7 @@ function ageFactor(age) {
 
 /** Every position he already plays, learned ones included. */
 export const positionsOf = (player) =>
-  [player.pos, ...(player.alt || [])].filter(Boolean);
+  [...new Set([player.pos, ...(player.alt || []), ...(player.live?.altLearned || [])].filter(Boolean))];
 
 /**
  * What retraining into `target` would involve, without starting it.
@@ -48,7 +50,7 @@ export function retrainPlan(player, target) {
 
   // How far the new job is from anything he knows, in rating points.
   const gap = clamp(player.ovr - fitRating(player, target), 1, 16);
-  const perWeek = 0.10 * ageFactor(age) * (6 / (gap + 4));
+  const perWeek = 0.10 * ageFactor(age) * trainingById(ps?.training).growth * (6 / (gap + 4));
   const weeks = Math.ceil(1 / perWeek);
 
   return {
@@ -72,6 +74,7 @@ export function cancelPlan(ps) { ps.plan = null; }
 /** The plan as the squad screen prints it. */
 export function planLabel(ps) {
   if (!ps?.plan) return null;
+  if (ps.plan.kind === 'skills') return ps.plan.keys.map(k => ATTR_LABELS[k]).join(', ');
   if (ps.plan.kind === 'position') {
     return `${ps.plan.target} · ${Math.round(ps.plan.progress * 100)}%`;
   }
@@ -86,7 +89,7 @@ export function planLabel(ps) {
  */
 export function planTick(ps, player, { playedThere = false } = {}) {
   const plan = ps.plan;
-  if (!plan || plan.kind !== 'position') return null;
+  if (ps.injury || !plan || plan.kind !== 'position') return null;
 
   const info = retrainPlan({ ...player, live: ps }, plan.target);
   // He may have learned it another way, or aged out of the attempt.

@@ -72,7 +72,7 @@ export function pitchView(app) {
     h('div.sheet-tools', h('label','Formation ',formationSelector(app,squad)),
       h('strong','Starting XI · '+(strength ? Math.round(strength.overall) : '—')+' OVR'),
       h('button.btn.sm',{onclick:()=>{g.autoSelect();app.autosave();app.refresh();}},'Auto pick'),
-      issues.length ? h('button.btn.sm',{onclick:()=>issueList(app,issues)},issues.length+' selection issues') : h('span.ready-status',{role:'status'},'✓ XI ready · all players available'),
+      issues.length ? h('button.btn.sm',{onclick:()=>issueList(app,issues)},issues.length+(issues.length===1?' selection issue':' selection issues')) : h('span.ready-status',{role:'status'},'✓ XI ready · all players available'),
       h('button.btn.sm',{onclick:()=>swapDialog(app)},'Swap players')),
     h('div.team-workspace',h('div.sheet-left',pitch(app,slots,byId,false,selectCard),benchStrip(app,squad,byId,selectCard),
       h('details.panel.sheet-drawer',h('summary','Reserves · '+squad.filter(p=>!t.lineup.includes(p.id)&&!t.bench.includes(p.id)).length),reservesPanel(app,squad,byId,selectCard))),aside));
@@ -101,7 +101,7 @@ export function renderTactics(app) {
 function formationTemplates(app) {
   const t=app.game.save.tactics;
   const picker=h('select.input',{'aria-label':'Formation template'},PRESETS.map(p=>
-    h('option',{value:p.id,selected:t.preset===p.id},p.name+' · '+p.formation)));
+    h('option',{value:p.id,selected:t.preset===p.id},p.name+' · '+FORMATIONS[p.formation].name)));
   return h('details.panel',h('summary','Formation templates'),h('div.panel-body',picker,
     h('button.btn.sm',{onclick:()=>{
       applyPreset(t,picker.value);

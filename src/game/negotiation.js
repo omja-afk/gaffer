@@ -156,6 +156,10 @@ export function makeOffer(game, playerId, offer) {
   if (!Number.isFinite(offer.fee) || offer.fee <= 0 || [offer.sellOn,offer.addOns].some((x) => x != null && (!Number.isFinite(x) || x < 0))) {
     return {verdict:'reject',message:'Enter a positive fee and valid clauses.'};
   }
+  const years = offer.instalments ?? 1;
+  if (!Number.isInteger(years) || years < 1 || years > 4 || cashThisSeason(offer) > game.myClubState().budget) {
+    return {verdict:'reject',message:'Choose up to four payments with the first inside your transfer budget.'};
+  }
   const neg = findNegotiation(game, playerId) || openTalks(game, playerId);
   if (neg.stage === 'dead') {
     return { verdict: 'collapsed', message: 'These talks are over.' };
@@ -381,7 +385,8 @@ export function negotiationDay(game) {
     }
     if (note) {
       n.log.push({day:s.day,who:'them',text:note});
-      game.post('transfer',game.base(n.playerId).name+' · Transfer update',note);
+      game.post('transfer',game.base(n.playerId).name+' · Transfer update',note,
+        ['dead','done'].includes(n.stage) ? null : {kind:'negotiation',player:n.playerId,deadline:n.deadline});
     }
   }
 }

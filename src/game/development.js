@@ -148,7 +148,7 @@ const bump = (ps, key, by) => {
  * values it and where there is room under his ceiling; decline comes off the
  * attributes that age is already pulling down.
  */
-export function realiseChange(ps, base, want, rng, pos = base?.pos) {
+export function realiseChange(ps, base, want, rng, pos = base?.pos, skills) {
   if (!want || !base) return;
   const w = weightsFor(pos);
   const age = ps.age;
@@ -169,7 +169,7 @@ export function realiseChange(ps, base, want, rng, pos = base?.pos) {
       // Headroom under 99, and no more improving the legs once they have peaked.
       const room = clamp((99 - now) / 25, 0, 1);
       const agedOut = age > curve.peak ? clamp(1 - (age - curve.peak) / 6, 0, 1) : 1;
-      appetite = w[k] * room * agedOut;
+      appetite = w[k] * room * agedOut * (skills?.includes(k) ? 2 : 1);
     } else {
       // What goes first: whatever this age is already taking, weighted by how
       // much there is left to lose.
@@ -254,4 +254,46 @@ export function compactAttrs(ps) {
     else ps.attr[k] = v;
   }
   if (!Object.keys(ps.attr).length) delete ps.attr;
+}
+
+// A focus is an eight-session block. Preview and training both use this quote.
+export const FOCUS_WEEKS = 8;
+export function focusOptions(base) {
+  return ALL_ATTRS.filter(key => Number.isFinite(base[key]) && (base.pos === 'GK' || ATTR_GROUP[key] !== 'keeping'));
+}
+
+export function focusQuote(ps, base, keys, programme) {
+  const options = focusOptions(base);
+  const valid = Array.isArray(keys) && keys.length >= 1 && keys.length <= 3 &&
+    new Set(keys).size === keys.length && keys.every(k => options.includes(k));
+  if (!valid) return null;
+  const runway = clamp((ps.pot - ps.ovr + 2) / 10, 0.15, 1);
+  const workload = Math.min(1, 23 / ps.age) * programme.growth * runway / Math.sqrt(keys.length);
+  const gains = keys.map(key => {
+    const room = Math.max(0, 99 - base[key] - (ps.attr?.[key] || 0));
+    const emphasis = programme.skills?.includes(key) ? 1.5 : 1;
+    return Math.min(room, workload * Math.min(1, room / 15) * emphasis);
+  });
+  return {gains, fatigue: Math.round((1 + keys.length) * programme.fatigue * 10) / 10};
+}
+
+export function startSkillFocus(ps, base, keys, programme) {
+  if (ps.plan || !focusQuote(ps, base, keys, programme)) return false;
+  ps.plan = {kind:'skills', keys:[...keys], weeks:0, progress:0};
+  return true;
+}
+
+export function trainSkillFocus(ps, base, programme) {
+  const plan = ps.plan;
+  if (plan?.kind !== 'skills' || !base || ps.injury) return;
+  const quote = focusQuote(ps, base, plan.keys, programme);
+  if (!quote) { ps.plan = null; return; }
+  plan.keys.forEach((key,i) => bump(ps,key,quote.gains[i]));
+  ps.fitness = clamp(ps.fitness - quote.fatigue / 100, 0.2, 1);
+  plan.weeks++;
+  plan.progress = plan.weeks / FOCUS_WEEKS;
+  if (plan.weeks >= FOCUS_WEEKS) {
+    ps.lastSkillFocus = [...plan.keys];
+    ps.plan = null;
+  }
 }

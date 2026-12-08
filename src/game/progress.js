@@ -2,18 +2,18 @@
  * fitness, sharpness, form, morale, injuries, development and contracts. */
 
 import { clamp, stableUnit, randInt } from '../core/rng.js';
-import { realiseChange, ageDrift, ratingDelta, compactAttrs } from './development.js';
+import { realiseChange, ageDrift, ratingDelta, compactAttrs, trainSkillFocus } from './development.js';
 
 export const TRAINING = [
   { id: 'balanced',  name: 'Balanced',               growth: 1.00, fatigue: 1.00, injury: 1.00,
     note: 'Steady progress, no cost.' },
-  { id: 'fitness',   name: 'Fitness & Conditioning', growth: 0.85, fatigue: 0.72, injury: 0.75,
+  { id: 'fitness', skills:['stamina', 'strength', 'sprintSpeed', 'acceleration'],   name: 'Fitness & Conditioning', growth: 0.85, fatigue: 0.72, injury: 0.75,
     note: 'Keeps legs fresh through a crowded month.' },
-  { id: 'attacking', name: 'Attacking Drills',       growth: 1.10, fatigue: 1.12, injury: 1.05,
+  { id: 'attacking', skills:['finishing', 'positioning', 'shotPower', 'crossing'], name: 'Attacking Drills',       growth: 1.10, fatigue: 1.12, injury: 1.05,
     note: 'Faster growth, a little more fatigue.' },
-  { id: 'defending', name: 'Defensive Shape',        growth: 1.10, fatigue: 1.08, injury: 1.00,
+  { id: 'defending', skills:['interceptions', 'marking', 'standTackle', 'slideTackle'], name: 'Defensive Shape',        growth: 1.10, fatigue: 1.08, injury: 1.00,
     note: 'Faster growth, a little more fatigue.' },
-  { id: 'technical', name: 'Technical Work',         growth: 1.18, fatigue: 1.05, injury: 0.95,
+  { id: 'technical', skills:['shortPass', 'longPass', 'ballControl', 'dribbling'], name: 'Technical Work',         growth: 1.18, fatigue: 1.05, injury: 0.95,
     note: 'The best growth for the fatigue it costs.' },
   { id: 'intense',   name: 'Double Sessions',        growth: 1.38, fatigue: 1.55, injury: 1.50,
     note: 'Quickest development, and half again the injury risk.' },
@@ -58,7 +58,7 @@ export function initPlayerState(p, rng) {
     squadRole: null,       // set by the manager; null means "work it out from his rating"
     xp: 0,
     contract: {
-      wage: p.wage,
+      wage: p.wage, wageOrigin: 'opening',
       years: 1 + Math.floor(stableUnit(p.id, 6) * 4),
       release: stableUnit(p.id, 9) < 0.25 ? Math.round(p.value * (1.4 + stableUnit(p.id, 10))) : 0,
     },
@@ -397,7 +397,8 @@ export function weeklyDevelopment(ps, rng, ctx = {}) {
   const base = ctx.base;
   if (base) {
     const headroom = ps.ovr < ps.pot || moved < 0;
-    if (headroom) realiseChange(ps, base, moved, rng, ctx.pos || base.pos);
+    if (headroom) realiseChange(ps, base, moved, rng, ctx.pos || base.pos, tr.skills);
+    trainSkillFocus(ps, base, tr);
     ageDrift(ps, base, rng, ctx.pos || base.pos);
     compactAttrs(ps);
 

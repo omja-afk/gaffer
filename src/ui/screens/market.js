@@ -4,10 +4,12 @@ import { fitRating,shapeOf } from '../../game/tactics.js';
  * deal with the offers that come in for your own players. */
 
 import { h, icon, clear } from '../../core/dom.js';
-import { money, moneyFull, wage, ordinal, posGroup } from '../../core/fmt.js';
+import { money, moneyFull, wage, fmtDate, ordinal, posGroup } from '../../core/fmt.js';
 import { portrait, flag, crest, ovrPill, posPill, dataTable, panel, pageHead,
          toast, modal, closeModal, meter, statusChip, fcCard, statStrip, subTabs }
   from '../components.js';
+import { approachButton } from './purchase.js';
+import { wageOrigin } from '../../core/wages.js';
 import { openPlayer } from './player.js';
 import { loanEligibility } from '../../game/deals.js';
 
@@ -17,12 +19,6 @@ const POSITIONS = ['GK', 'CB', 'LB', 'RB', 'LWB', 'RWB', 'CDM', 'CM', 'CAM',
 export function renderMarket(app) {
   const g = app.game;
   const tab = app.marketTab || (app.marketTab = 'search');
-
-  if (app.pendingTarget) {
-    const id = app.pendingTarget;
-    app.pendingTarget = null;
-    setTimeout(() => openNegotiation(app, id), 0);
-  }
 
   const win = g.transferWindow();
   const cs = g.myClubState();
@@ -185,7 +181,7 @@ function freeAgentTab(app, agents) {
             onRow: (p) => openPlayer(app, p.id),
             empty: 'Nobody here.',
           })
-        : h('div.empty', 'No free agents in that position.')));
+        : h('div.empty', agents.length ? 'No free agents match your filters.' : 'There are currently no unattached players in this career.')));
 }
 
 function signFreeDialog(app, p) {
@@ -347,10 +343,7 @@ function recruitmentDossier(app, p) {
       h('button.btn', { onclick: () => openPlayer(app, p.id) }, 'Full Scout Report'),
       h('button.btn', { onclick: () => toggleShortlist(app, p) },
         shortlisted ? '★ Shortlisted' : '☆ Add to Shortlist'),
-      h('button.btn.pri', {
-        disabled: !g.transferWindow(),
-        onclick: () => { app.negotiatingId = p.id; app.go('negotiate'); },
-      }, icon('transfer'), 'Approach to Buy'));
+      approachButton(app,p,price));
   return h('aside.recruit-dossier',
     actions, h('div.recruit-art', portrait(p, 190, g.data),
       h('div.recruit-rating', h('b', String(p.ovr)), h('span', p.pos))),
@@ -360,10 +353,10 @@ function recruitmentDossier(app, p) {
       h('small', sameGroup.length ? `${sameGroup.length} players compete in this unit` : 'No natural cover in this unit')),
     h('div.recruit-facts',
       fact('Age', String(age)), fact('Potential', String(pot), growth >= 5 ? 'var(--good)' : null),
-      fact('Expected fee', money(price)), fact('Weekly wage', wage(ps?.contract.wage ?? p.wage)),
+      fact('Expected fee', money(price)), fact(wageOrigin(g,p), wage(ps?.contract.wage ?? p.wage)),
       fact('Preferred foot', p.foot), fact('Contract', `${ps?.contract?.years ?? '—'} years`)),
     best ? h('details.fit-report',h('summary','Fit in my XI · '+best.role),h('p',p.name+' at '+best.role+' · '+Math.round(best.fit)+' position rating · '+(xi[best.i]?'in place of '+xi[best.i].name:'fills a vacancy')),lineupMap(g.save.tactics,proposed,best.i)) : null,
-    price>g.myClubState().budget ? h('p.budget-notice','Over budget by '+money(price-g.myClubState().budget)+'. Negotiate instalments or sell players to cover the fee.') : null);
+    price>g.myClubState().budget ? h('p.budget-notice','Over budget by '+money(price-g.myClubState().budget)+(Math.round(price/4)>g.myClubState().budget ? '. Even the four-year payment exceeds your budget.' : '. Instalments spread the expected fee across seasons.')) : null);
 }
 
 function searchPlayers(app, f) {
@@ -374,7 +367,7 @@ function searchPlayers(app, f) {
 
   for (const base of g.data.players) {
     const ps = g.state(base.id);
-    const clubId = ps?.clubId ?? base.clubId;
+    const clubId = ps ? ps.clubId : base.clubId;
     if (clubId === me) continue;
     if (!clubId) continue;
 
@@ -435,10 +428,7 @@ function targetColumns(app) {
         h('button.btn.sm', {
           onclick: (e) => { e.stopPropagation(); toggleShortlist(app, p); },
         }, g.save.shortlist.includes(p.id) ? '★' : '☆'),
-        h('button.btn.sm.pri', {
-          onclick: (e) => { e.stopPropagation(); app.negotiatingId = p.id; app.go('negotiate'); },
-          disabled: !g.transferWindow(),
-        }, 'Buy')) },
+        approachButton(app,p,p.price,{compact:true})) },
   ];
 }
 
@@ -670,7 +660,7 @@ function loansTab(app) {
   const out = [];
   for (const base of g.data.players) {
     const ps = g.state(base.id);
-    const clubId = ps?.clubId ?? base.clubId;
+    const clubId = ps ? ps.clubId : base.clubId;
     if (!clubId || clubId === me) continue;
     const age = ps?.age ?? base.age;
     const ovr = ps?.ovr ?? base.ovr;
@@ -1001,7 +991,7 @@ function talksTab(app) {
     ['renewals', 'Contract Renewal', d.renewals.length],
   ];
   const rows = d[view.side] || [];
-  const needing = Object.values(d).flat().filter((r) => r.action).length;
+  const needing = rows.filter((r) => r.action).length;
 
   return h('div',
     subTabs(view.side, (id) => { view.side = id; app.refresh(); }, tabs, { small: true }),

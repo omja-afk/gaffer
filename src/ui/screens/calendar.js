@@ -6,7 +6,6 @@
 import { h } from '../../core/dom.js';
 import { fmtDate, dayToDate } from '../../core/fmt.js';
 import { crest, panel, pageHead, subTabs } from '../components.js';
-import { entriesOn } from '../../game/season.js';
 import { renderFixtures } from './competition.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
@@ -31,8 +30,7 @@ export function renderCalendar(app) {
 
   return h('div',
     pageHead('Calendar', g.seasonLabel, tabs),
-    h('div.grid', { style: { gridTemplateColumns: 'minmax(0,1fr) 320px', alignItems: 'start',
-                             gap: '16px' } },
+    h('div.grid.calendar-month',
       monthPanel(app, view),
       h('div.grid', { style: { gap: '12px' } },
         windowPanel(app),
@@ -94,6 +92,7 @@ function monthPanel(app, view) {
         onclick: () => { view.month = monthKey(g.startYear, g.day); app.refresh(); },
       }, 'Today')),
     h('div', { style: { padding: '10px 12px 12px' } },
+      h('p.calendar-hint','Select a future date to simulate all fixtures through that day.'),
       h('div.cal-dow', DOW.map((d) => h('div', d))),
       h('div.cal-grid', cells)));
 }
@@ -115,7 +114,12 @@ function dayCell(app, day, dayNum) {
   if (inWindow) classes.push('window');
   if (match || result) classes.push('has');
 
-  const cell = h(`div.${classes.join('.')}`,
+  const canJump = day > g.day && day <= g.calendar.seasonEnd && !g.save.sacked;
+  const label = 'Simulate through ' + fmtDate(g.startYear, day, 'day');
+  const cell = h(`${canJump ? 'button' : 'div'}.${classes.join('.')}`, canJump ? {
+    type:'button', 'aria-label':label, title:label, 'data-sim-day':day,
+    onclick:() => app.runTo(day),
+  } : {},
     h('div.cal-num', String(dayNum)));
 
   if (result) {

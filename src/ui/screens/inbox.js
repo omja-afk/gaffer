@@ -34,6 +34,9 @@ export function renderInbox(app) {
   const choices = replyOptions(g, selected);
   const sale = selected?.action?.kind === 'sale' && g.save.offersIn.find(o => o.id === selected.action.offer);
 
+  const loan = selected?.action?.kind === 'loan' && g.save.loanOffersIn?.some(o => o.id === selected.action.offer);
+  const talk = selected?.action?.kind === 'negotiation' && g.save.negotiations.find(n =>
+    n.playerId===selected.action.player && n.deadline===selected.action.deadline && !['dead','done'].includes(n.stage));
   const countOf = (kind) => all.filter((m) => m.kind === kind && !m.read).length;
   const latest = all[0];
 
@@ -89,10 +92,11 @@ export function renderInbox(app) {
               choices.map(([id,label]) => h('button.btn', {onclick: () => {
                 if (!reply(g,selected,id)) toast('The deal could not be completed on these terms.','warn'); app.autosave(); app.refresh();
               }},label)),
-              !choices.length && !selected.reply && selected.action ? h('p.tiny.muted','This request has closed.') : null,
-              ['transfer','training','injury','board'].includes(selected.kind) ? h('button.btn.sm', {onclick: () => {
-                if (selected.kind === 'transfer') app.marketTab = sale?'offers':selected.digest?'search':'talks';
+              !choices.length && !selected.reply && selected.action && !talk ? h('p.tiny.muted','This request has closed.') : null,
+              (sale || loan || talk || selected.digest || ['training','injury','board'].includes(selected.kind)) ? h('button.btn.sm', {onclick: () => {
+                if (talk) { app.negotiatingId=talk.playerId; app.go('negotiate'); return; }
+                if (selected.kind === 'transfer') app.marketTab = sale || loan ? 'offers' : 'search';
                 app.go(({transfer:'market',training:'academy',injury:'squad',board:'board'})[selected.kind]);
-              }}, ({transfer:sale?'Review offer':selected.digest?'Open scouting':'Open negotiations',training:'Open academy',injury:'Review squad',board:'Review objectives'})[selected.kind]) : null))
+              }}, ({transfer:talk ? 'Resume negotiations' : sale || loan ? 'Review offer' : 'Open scouting',training:'Open academy',injury:'Review squad',board:'Review objectives'})[selected.kind]) : null))
         : h('div.panel', h('div.empty', 'Select a message.'))));
 }

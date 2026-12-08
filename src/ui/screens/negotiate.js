@@ -92,6 +92,7 @@ function feeDesk(app, p, neg, stance) {
     const heard = offerValue(st, p);
     const cash = cashThisSeason(st);
     heardOut.textContent = money(heard);
+    el.querySelector('[data-submit-fee]').disabled = cash > budget || !g.transferWindow();
     cashOut.textContent = money(cash);
     cashOut.style.color = cash > budget ? 'var(--red)' : '';
 
@@ -162,7 +163,7 @@ function feeDesk(app, p, neg, stance) {
       h('div', { style: { display: 'flex', gap: '8px', marginTop: '10px' } },
         h('button.btn.pri', {
           style: { flex: 1 },
-          disabled: !g.transferWindow(),
+          'data-submit-fee':'true', disabled: !g.transferWindow(),
           onclick: () => {
             if (cashThisSeason(st) > g.myClubState().budget) {
               toast('That first payment is beyond the budget.', 'bad');

@@ -1,3 +1,4 @@
+import { applyStartingWages } from './wages.js';
 /* Loads an edition's static data and builds the lookups the game reads constantly.
  *
  * Static data never changes during a save — everything mutable lives in the save
@@ -98,6 +99,7 @@ export async function loadEdition(editionId, onProgress) {
   for (const p of players) byId.set(p.id, p);
 
   const clubs = clubsRaw.clubs;
+  if (editionId === 'fc27') applyStartingWages(players,clubs.find(c => c.id === 'arsenal-premie'));
   const clubById = new Map();
   for (const c of clubs) {
     clubById.set(c.id, c);
