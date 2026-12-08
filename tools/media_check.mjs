@@ -1,7 +1,9 @@
 // Exercise the same edition and image lookups as Squad, Recruitment and saved careers.
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { archiveImage, loadEdition } from '../src/core/data.js';
+
+import { flagImage, divisionCountries } from '../src/core/flags.js';
 
 const catalog = new URL('../assets/media/catalog/', import.meta.url);
 globalThis.fetch = async url => ({ok:true, json:async () => JSON.parse(await readFile(new URL(url),'utf8'))});
@@ -25,6 +27,9 @@ async function artwork(key) {
   assert.equal(image.readUInt32LE(4) + 8,image.length,'Truncated image ' + key);
   checked.add(key);
 }
+const countries = new Set(), flags = new Set();
+const missing = [['Edition','Roster','Player ID','Player name','Club']];
+const reportPath = process.argv[2];
 for (const edition of ['fc27','fifa18']) {
   const data = await loadEdition(edition);
   const badges = JSON.parse(await readFile(new URL('../data/' + edition + '/media.json',import.meta.url))).clubs;
@@ -37,6 +42,17 @@ for (const edition of ['fc27','fifa18']) {
     assert.ok(data.byId.has(Number(id)),edition + ' has no such player ' + id);
     await artwork(key);
   }
+  for (const p of data.byId.values()) {
+    if (p.nat) countries.add(p.nat);
+    if (!data.photos[p.id] && reportPath) missing.push([edition, p.id < 0 ? 'European visitor' : 'Main',
+      p.id, p.fullName || p.name, data.clubById.get(p.clubId)?.name || '']);
+  }
+  for (const l of data.leagues.filter(l => l.playable)) {
+    if (['conmebollibertadores','conmebolsudamericana'].includes(l.id)) continue;
+    assert.ok(divisionCountries[l.id], 'Missing country for division '+l.name);
+    countries.add(divisionCountries[l.id]);
+  }
+  if (edition==='fc27') assert.match(credits.get(data.photos[277954])?.page || '', /Kenan_Y%C4%B1ld%C4%B1z/);
   const priority = data.clubs.filter(c => ['Premier League','English Premier League'].includes(c.league) || c.name === 'Leicester City');
   for (const club of priority) assert.ok(club.crest,club.name + ' lacks a crest');
   const foxes = priority.find(c => c.name === 'Leicester City');
@@ -56,3 +72,20 @@ for (const edition of ['fc27','fifa18']) {
 }
 assert.equal(checked.size, credits.size, 'An entry in the artwork catalogue is unreachable');
 console.log('Verified ' + checked.size + ' local images and their credits.');
+
+for (const nation of countries) {
+  const url = flagImage(nation);
+  assert.ok(url, 'Missing nationality flag '+nation);
+  if (flags.has(url)) continue;
+  const file = await readFile(new URL(url));
+  assert.equal(file.toString('ascii',8,12),'WEBP',nation);
+  assert.equal(file.readUInt32LE(4)+8,file.length,nation);
+  flags.add(url);
+}
+assert.match(flagImage('England'), /gb-eng\.webp$/);
+console.log('Verified '+flags.size+' local flags across '+countries.size+' country names.');
+if (reportPath) {
+  const field = s => '"'+String(s).replaceAll('"','""')+'"';
+  await writeFile(reportPath,missing.map(row=>row.map(field).join(',')).join('\r\n')+'\r\n');
+  console.log('Listed '+(missing.length-1)+' player entries without a verified photograph.');
+}

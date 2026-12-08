@@ -182,6 +182,8 @@
 .player-likeness.has-photo .kit-monogram{visibility:hidden}
 .player-likeness>img.portrait,.sheet-desk .fc-pic .player-likeness>img.portrait{position:absolute;inset:0;width:100%;height:100%;object-fit:cover!important;object-position:center 26%;border:0;border-radius:0}
 .player-likeness.match-photo>img.portrait,.sheet-desk .fc-pic .player-likeness.match-photo>img.portrait{object-fit:contain!important;object-position:center}
+img.local-flag{object-fit:contain;flex:none;vertical-align:middle}
+.scout-filters label img.local-flag{margin-inline-start:.5em}
 .local-flag{display:inline-flex;align-items:center;justify-content:center;line-height:1;font-weight:650}
 .scout-filters{display:grid;grid-template-columns:minmax(150px,1.2fr) minmax(72px,.55fr) repeat(2,minmax(145px,1.05fr));align-items:end;gap:9px 15px}
 .scout-filters>.btn{justify-self:start}.scout-filters .field{margin:0}.scout-filters select{field-sizing:content;inline-size:100%}

@@ -1,3 +1,4 @@
+import { divisionCountries } from '../../core/flags.js';
 import { appearanceEditor } from '../manager.js';
 import { audioGesture, crowd, mix } from '../../core/audio.js';
 import { setSetting } from '../../game/save.js';
@@ -199,17 +200,6 @@ function leagueStep(s, draw) {
     })));
 }
 
-const divisionCountries={};
-for(const [nation,ids] of Object.entries({
- England:'premierleague eflchampionship eflleagueone eflleaguetwo englishpremierleague englishchampionship englishleagueone englishleaguetwo',
- Spain:'laligaeasports laligahypermotion spanishprimeradivision spanishsegundadivision', Italy:'serieaenilive seriebkt italianseriea italianserieb',
- Germany:'bundesliga bundesliga2 3liga germanbundesliga german2bundesliga german3liga',France:'ligue1mcdonalds ligue2bkt frenchligue1 frenchligue2',
- Portugal:'ligaportugal portugueseprimeiraliga',Holland:'eredivisie hollanderedivisie',Türkiye:'trendyolsuperlig turkishsuperlig',Belgium:'1aproleague belgianfirstdivisiona',
- Switzerland:'bracksuperleague',Denmark:'metropolitandivision danishsuperliga',Romania:'superliga',Poland:'ekstraklasa polishekstraklasa',Austria:'obundesliga',
- Scotland:'scottishpremiership',Sweden:'allsvenskan swedishallsvenskan',Norway:'eliteserien norwegianeliteserien',Russia:'russianpremierleague','Republic of Ireland':'repirelandpremierdivision',
- 'United States':'mls usamajorleaguesoccer',Argentina:'lpf argentiniansuperliga',Mexico:'ligabbvamx mexicanligamx',Brazil:'campeonatobrasileiroseriea',Colombia:'colombianprimeraa',Chile:'chilianprimeradivision',
- 'Saudi Arabia':'roshnsaudileague saudiprofessionalleague','Korea Republic':'kleague1 koreankleagueclassic','China PR':'csl',Australia:'isuzuutealeague',Japan:'japanesej1league'
-})) for(const id of ids.split(' ')) divisionCountries[id]=nation;
 function divisionRegion(l){
   if(['premierleague','laligaeasports','serieaenilive','bundesliga','ligue1mcdonalds','englishpremierleague','spanishprimeradivision','germanbundesliga','italianseriea','frenchligue1'].includes(l.id))return 'Top five';
   const nation=divisionCountries[l.id];

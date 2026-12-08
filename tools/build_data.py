@@ -14,7 +14,7 @@ Both editions are normalised to exactly the same schema so the game never has to
 branch on which one is loaded.
 
 FIFA 18 ships real value / wage / potential. The FC 27 ratings API does not publish
-any of those three, so they are modelled here -- see derive_economy() and
+these fields. Verified opening potentials override the estimates. For other values see derive_economy() and
 derive_potential(), which fit the relationship on the FIFA 18 rows and transfer it.
 """
 import csv
@@ -354,6 +354,12 @@ LEAGUE_PIVOT = 0.78
 LEAGUE_EXPONENT = 0.38
 
 
+FC27_POTENTIAL_SOURCES = {
+    83337: {"previous": 96, "value": 85,
+            "source": "https://www.futwiz.com/fc27/career-mode/player/tian-nai-koren/33379"},
+}
+
+
 def derive_potential(p, growth):
     """FC 27 only. Median growth for the player's age/rating, plus a stable roll."""
     base = lookup(growth, p["age"], p["ovr"], 0)
@@ -608,6 +614,7 @@ def write_edition(eid, label, season, players):
         "id": eid, "label": label, "season": season,
         "leagues": leagues,
         "playerCount": len(players), "clubCount": len(clubs),
+        **({"potentialSources": FC27_POTENTIAL_SOURCES} if eid == "fc27" else {}),
     }, open(os.path.join(d, "meta.json"), "w"), separators=(",", ":"), ensure_ascii=False)
 
     size = sum(os.path.getsize(os.path.join(d, f)) for f in os.listdir(d))
@@ -629,7 +636,8 @@ def main():
     print(f"  fitted {len(growth)} growth cells, {len(value_curve)} value cells")
 
     for p in fc27:
-        p["pot"] = derive_potential(p, growth)
+        source = FC27_POTENTIAL_SOURCES.get(p["id"])
+        p["pot"] = source["value"] if source else derive_potential(p, growth)
         p["value"], p["wage"] = derive_economy(p, value_curve, wage_curve)
         p["workAtt"], p["workDef"] = derive_work_rates(p)
         p["rep"] = derive_reputation(p)

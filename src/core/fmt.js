@@ -61,6 +61,10 @@ export const ordinal = (n) => {
   return n + (s[(v - 20) % 10] || s[v] || s[0]);
 };
 
+export function searchName(value) {
+  return (value || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').replace(/[’‘]/g, "'").trim();
+}
+
 /** "M. Salah" from "Mohamed Salah" when a column is too tight for the full name. */
 export function shortName(full) {
   const parts = (full || '').trim().split(/\s+/);

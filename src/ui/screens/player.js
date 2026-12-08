@@ -98,6 +98,8 @@ function card(app, p, club) {
   const [c1, c2] = club?.colours || ['#1b2b44', '#0d1626'];
   const ps = p.live;
 
+  const openingPotential=g.data.meta.potentialSources?.[p.id];
+  const estimatedPotential=g.data.meta.id==='fc27' && !p.youth && p.id>0 && !openingPotential;
   const slot=g.save.tactics.lineup.indexOf(p.id);
   const role=slot>=0?roleById(assignmentAt(g.save.tactics,slot,shapeOf(g.save.tactics)[slot][0]).role):null;
   return h('div.pcard', { style: { '--c1': c1, '--c2': c2 } },
@@ -131,7 +133,8 @@ function card(app, p, club) {
         h('div.cap', 'Overall'),
         h('div', { style: { marginTop: '10px' } },
           h('div.big', { style: { fontSize: '30px', color: 'var(--ink-2)' } }, String(ps?.pot ?? p.pot)),
-          h('div.cap', 'Potential')))));
+          h('div.cap', {title: openingPotential ? 'Opening database potential '+openingPotential.value : undefined},
+            estimatedPotential ? 'Potential (estimated)' : 'Potential')))));
 }
 
 

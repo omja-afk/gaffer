@@ -90,6 +90,13 @@ export class Game {
       if (!Object.values(save.states).some(ps => ps.clubId == null)) this.seedFreeAgents(makeRng(save.seed));
       save.freeAgentPoolSeeded = true;
     }
+    if (!save.openingPotentialVersion) {
+      for (const [id, source] of Object.entries(data.meta.potentialSources || {})) {
+        const state = save.states[id];
+        if (state?.pot === source.previous) state.pot = Math.max(state.ovr, source.value);
+      }
+      save.openingPotentialVersion = 1;
+    }
     if (!save.openingWagesVersion) {
       for (const ps of Object.values(save.states)) {
         const base = this.base(ps.id);

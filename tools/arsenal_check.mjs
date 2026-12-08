@@ -40,6 +40,16 @@ for (const edition of ['fc27','fifa18']) {
   for(const ps of Object.values(old.states)) if(ps.clubId==null) delete old.states[ps.id];
   delete old.openingWagesVersion;
   if(edition==='fc27'){
+    assert.equal(fresh.player(83337).pot,85);
+    fresh.adoptPlayer(83337);
+    for (const [rating, potential, expected] of [[63,96,85],[88,96,88],[71,89,89]]) {
+      const legacy=structuredClone(fresh.save);
+      delete legacy.openingPotentialVersion;
+      Object.assign(legacy.states[83337],{ovr:rating,pot:potential});
+      const migrated=new Game(data,legacy);
+      assert.equal(migrated.player(83337).pot,expected);
+      assert.equal(new Game(data,migrated.save).player(83337).pot,expected);
+    }
     assert.equal(fresh.base(232580).wage,250000);assert.equal(fresh.base(246669).wage,195000);
     old.states[232580].contract.wage=fresh.base(232580).previousWage;
     old.states[246669].contract.wage=165000;

@@ -111,10 +111,100 @@ async function arsenalRegression(data) {
   check(g.day===liveFixture.day+14 && !g.save.pendingMatch && g.save.table[g.club.id].p>0 &&
     g.save.results.some(r=>r.mine && r.type==='league'),'Longer date jumps cross the league opener and update the standings');
 }
+// Exercise a multi-month jump through the calendar button on a separate saved slot.
+async function longCalendarJump(data) {
+  const club=data.clubs.find(c=>c.name==='Arsenal');
+  const source=Game.create(data,{clubId:club.id,managerName:'Calendar test',seed:3704});
+  while(source.save.pendingMatch?.type!=='league') {
+    if(source.save.pendingMatch) source.instantSimPendingMatch();
+    source.advance();
+  }
+  source.save.momentSeen=source.save.moments?.at(-1)?.id || 0;
+  saveGame(source);
+  const original=loadSave(source.save.id), frozen=JSON.stringify(original);
+  const saved=structuredClone(original);saved.id+='-jump';
+  const g=new Game(data,saved), desk=new App(root,g,data);
+  const prospect=g.mySquad().filter(p=>p.pos!=='GK' && !p.live.injury && !p.live.plan)
+    .sort((a,b)=>a.age-b.age || b.pot-a.pot)[0];
+  const name=prospect.name, before=prospect.ovr, skill=prospect.finishing;
+  const {startSkillFocus}=await import('../src/game/development.js');
+  const {trainingById}=await import('../src/game/progress.js');
+  check(startSkillFocus(prospect.live,g.base(prospect.id),['finishing'],trainingById(prospect.live.training)),'Set individual development on the isolated copy');
+  const row=g.save.table[club.id], previous={...row};
+  const start=g.day, target=start+100;
+  const endDate=new Date(Date.UTC(g.startYear,6,1+target));
+  desk.calView={tab:'month',month:endDate.getUTCFullYear()*12+endDate.getUTCMonth()};desk.go('calendar');
+  const button=root.querySelector('[data-sim-day="'+target+'"]');
+  check(!!g.save.pendingMatch && !!button,'Calendar destination available with the league opener pending');
+  button.click();
+  while(desk.advancing) await pause(20);
+  // The opener is on the starting date and is still awaiting its result.
+  const priorResults=new Set(original.results.map(resultKey));
+  function resultKey(r){return [r.day,r.competition,r.homeId,r.awayId].join('|');}
+  const matches=g.save.results.filter(r=>r.mine && !priorResults.has(resultKey(r)));
+  const league=matches.filter(r=>r.type==='league'),cup=matches.filter(r=>r.type==='cup');
+  const summary={w:0,d:0,l:0,gf:0,ga:0};
+  for(const m of league) {
+    const home=m.homeId===club.id,gf=home?m.hg:m.ag,ga=home?m.ag:m.hg;
+    summary.gf+=gf;summary.ga+=ga;summary[gf>ga?'w':gf<ga?'l':'d']++;
+  }
+  check(g.day===target && !g.save.pendingMatch && desk.screen==='calendar' && loadSave(saved.id).day===target,'Calendar reaches and saves the exact 100-day destination');
+  check(matches.length===new Set(matches.map(resultKey)).size && matches.every(m=>m.day>=start && m.day<=target) && league.length>=10 && cup.length>=2,'League and cup results are settled once within the requested interval');
+  for(const [k,n] of Object.entries({...summary,p:league.length,pts:summary.w*3+summary.d})) check(row[k]-previous[k]===n,'Standings reconcile to recorded fixtures · '+k);
+  const player=g.player(prospect.id);
+  check(player.live.lastSkillFocus?.includes('finishing') && player.finishing>skill && player.ovr>=before,'Individual focus completed and finishing increased during simulation');
+  check(JSON.stringify(loadSave(original.id))===frozen,'Original test save remains byte-for-byte unchanged');
+  const detail={from:fmtDate(g.startYear,start),to:fmtDate(g.startYear,target),fixtures:matches.length,league:league.length,
+    cups:Object.fromEntries([...new Set(cup.map(r=>r.competition.split(' · ')[0]))].map(c=>[c,cup.filter(r=>r.competition.split(' · ')[0]===c).length])),
+    record:summary,pointsBefore:previous.pts,pointsAfter:row.pts,player:name,ovr:[before,player.ovr],finishing:[skill,player.finishing]};
+  output.dataset.jump=JSON.stringify(detail);
+  console.info('Calendar check',JSON.stringify(detail));
+}
+async function mediaScreens(data) {
+  const edition=data.meta.id, contemporary=edition==='fc27';
+  const club=data.clubs.find(c=>c.name===(contemporary?'Juventus':'Leicester City'));
+  const g=Game.create(data,{clubId:club.id,managerName:'Media check',seed:1504});
+  g.save.momentSeen=g.save.moments?.at(-1)?.id || 0;
+  const app=new App(root,g,data);
+  setSetting('portraits',true);
+  app.go('hub');closeModal();app.go('squad');
+  const squadPhotos=[...root.querySelectorAll('.sq-slot .fc img.portrait')];
+  check(squadPhotos.length>0,'Squad displays archived player photos');
+  await Promise.all(squadPhotos.map(img=>{img.loading='eager';return img.decode();}));
+  if (contemporary) check(squadPhotos.some(img=>img.alt.includes('Yıldız')),'Yıldız photo loads on his Juventus squad card');
+  app.go('market');
+  const apply=(el,value,event)=>{el.value=value;el.dispatchEvent(new Event(event));};
+  const flags=[
+    ['#scout-league',contemporary?'Premier League':'English Premier League'],
+    ['#scout-nation','England']
+  ];
+  for (const [selector,value] of flags) {
+    apply(root.querySelector(selector),value,'change');
+    const img=root.querySelector('label[for="'+selector.slice(1)+'"] img');
+    await img.decode();
+    check(img.src.endsWith('/gb-eng.webp') && img.naturalWidth>0,'England flag loads for '+selector);
+    apply(root.querySelector(selector),'','change');
+  }
+  if (contemporary) {
+    // Recruitment excludes the managed club's own players.
+    const arsenal=data.clubs.find(c=>c.name==='Arsenal');
+    const scoutingGame=Game.create(data,{clubId:arsenal.id,seed:1505});
+    scoutingGame.save.momentSeen=scoutingGame.save.moments?.at(-1)?.id || 0;
+    const scout=new App(root,scoutingGame,data);
+    scout.go('hub');closeModal();scout.go('market');
+    apply(root.querySelector('[placeholder="Search players…"]'),'kenan yildiz','input');
+    await pause(350);
+    const img=root.querySelector('.recruit-art img.portrait');
+    await img.decode();
+    check(img.dataset.art===data.photos[277954] && img.naturalWidth>0,'ASCII name search loads the credited Yıldız photo in Recruitment');
+  }
+}
 async function run() {
   const params=new URLSearchParams(location.search);
-  const edition=gallery?.startsWith('career-') && params.get('edition')==='fifa18' ? 'fifa18' : 'fc27';
+  const edition=(gallery?.startsWith('career-') || ['calendar-distance','media-archive'].includes(gallery)) && params.get('edition')==='fifa18' ? 'fifa18' : 'fc27';
   const data = await loadEdition(edition);
+  if (gallery==='media-archive') {await mediaScreens(data);return;}
+  if (gallery==='calendar-distance') {await longCalendarJump(data);return;}
   const club = data.clubs.find(c => c.name === 'Liverpool');
   const game = Game.create(data,{clubId:club.id,managerName:'Regression Manager',seed:2707});
   const app = new App(root,game,data);
@@ -164,6 +254,8 @@ async function run() {
   await scene('entry');
   press(/New career/i); await pause(40);
   check(root.querySelectorAll('.league-picks .pick').length===data.leagues.filter(l=>l.playable).length,'League groups contain every playable division');
+  const englandPicker=root.querySelector('.league-picks img[alt="England"]');
+  await englandPicker.decode();check(englandPicker.naturalWidth>0,'England flag loads in the division picker');
   root.querySelector('.league-picks button').click();
   root.querySelector('button.pick, .pick').click();
   const nation=root.querySelector('[list="manager-nations"]');

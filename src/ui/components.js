@@ -2,6 +2,7 @@
 
 import { h, icon, clear } from '../core/dom.js';
 import { ovrClass, posGroup, money, initials, shortName } from '../core/fmt.js';
+import { flagImage } from '../core/flags.js';
 import { archiveImage } from '../core/data.js';
 import { getSettings } from '../game/save.js';
 
@@ -64,19 +65,12 @@ export function portrait(player, size = 44, data = null) {
   return box;
 }
 
-const regionCodes = new Map();
-const regions = new Intl.DisplayNames(['en'],{type:'region',fallback:'none'});
-for(const a of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') for(const b of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
-  const code=a+b, name=regions.of(code);
-  if(name) regionCodes.set(name,code);
-}
-const flagAliases = {France:'FR',Germany:'DE',Serbia:'RS',Congo:'CG',Holland:'NL',Turkey:'TR',Türkiye:'TR','Korea Republic':'KR','United States':'US',
-  'Republic of Ireland':'IE','Czech Republic':'CZ','Ivory Coast':'CI','Côte d’Ivoire':'CI','China PR':'CN',
-  'Korea DPR':'KP',Russia:'RU',England:'ENG',Scotland:'SCO',Wales:'WAL','Northern Ireland':'NIR'};
 export function flag(nation, data, size = 18) {
-  const code=flagAliases[nation] || regionCodes.get(nation);
-  return h('abbr.local-flag',{'aria-label':nation || 'Nationality',title:nation,style:{fontSize:Math.min(size,11)+'px'}},
-    code || nation || '—');
+  const src = flagImage(nation);
+  const fallback = () => h('abbr.local-flag',{title:nation},nation || '—');
+  if (!src) return fallback();
+  return h('img.local-flag',{src,alt:nation,title:nation,width:size,height:Math.round(size*.75),
+    decoding:'async',onerror:e=>e.currentTarget.replaceWith(fallback())});
 }
 
 /* ------------------------------------------------------------- data bits */

@@ -1,3 +1,5 @@
+import { searchName } from '../../src/core/fmt.js';
+
 const directory = document.querySelector('#archive-directory');
 const query = directory.querySelector('input');
 const results = directory.querySelector('ul');
@@ -34,10 +36,6 @@ async function showCredit(key) {
   row.append(image, body);
   results.replaceChildren(row);
   message.textContent = '';
-}
-
-function searchName(value) {
-  return value.toLocaleLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[’‘]/g, "'").trim();
 }
 
 async function search() {

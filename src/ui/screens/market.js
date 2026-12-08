@@ -4,7 +4,8 @@ import { fitRating,shapeOf } from '../../game/tactics.js';
  * deal with the offers that come in for your own players. */
 
 import { h, icon, clear } from '../../core/dom.js';
-import { money, moneyFull, wage, fmtDate, ordinal, posGroup } from '../../core/fmt.js';
+import { divisionCountries } from '../../core/flags.js';
+import { searchName, money, moneyFull, wage, fmtDate, ordinal, posGroup } from '../../core/fmt.js';
 import { portrait, flag, crest, ovrPill, posPill, dataTable, panel, pageHead,
          toast, modal, closeModal, meter, statusChip, fcCard, statStrip, subTabs }
   from '../components.js';
@@ -260,6 +261,7 @@ function searchTab(app) {
       oninput:e=>{f[key]=+e.target.value;output.textContent=e.target.value;position();},onchange:apply}),
       h('div.range-ends',h('small',min),h('small',max)));
   }
+  const leagueNation = divisionCountries[g.data.leagues.find(l => l.name === f.league)?.id];
   const controls = h('div.panel', { style: { marginBottom: '14px' } },
     h('div.panel-body', h('div.scout-filters',
       h('div.field', h('label', 'Name'),
@@ -270,13 +272,13 @@ function searchTab(app) {
         h('select.input', { onchange: (e) => { f.pos = e.target.value; apply(); } },
           h('option', { value: '' }, 'Any'),
           POSITIONS.map((p) => h('option', { value: p, selected: f.pos === p }, p)))),
-      h('div.field', h('label', 'League'),
-        h('select.input', { onchange: (e) => { f.league = e.target.value; apply(); } },
+      h('div.field', h('label', {htmlFor:'scout-league'}, 'League', leagueNation && flag(leagueNation,g.data)),
+        h('select.input#scout-league', { onchange: (e) => { f.league = e.target.value; apply(); } },
           h('option', { value: '' }, 'All leagues'),
           g.data.leagues.filter((l) => l.playable).map((l) =>
             h('option', { value: l.name, selected: f.league === l.name }, l.name)))),
-      h('div.field', h('label', 'Nationality'),
-        h('select.input', { onchange: (e) => { f.nation = e.target.value; apply(); } },
+      h('div.field', h('label', {htmlFor:'scout-nation'}, 'Nationality', f.nation && flag(f.nation,g.data)),
+        h('select.input#scout-nation', { onchange: (e) => { f.nation = e.target.value; apply(); } },
           h('option', { value: '' }, 'Any nation'),
           [...new Set(g.data.players.map((p) => p.nat))].sort().map((n) =>
             h('option', { value: n, selected: f.nation === n }, n)))),
@@ -362,7 +364,7 @@ function recruitmentDossier(app, p) {
 function searchPlayers(app, f) {
   const g = app.game;
   const me = g.save.manager.clubId;
-  const text = f.text.trim().toLowerCase();
+  const text = searchName(f.text);
   const out = [];
 
   for (const base of g.data.players) {
@@ -377,8 +379,8 @@ function searchPlayers(app, f) {
     if (ovr < f.minOvr || pot < (f.minPot || 0) || age > f.maxAge) continue;
     if (f.nation && base.nat !== f.nation) continue;
     if (f.pos && base.pos !== f.pos && !(base.alt || []).includes(f.pos)) continue;
-    if (text && !base.name.toLowerCase().includes(text)
-        && !(base.fullName || '').toLowerCase().includes(text)) continue;
+    if (text && !searchName(base.name).includes(text)
+        && !searchName(base.fullName).includes(text)) continue;
     if (f.league) {
       const c = g.data.clubById.get(clubId);
       if (c?.league !== f.league) continue;
@@ -645,7 +647,7 @@ function loansTab(app) {
   // Squad standing needs each selling club's roster in rating order; building
   // that per player would mean thousands of rebuilds, so each club is ordered
   // once and reused.
-  const text = f.text.trim().toLowerCase();
+  const text = searchName(f.text);
   const rankCache = new Map();
   const rankOf = (clubId, playerId) => {
     let order = rankCache.get(clubId);
@@ -666,7 +668,7 @@ function loansTab(app) {
     const ovr = ps?.ovr ?? base.ovr;
     if (age > f.maxAge || ovr < 58) continue;
     if (f.pos && base.pos !== f.pos && !(base.alt || []).includes(f.pos)) continue;
-    if (text && !base.name.toLowerCase().includes(text)) continue;
+    if (text && !searchName(base.name).includes(text)) continue;
 
     const club = g.data.clubById.get(clubId);
     const live = ps || g.effectiveState(base.id);
