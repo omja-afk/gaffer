@@ -4,6 +4,7 @@ import { getSettings } from './game/save.js';
 
 import { $ } from './core/dom.js';
 import { loadEdition } from './core/data.js';
+import { accountEmail, finishGoogleSignIn } from './core/cloud.js';
 import { Game } from './game/world.js';
 import { loadSave, saveGame } from './game/save.js';
 import { watchForExit } from './game/cloudsync.js';
@@ -60,7 +61,20 @@ const callbacks = {
   },
 };
 
-function start() {
+async function start() {
+  let google;
+  try {
+    google = await finishGoogleSignIn();
+  } catch (error) {
+    toast(error.message, 'bad');
+  }
+  if (google) {
+    toast('Signed in with Google as ' + accountEmail());
+    if (google.careerId && loadSave(google.careerId)) {
+      callbacks.onLoad(google.careerId);
+      return;
+    }
+  }
   const query = new URLSearchParams(location.search);
   if (query.has('resume')) {
     const id = query.get('resume');
@@ -69,6 +83,7 @@ function start() {
   }
   renderSetup(root, callbacks);
   hideBoot();
+  handleAccountLink();
 }
 
 function launch(game, data) {
@@ -87,4 +102,3 @@ function launch(game, data) {
 const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 16)));
 
 start();
-handleAccountLink();

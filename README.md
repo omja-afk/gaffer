@@ -103,7 +103,9 @@ Export to file**, or sign in to GAFFER for cloud saves (below).
 
 Choose **Sign in / Create account** on the career menu. Both editions use the hosted GAFFER Supabase project. Sign in to upload, restore and automatically sync your careers. Each edition lists its own saves. You can also play locally without an account.
 
-The hosted project uses Supabase's built-in mail service. It delivers confirmation and recovery messages only to project team addresses. Public email delivery requires custom SMTP.
+Choose **Continue with Google** to sign in through Supabase and return to the same edition. Starting from an open career also saves it locally before leaving and reopens it when you return. Google sign-in uses the existing private cloud-save account and does not need an email from GAFFER.
+
+Email/password registration still requires confirmation. The hosted project uses Supabase's built-in mail service, which delivers confirmation and recovery emails only to project team addresses. Public email delivery requires custom SMTP.
 
 **Options → Cloud saves** controls automatic uploads and offers manual upload and download. The sign-in panel includes password recovery. Existing custom project connections still work. To host your own database, apply [the schema](supabase/schema.sql), configure the game's authentication return URLs, and select **Use another project**.
 

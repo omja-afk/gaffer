@@ -308,6 +308,16 @@ a { color: var(--cyan); }
 .btn.sm { height: 26px; padding: 0 10px; font-size: 12px; }
 .btn.on { background: rgba(243,175,156,.15); color: var(--hi); border-color: rgba(243,175,156,.5); }
 .btn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; }
+.google-sign-in {
+  display: inline-flex; align-items: center; justify-content: center; gap: 12px;
+  min-height: 40px; margin-bottom: 12px; padding: 0 14px; border: 1px solid #747775;
+  border-radius: 4px; background: #fff; color: #1f1f1f; cursor: pointer;
+  font: 500 14px/1.3 Arial, sans-serif; letter-spacing: .25px; text-transform: none;
+}
+.google-sign-in:hover:not(:disabled) { background: #f3f6fa; }
+.google-sign-in:focus-visible { outline: 3px solid var(--hi); outline-offset: 2px; }
+.google-sign-in:disabled { opacity: .65; cursor: wait; }
+.google-sign-in img { object-fit: contain; }
 
 .chip {
   display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 8px;

@@ -6,7 +6,7 @@
 
 import { h, icon } from '../../core/dom.js';
 import { toast, modal, closeModal } from '../components.js';
-import { writeSave, saveMeta, getSettings, setSetting, listSaves } from '../../game/save.js';
+import { writeSave, saveGame, saveMeta, getSettings, setSetting, listSaves } from '../../game/save.js';
 import { editionId } from '../../core/edition.js';
 import { EDITIONS } from '../../core/data.js';
 import * as cloud from '../../core/cloud.js';
@@ -36,7 +36,7 @@ const chip = ({ text, kind }) => h(`span.chip${kind ? '.' + kind : ''}`,
 
 function body(app, ui, draw) {
   if (ui.chooseProject) return connectForm(ui, draw);
-  if (!cloud.signedIn()) return authForm(ui, draw);
+  if (!cloud.signedIn()) return authForm(ui, draw, app.game);
   return account(app, ui, draw);
 }
 
@@ -125,7 +125,7 @@ function showSetupHelp() {
 
 /* --------------------------------------------------------------- 2. auth */
 
-function authForm(ui, draw) {
+function authForm(ui, draw, game) {
   const emailInput = h('input.input', {
     type: 'email', placeholder: 'you@example.com', value: ui.email, autocomplete: 'username', 'aria-label': 'Email',
     oninput: (e) => { ui.email = e.target.value; },
@@ -138,6 +138,20 @@ function authForm(ui, draw) {
   });
 
   const setBusy = (what) => { ui.busy = what; draw(); };
+
+  async function google() {
+    if (ui.busy) return;
+    setBusy('google');
+    try {
+      if (game && !saveGame(game).ok) throw new Error('Save this career locally before leaving for Google.');
+      await cloud.startGoogleSignIn(game?.save.id);
+      // Back from Google's chooser may restore this exact form from the browser cache.
+      window.addEventListener('pageshow', () => setBusy(''), { once: true });
+    } catch (err) {
+      setBusy('');
+      toast(err.message, 'bad');
+    }
+  }
 
   async function go(creating) {
     if (ui.busy) return;
@@ -173,9 +187,12 @@ function authForm(ui, draw) {
   }
 
   return h('div.panel-body',
+    h('button.google-sign-in', { onclick: google, disabled: !!ui.busy },
+      h('img', { src: new URL('../../../assets/brand/google-g.png', import.meta.url).href, alt: '', width: 20, height: 20 }),
+      ui.busy === 'google' ? 'Opening Google…' : 'Continue with Google'),
     h('p.tiny.dim', { style: { marginBottom: '12px' } },
       cloud.cloudConfig().url === cloud.hostedProject.url
-        ? 'Sign in to save and restore your careers across devices. New account confirmations and password-reset emails are currently available to project team members only.'
+        ? 'Or sign in with email. Confirmation and password-reset emails are available to project team members only.'
         : 'Connected to ' + short(cloud.cloudConfig().url) + '.'),
     h('div.field', h('label', 'Email'), emailInput),
     h('div.field', { style: { marginTop: '10px' } }, h('label', 'Password'), pwInput),

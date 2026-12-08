@@ -11,7 +11,15 @@
 
 /* ------------------------------------------------------------- browser-ish */
 
+import { createHash } from 'node:crypto';
+
 const store = new Map();
+const tabState = new Map();
+globalThis.sessionStorage = {
+  getItem: key => tabState.get(key) ?? null,
+  setItem: (key, value) => tabState.set(key, value),
+  removeItem: key => tabState.delete(key),
+};
 globalThis.localStorage = {
   getItem: (k) => (store.has(k) ? store.get(k) : null),
   setItem: (k, v) => store.set(k, String(v)),
@@ -57,6 +65,7 @@ globalThis.fetch = async (url, opts = {}) => {
   if (opts.headers?.apikey !== ANON) return json(401, { message: 'bad anon key' });
 
   /* ---- auth ---- */
+  if (path === '/auth/v1/settings') return json(200, { external: { google: server.googleEnabled } });
   if (path === '/auth/v1/signup') {
     if (server.users.has(body.email)) {
       return json(422, { msg: 'User already registered' });
@@ -71,6 +80,16 @@ globalThis.fetch = async (url, opts = {}) => {
 
   if (path === '/auth/v1/token') {
     const grant = u.searchParams.get('grant_type');
+    if (grant === 'pkce') {
+      const hash = createHash('sha256').update(body.code_verifier).digest('base64url');
+      if (!server.challenge || hash !== server.challenge || body.auth_code !== 'one-time-code') {
+        return json(400, { message: 'Invalid authorization code or verifier' });
+      }
+      server.challenge = null;
+      const t = mint('google_user');
+      return json(200, { access_token: t.access, refresh_token: t.refresh,
+        user: { id: 'google_user', email: 'player@example.com' } });
+    }
     if (grant === 'password') {
       const user = server.users.get(body.email);
       if (!user || user.password !== body.password) {
@@ -342,6 +361,40 @@ ok('no credential is sent for an unrecognized issuer', server.calls.length === b
 cloud.clearCloudConfig();
 ok('switching back to GAFFER restores its hosted project and signs out', !cloud.signedIn()
   && cloud.cloudConfig().url === cloud.hostedProject.url);
+
+section('Google sign-in and private saves in both editions');
+cloud.setCloudConfig(PROJECT, ANON);
+const location = window.location;
+location.assign = href => { location.href = href; };
+globalThis.history = { replaceState: (_, title, path) => { location.href = new URL(path, location.href).href; } };
+await throws('an unconfigured Google provider keeps the player on GAFFER', () => cloud.startGoogleSignIn(), /not enabled/i);
+server.googleEnabled = true;
+for (const [edition, path] of [['fc27', '/gaffer/'], ['fifa18', '/gaffer/fifa18/']]) {
+  const page = 'https://omja-afk.github.io' + path;
+  const slot = 'google_' + edition;
+  location.href = page + '?resume=local';
+  await cloud.startGoogleSignIn(slot);
+  const authorize = new URL(location.href);
+  server.challenge = authorize.searchParams.get('code_challenge');
+  ok(edition + ' requests Google through Supabase with a same-edition redirect', authorize.origin === PROJECT
+    && authorize.pathname === '/auth/v1/authorize' && authorize.searchParams.get('provider') === 'google'
+    && authorize.searchParams.get('redirect_to') === page && authorize.searchParams.get('code_challenge_method') === 's256');
+  location.href = page + '?code=one-time-code';
+  const result = await cloud.finishGoogleSignIn();
+  ok(edition + ' verifies PKCE, removes the code and remembers the local career', result.careerId === slot
+    && location.href === page && tabState.size === 0 && cloud.accountEmail() === 'player@example.com');
+  const career = { ...fakeSave(slot), edition };
+  await cloud.pushSave(career);
+  ok(edition + ' can sync and restore the career with a Google session',
+    JSON.stringify(await cloud.pullSave(slot)) === JSON.stringify(career));
+  await cloud.signOut();
+}
+await cloud.startGoogleSignIn();
+location.href = 'https://omja-afk.github.io/gaffer/fifa18/#error=access_denied';
+await throws('cancelled consent clears the pending sign-in', () => cloud.finishGoogleSignIn(), /cancelled/);
+ok('a cancellation leaves the player signed out', !cloud.signedIn() && !tabState.size);
+location.href += '?code=unsolicited';
+await throws('a callback without the initiating tab cannot sign in', () => cloud.finishGoogleSignIn(), /start Google sign-in again/i);
 
 console.log(`\n${failures ? 'FAILED' : 'PASSED'} — ${checks - failures}/${checks} checks`);
 process.exit(failures ? 1 : 0);

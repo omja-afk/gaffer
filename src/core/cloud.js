@@ -14,6 +14,7 @@
 
 const CFG_KEY = 'gaffer.cloud.config';
 const SESSION_KEY = 'gaffer.cloud.session';
+const GOOGLE_FLOW = 'gaffer.cloud.google';
 
 /* ------------------------------------------------------------ configuration */
 
@@ -145,13 +146,63 @@ export async function signIn(email, password) {
   return putSession(json);
 }
 
+const returnPage = () => new URL('.', window.location.href).href;
+const base64url = bytes => btoa(String.fromCharCode(...bytes))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+/** Keep the PKCE verifier in the tab that initiated sign-in. Only its hash leaves for Google via Supabase. */
+export async function startGoogleSignIn(careerId = null) {
+  const cfg = cloudConfig();
+  const settings = await fetch(cfg.url + '/auth/v1/settings', { headers: { apikey: cfg.anonKey } });
+  if (!settings.ok) throw new Error('Could not connect to Google sign-in. Try again.');
+  if (!(await settings.json()).external?.google) {
+    throw new Error('Google sign-in is not enabled on this Supabase project yet.');
+  }
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  const page = returnPage();
+  const authorize = new URL(cfg.url + '/auth/v1/authorize');
+  authorize.search = new URLSearchParams({
+    provider: 'google', redirect_to: page,
+    code_challenge: base64url(new Uint8Array(digest)), code_challenge_method: 's256',
+  });
+  sessionStorage.setItem(GOOGLE_FLOW, JSON.stringify({ verifier, project: cfg.url, page, careerId }));
+  window.location.assign(authorize.href);
+}
+
+/** Consume the callback before the menu reads the session or resumes a local career. */
+export async function finishGoogleSignIn() {
+  const url = new URL(window.location.href);
+  const query = url.searchParams;
+  const hash = new URLSearchParams(url.hash.slice(1));
+  const error = query.get('error') || hash.get('error');
+  const code = query.get('code');
+  if (!code && !error) return null;
+  const pending = sessionStorage.getItem(GOOGLE_FLOW);
+  if (!code && !pending) return null; // Email confirmation and recovery have their own handler.
+  for (const key of ['code', 'error', 'error_description', 'error_code']) query.delete(key);
+  if (hash.has('error')) url.hash = '';
+  history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+  sessionStorage.removeItem(GOOGLE_FLOW);
+  const flow = pending && JSON.parse(pending);
+  if (!flow?.verifier || flow.project !== cloudConfig().url || flow.page !== returnPage()) {
+    throw new Error('Start Google sign-in again in this tab.');
+  }
+  if (error) throw new Error(error === 'access_denied' ? 'Google sign-in was cancelled.' : 'Google sign-in failed. Try again.');
+  const body = await authPost('token?grant_type=pkce', { auth_code: code, code_verifier: flow.verifier });
+  if (!body?.user?.id || !body.refresh_token || cloudConfig().url !== flow.project) {
+    throw new Error('Could not establish the Google session. Sign in again.');
+  }
+  putSession(body);
+  return { careerId: flow.careerId };
+}
+
 export async function sendPasswordReset(email) {
   await authPost(emailEndpoint('recover'), { email: trim(email) });
 }
 
 function emailEndpoint(path) {
-  const page = new URL('.', window.location.href);
-  return path + '?redirect_to=' + encodeURIComponent(page.href);
+  return path + '?redirect_to=' + encodeURIComponent(returnPage());
 }
 
 export async function changeRecoveredPassword(token, password) {
