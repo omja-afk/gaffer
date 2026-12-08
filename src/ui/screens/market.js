@@ -4,7 +4,7 @@ import { fitRating,shapeOf } from '../../game/tactics.js';
  * deal with the offers that come in for your own players. */
 
 import { h, icon, clear } from '../../core/dom.js';
-import { money, wage, ordinal, posGroup } from '../../core/fmt.js';
+import { money, moneyFull, wage, ordinal, posGroup } from '../../core/fmt.js';
 import { portrait, flag, crest, ovrPill, posPill, dataTable, panel, pageHead,
          toast, modal, closeModal, meter, statusChip, fcCard, statStrip, subTabs }
   from '../components.js';
@@ -505,10 +505,11 @@ function offersTab(app) {
           h('div', h('div.tiny.muted.up', 'Their offer'),
             h('div.num', { style: { fontSize: '19px',
                                     color: fair ? 'var(--good)' : 'var(--amber)' } },
-              money(o.fee))),
+              moneyFull(o.fee))),
           h('div', h('div.tiny.muted.up', 'We value him at'), h('div.num', money(o.ask))),
           h('div.grow', { style: { flex: 1 } })),
 
+        o.previousFee && h('p.tiny', `The buyer revised the original ${moneyFull(o.previousFee)} bid to fit its budget.`),
         h('p.tiny.dim', { style: { margin: '10px 0', lineHeight: 1.6 } },
           fair ? 'That is at or above what we value him at.'
                : `That is ${Math.round((1 - o.fee / o.ask) * 100)}% below our valuation. `
@@ -517,16 +518,17 @@ function offersTab(app) {
         h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
           h('button.btn.pri', {
             onclick: () => {
-              if (!g.acceptOffer(o.id)) return toast('The buyer can no longer complete this transfer.', 'warn');
+              if (!g.acceptOffer(o.id)) return toast('This offer is no longer available.', 'warn');
+              app.autosave();
               app.refresh();
             },
-          }, `Accept ${money(o.fee)}`),
+          }, `Accept ${moneyFull(o.fee)}`),
           h('button.btn', {
             disabled: countered >= 2,
             onclick: () => askForMore(app, o, p),
           }, countered >= 2 ? 'No more haggling' : 'Ask for more'),
           h('button.btn.danger', {
-            onclick: () => { g.rejectOffer(o.id); toast('Offer rejected'); app.refresh(); },
+            onclick: () => { g.rejectOffer(o.id); app.autosave(); toast('Offer rejected'); app.refresh(); },
           }, 'Reject'),
           h('div.grow', { style: { flex: 1 } }),
           countered
@@ -612,6 +614,7 @@ function askForMore(app, offer, p) {
         onclick: () => {
           const res = g.counterBid(offer.id, want);
           closeModal();
+          app.autosave();
           toast(res.message, res.ok ? '' : 'bad');
           app.refresh();
         },

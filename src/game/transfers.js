@@ -245,13 +245,14 @@ export function aiTransferPass(ctx, rng) {
  * Do rival clubs want one of yours? Produces the offers that land in the inbox.
  */
 export function generateIncomingOffers(ctx, rng) {
-  const { mySquad, states, rivals, clubById, day } = ctx;
+  const { mySquad, states, rivals, clubs, day } = ctx;
   const offers = [];
   if (!mySquad.length || !rivals.length) return offers;
+  const funds = new Map(rivals.map(c => [c.id, clubs[c.id]?.budget ?? 0]));
 
   for (const p of mySquad) {
     const ps = states[p.id];
-    if (!ps || ps.injury) continue;
+    if (!ps || ps.injury || ps.loan || ps.futureMove) continue;
 
     // Interest tracks quality, form and availability.
     let heat = (ps.ovr - 68) / 90;
@@ -264,22 +265,22 @@ export function generateIncomingOffers(ctx, rng) {
     if (rng() > clamp(heat * 0.055, 0, 0.1)) continue;
 
     // Someone plausible: a club that could afford him and would rate him.
-    const suitors = rivals.filter((c) => c.rep >= ps.ovr - 22 && c.rep <= ps.ovr + 32);
+    const ask = askingPrice(ps, p, { squadRank: 0.6 });
+    const fee = roundFee(ask * (ps.listed ? 0.9 : 0.72 + rng() * 0.4));
+    const suitors = rivals.filter((c) => c.rep >= ps.ovr - 22 && c.rep <= ps.ovr + 32 && funds.get(c.id) >= fee);
     if (!suitors.length) continue;
     const buyer = suitors[Math.floor(rng() * suitors.length)];
 
-    const ask = askingPrice(ps, p, { squadRank: 0.6 });
-    const lowball = ps.listed ? 0.9 : 0.72 + rng() * 0.4;
+    funds.set(buyer.id, funds.get(buyer.id) - fee);
     offers.push({
       id: `off-${p.id}-${day}`,
       playerId: p.id,
       fromClubId: buyer.id,
-      fee: roundFee(ask * lowball),
+      fee,
       ask,
       wage: Math.round(ps.contract.wage * (1.15 + rng() * 0.35) / 500) * 500,
       day,
       expiresDay: day + randInt(rng, 4, 9),
-      loan: !ps.listed && ps.ovr < 72 && rng() < 0.25,
     });
   }
   return offers;

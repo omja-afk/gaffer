@@ -81,6 +81,7 @@ export class Game {
     });
     this.rng = makeRng(save.rngState ?? save.seed);
     this.rebuildIndexes();
+    this.restoreSaleOffers();
   }
 
   /* ------------------------------------------------------------ creation */
@@ -1171,19 +1172,58 @@ export class Game {
     }
   }
 
+  saleBidLimit(off) {
+    return (off.reservedFee || 0) + Math.max(0, Math.floor(this.save.clubs[off.fromClubId]?.budget || 0));
+  }
+
+  /** Reserve only the extra money needed when a club improves its bid. */
+  fundSaleBid(off, fee) {
+    const buyer = this.save.clubs[off.fromClubId];
+    if (!buyer || !Number.isSafeInteger(fee) || fee < 0 || fee > this.saleBidLimit(off)) return false;
+    buyer.budget -= fee - (off.reservedFee || 0);
+    off.reservedFee = off.fee = fee;
+    return true;
+  }
+
+  restoreSaleOffers() {
+    const s = this.save;
+    s.offersIn ||= [];
+    for (const off of s.offersIn) {
+      const player = this.state(off.playerId);
+      if (off.expiresDay < s.day || !player || player.clubId !== s.manager.clubId || player.loan || player.futureMove) {
+        this.rejectOffer(off.id);
+        continue;
+      }
+      if (off.reservedFee === off.fee && off.fee >= 0) continue;
+      // Older saves recorded prices without reserving funds. Confirm what the buyer can
+      // actually pay before showing the offer in Recruitment or the Inbox.
+      const previous = off.fee;
+      const funded = Math.min(previous, this.saleBidLimit(off));
+      if ((funded > 0 || previous === 0) && this.fundSaleBid(off, funded)) {
+        if (off.fee !== previous) off.previousFee = previous;
+      } else {
+        this.rejectOffer(off.id);
+        const note = 'The buyer withdrew because it could not fund the bid.';
+        const mail = s.inbox.find(m => m.action?.kind === 'sale' && m.action.offer === off.id);
+        if (mail) { mail.body += ' ' + note; mail.read = false; }
+        else this.post('transfer', 'Offer withdrawn for ' + this.base(off.playerId)?.name, note);
+      }
+    }
+  }
+
   /** Sell one of yours in response to an offer. */
   acceptOffer(offerId) {
     const s = this.save;
     const off = s.offersIn.find((o) => o.id === offerId);
-    if (!off) return false;
+    if (!off || off.expiresDay < s.day) return false;
     const ps = this.state(off.playerId);
     const b = this.base(off.playerId);
     if (!ps || ps.clubId !== this.club.id || ps.loan || ps.futureMove) return false;
-    const buyer = s.clubs[off.fromClubId];
-    if (buyer && buyer.budget < off.fee) return false;
+    if (!this.fundSaleBid(off, off.fee)) return false;
+    // Consume this deposit. Moving the player releases any competing deposits.
+    s.offersIn = s.offersIn.filter(o => o !== off);
     const cut = Math.round(off.fee * (ps.sellOn?.pct || 0) / 100);
     if (cut && s.clubs[ps.sellOn.clubId]) s.clubs[ps.sellOn.clubId].budget += cut;
-    if (s.clubs[off.fromClubId]) s.clubs[off.fromClubId].budget -= off.fee;
     if (cut) s.finance.spend.push({ season: s.seasonNo, day: s.day,kind:'sell-on',amount:cut,playerId:off.playerId});
     ps.sellOn = null; ps.appearanceClause = null; ps.buyBack = null;
     s.clubs[s.manager.clubId].budget += off.fee - cut;
@@ -1191,7 +1231,6 @@ export class Game {
 
     this.movePlayer(off.playerId, off.fromClubId);
     transferMoment(this,off.playerId,s.manager.clubId,off.fromClubId,off.fee,'Permanent transfer');
-    s.offersIn = s.offersIn.filter((o) => o.playerId !== off.playerId);
 
     this.post('transfer', `Sold: ${b?.name}`,
       `${b?.name} has joined ${this.data.clubById.get(off.fromClubId)?.name} for `
@@ -1200,7 +1239,11 @@ export class Game {
   }
 
   rejectOffer(offerId) {
-    this.save.offersIn = this.save.offersIn.filter((o) => o.id !== offerId);
+    const s = this.save;
+    const off = s.offersIn.find(o => o.id === offerId);
+    if (!off) return;
+    if (off.reservedFee && s.clubs[off.fromClubId]) s.clubs[off.fromClubId].budget += off.reservedFee;
+    s.offersIn = s.offersIn.filter(o => o !== off);
   }
 
   /**
@@ -1213,6 +1256,8 @@ export class Game {
   movePlayer(playerId, toClubId) {
     const s = this.save;
     const id = +playerId;
+    for (const off of s.offersIn) if (off.playerId === id) this.rejectOffer(off.id);
+    s.loanOffersIn = (s.loanOffersIn || []).filter(off => off.playerId !== id);
     for (const cid in s.rosters) {
       const roster = s.rosters[cid];
       const at = roster.indexOf(id);
@@ -1236,7 +1281,7 @@ export class Game {
 
   expireOffers() {
     const d = this.save.day;
-    this.save.offersIn = this.save.offersIn.filter((o) => o.expiresDay >= d);
+    for (const off of this.save.offersIn) if (off.expiresDay < d) this.rejectOffer(off.id);
     this.save.loanOffersIn = (this.save.loanOffersIn || []).filter((o) => o.expiresDay >= d);
   }
 
@@ -1249,11 +1294,6 @@ export class Game {
       .filter((c) => c !== s.manager.clubId)
       .map((c) => this.data.clubById.get(c))
       .filter(Boolean);
-    const offers = generateIncomingOffers({
-      mySquad: this.mySquad(), states: s.states, rivals,
-      clubById: this.data.clubById, day: s.day,
-    }, this.rng);
-
     for (const p of this.mySquad()) {
       const right = p.live.buyBack, buyer = right && s.clubs[right.club];
       if (!right || right.until < s.seasonNo || p.live.loan || !buyer || buyer.budget < right.fee || p.value < right.fee * 1.15) continue;
@@ -1263,9 +1303,13 @@ export class Game {
       transferMoment(this,p.id,s.manager.clubId,right.club,right.fee,'Buy-back clause');
       this.post('transfer','Buy-back clause exercised',p.name+' has returned to '+this.data.clubById.get(right.club).name+'.');
     }
+    const pending = new Set(s.offersIn.map(o => o.playerId));
+    const offers = generateIncomingOffers({
+      mySquad: this.mySquad().filter(p => !pending.has(p.id)), states: s.states, rivals,
+      clubs: s.clubs, day: s.day,
+    }, this.rng);
     for (const o of offers) {
-      if (this.state(o.playerId)?.clubId !== this.club.id || this.state(o.playerId)?.loan) continue;
-      if (s.offersIn.some((x) => x.playerId === o.playerId)) continue;
+      if (!this.fundSaleBid(o, o.fee)) continue;
       s.offersIn.push(o);
       const b = this.base(o.playerId);
       this.post('transfer', `Offer received for ${b?.name}`,
@@ -1449,6 +1493,7 @@ export class Game {
 
   changeOffice(id) {
     const s=this.save, m=s.manager, offices=s.offices ||= {};
+    for (const off of s.offersIn) this.rejectOffer(off.id);
     for(const ps of Object.values(s.states)) {
       if(ps.appearanceClause) ps.appearanceClause.payer ??= m.clubId;
     }
@@ -1531,7 +1576,7 @@ export class Game {
     s.cups = { domestic: buildCup(s.leagueClubs, rng, {
       id: 'domestic', name: domesticCupName(this.club.league) }) };
     s.results = [];
-    s.offersIn = [];
+    for (const off of s.offersIn) this.rejectOffer(off.id);
     s.negotiations = [];
 
     // The board sets a fresh transfer kitty: the club's baseline, moved by how the

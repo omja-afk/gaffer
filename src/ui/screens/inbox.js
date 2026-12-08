@@ -6,7 +6,7 @@ import { replyOptions, reply } from '../../game/story.js';
  * because on a busy save the only way to find anything is to narrow by kind. */
 
 import { h, icon } from '../../core/dom.js';
-import { fmtDate } from '../../core/fmt.js';
+import { fmtDate, moneyFull } from '../../core/fmt.js';
 import { crest, portrait, panel, pageHead, statStrip, subTabs, toast } from '../components.js';
 
 const ICONS = { board: 'board', transfer: 'transfer', injury: 'injury',
@@ -32,6 +32,7 @@ export function renderInbox(app) {
   const selected = items.find((m) => m.id === selectedId) || items[0];
   if (selected) selected.read = true;
   const choices = replyOptions(g, selected);
+  const sale = selected?.action?.kind === 'sale' && g.save.offersIn.find(o => o.id === selected.action.offer);
 
   const countOf = (kind) => all.filter((m) => m.kind === kind && !m.read).length;
   const latest = all[0];
@@ -83,14 +84,15 @@ export function renderInbox(app) {
                 ? portrait(g.base(selected.action.player),48,g.data):crest(g.club,44),
                 h('div',h('small','From'),h('strong',({board:'Board office',transfer:'Recruitment desk',training:'Academy staff',injury:'Medical team',result:'Match analyst'})[selected.kind] || 'Club communications'))),
               h('p', { style: { lineHeight: 1.8, fontSize: '14px' } }, selected.body),
+              sale && h('p', sale.previousFee ? 'Revised, funded offer · ' : 'Current funded offer · ', h('strong', moneyFull(sale.fee))),
               selected.reply ? h('p.chip.good', selected.reply) : null,
               choices.map(([id,label]) => h('button.btn', {onclick: () => {
                 if (!reply(g,selected,id)) toast('The deal could not be completed on these terms.','warn'); app.autosave(); app.refresh();
               }},label)),
               !choices.length && !selected.reply && selected.action ? h('p.tiny.muted','This request has closed.') : null,
               ['transfer','training','injury','board'].includes(selected.kind) ? h('button.btn.sm', {onclick: () => {
-                if (selected.kind === 'transfer') app.marketTab = selected.digest?'search':'talks';
+                if (selected.kind === 'transfer') app.marketTab = sale?'offers':selected.digest?'search':'talks';
                 app.go(({transfer:'market',training:'academy',injury:'squad',board:'board'})[selected.kind]);
-              }}, ({transfer:selected.digest?'Open scouting':'Open negotiations',training:'Open academy',injury:'Review squad',board:'Review objectives'})[selected.kind]) : null))
+              }}, ({transfer:sale?'Review offer':selected.digest?'Open scouting':'Open negotiations',training:'Open academy',injury:'Review squad',board:'Review objectives'})[selected.kind]) : null))
         : h('div.panel', h('div.empty', 'Select a message.'))));
 }

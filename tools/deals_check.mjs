@@ -11,6 +11,7 @@
  */
 
 import fs from 'node:fs';
+import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -36,6 +37,7 @@ globalThis.fetch = async (url) => {
 const imp = (p) => import(pathToFileURL(path.join(ROOT, p)).href);
 const { loadEdition } = await imp('src/core/data.js');
 const { Game } = await imp('src/game/world.js');
+const { reply } = await imp('src/game/story.js');
 
 const edition = process.argv[2] || 'fc27';
 const clubQuery = (process.argv[3] || 'liverpool').toLowerCase();
@@ -44,7 +46,7 @@ const data = await loadEdition(edition);
 const club = data.clubs.find((c) => c.id.toLowerCase().includes(clubQuery))
           || data.clubs.find((c) => c.name.toLowerCase().includes(clubQuery));
 const game = Game.create(data, {
-  clubId: club.id, managerName: 'Test', nationality: '—', difficulty: 'normal',
+  clubId: club.id, managerName: 'Test', nationality: '—', difficulty: 'normal', seed:2707,
 });
 
 let fails = 0, checks = 0;
@@ -79,7 +81,7 @@ for (const base of data.players) {
   const ovr = ps?.ovr ?? base.ovr;
   const age = ps?.age ?? base.age;
   if (age > 22 || ovr < 66 || ovr >= (c?.rep ?? 60)) continue;
-  if (game.loanVerdict(base.id, { wageShare: 1 }).ok) { loanee = base; break; }
+  if (game.loanVerdict(base.id, { wageShare: 0.6 }).ok) { loanee = base; break; }
 }
 ok('somebody in the world is lendable', !!loanee, loanee ? loanee.name : '');
 
@@ -106,7 +108,7 @@ if (loanee) {
   const before = game.save.seasonNo;
   let guard = 0;
   while (game.save.day <= game.calendar.seasonEnd && guard++ < 500) {
-    if (game.save.pendingMatch) { game.save.pendingMatch = null; }
+    if (game.save.pendingMatch) game.instantSimPendingMatch();
     const out = game.advance();
     if (out.seasonEnd) break;
   }
@@ -165,7 +167,7 @@ console.log('\nloaning out');
   ok('out on loan again', game.state(spare.id).clubId === suitor.id);
   let guard = 0;
   while (game.save.day <= game.calendar.seasonEnd && guard++ < 500) {
-    if (game.save.pendingMatch) game.save.pendingMatch = null;
+    if (game.save.pendingMatch) game.instantSimPendingMatch();
     const out = game.advance();
     if (out.seasonEnd) break;
   }
@@ -207,8 +209,10 @@ if (signed) {
 /* ------------------------------------------------- bids for your players */
 console.log('\nbids for your players');
 const sellable = game.mySquad().find((p) => !p.live.loan);
+const buyerId = game.save.leagueClubs.find(id => id !== me);
+game.save.clubs[buyerId].budget = 21_000_000;
 game.save.offersIn.push({
-  id: 'test-offer', playerId: sellable.id, fromClubId: rivalClub.id,
+  id: 'test-offer', playerId: sellable.id, fromClubId: buyerId,
   fee: 10_000_000, ask: 20_000_000, wage: 50_000,
   day: game.save.day, expiresDay: game.save.day + 7,
 });
@@ -219,7 +223,7 @@ ok('the offer on the table went up', feeAfter > 10_000_000,
    `€${(feeAfter / 1e6).toFixed(1)}m`);
 
 game.save.offersIn.push({
-  id: 'test-offer-2', playerId: sellable.id, fromClubId: rivalClub.id,
+  id: 'test-offer-2', playerId: sellable.id, fromClubId: buyerId,
   fee: 10_000_000, ask: 20_000_000, wage: 50_000,
   day: game.save.day, expiresDay: game.save.day + 7,
 });
@@ -228,6 +232,75 @@ ok('an outrageous counter loses the bid', !greedy.ok && greedy.gone,
    greedy.message.slice(0, 70));
 ok('and the offer is off the table',
    !game.save.offersIn.some((o) => o.id === 'test-offer-2'));
+
+// An older save can have several unfunded promises from the same buyer.
+const original = Game.create(data,{clubId:me, managerName:'Sale audit', seed:2707});
+const [first, second, third] = original.mySquad();
+original.save.clubs[buyerId].budget = 15_000_000;
+for (const p of [first, second, third]) {
+  original.save.offersIn.push({id:'old-'+p.id,playerId:p.id,fromClubId:buyerId,fee:10_000_000,
+    ask:12_000_000,day:0,expiresDay:5});
+  original.post('transfer','Offer for '+p.name,'Opening offer.',{kind:'sale',offer:'old-'+p.id});
+}
+const restored = new Game(data,structuredClone(original.save));
+const [direct, revised] = restored.save.offersIn;
+assert.deepEqual(restored.save.offersIn.map(o=>o.fee),[10_000_000,5_000_000]);
+assert.equal(revised.previousFee,10_000_000);
+assert.match(restored.save.inbox.find(m=>m.action?.offer==='old-'+third.id).body,/withdrew/);
+assert.equal(restored.save.clubs[buyerId].budget,0);
+const reload = new Game(data,structuredClone(restored.save));
+assert.deepEqual(reload.save.offersIn,restored.save.offersIn);
+assert.equal(reload.save.clubs[buyerId].budget,0);
+const beforeSale = reload.myClubState().budget;
+assert.ok(reload.counterBid(direct.id,11_000_000).ok);
+assert.equal(reload.save.offersIn[0].fee,10_000_000);
+assert.ok(reload.acceptOffer(direct.id));
+const mail = reload.save.inbox.find(m=>m.action?.offer===revised.id);
+assert.ok(reply(reload,mail,'accept'));
+assert.equal(reply(reload,mail,'accept'),false);
+assert.equal(reload.acceptOffer(direct.id),false);
+assert.equal(reload.state(second.id).clubId,buyerId);
+assert.equal(reload.save.clubs[buyerId].budget,0);
+assert.equal(reload.myClubState().budget,beforeSale+15_000_000);
+assert.equal(reload.save.finance.income.filter(r=>r.kind==='transfer').length,2);
+
+// Extra spending room can fund part of a counter. Competing bids, a withdrawal,
+// expiry and rejection must all release exactly their own reservation.
+const offers = new Game(data,structuredClone(restored.save));
+const otherId = offers.save.leagueClubs.find(id=>id!==me && id!==buyerId);
+const other = {...direct,id:'competing',fromClubId:otherId,reservedFee:0};
+const otherBudget = offers.save.clubs[otherId].budget = 20_000_000;
+assert.ok(offers.fundSaleBid(other,other.fee)); offers.save.offersIn.push(other);
+offers.save.clubs[buyerId].budget += 500_000;
+assert.ok(offers.counterBid(direct.id,11_000_000).ok);
+assert.equal(offers.save.offersIn[0].fee,10_500_000);
+assert.equal(offers.save.clubs[buyerId].budget,0);
+assert.ok(offers.acceptOffer(direct.id));
+assert.equal(offers.save.clubs[otherId].budget,otherBudget);
+assert.ok(offers.counterBid(revised.id,50_000_000).gone);
+assert.equal(offers.save.clubs[buyerId].budget,5_000_000);
+restored.rejectOffer(direct.id); restored.rejectOffer(direct.id);
+restored.save.day=6; restored.expireOffers(); restored.expireOffers();
+assert.equal(restored.save.offersIn.length,0);
+assert.equal(restored.save.clubs[buyerId].budget,15_000_000);
+
+// Open the real transfer window and let AI clubs trade around the outstanding bids.
+const windowGame = Game.create(data,{clubId:me, managerName:'Open window', seed:2707});
+const tested = new Set();
+while (windowGame.day < 60) {
+  if (windowGame.save.pendingMatch) windowGame.instantSimPendingMatch();
+  windowGame.advance();
+  for (const bid of windowGame.save.offersIn) {
+    assert.equal(bid.reservedFee,bid.fee);
+    if (tested.has(bid.id)) continue;
+    tested.add(bid.id);
+    const branch = new Game(data,structuredClone(windowGame.save));
+    assert.ok(branch.acceptOffer(bid.id));
+    assert.equal(branch.state(bid.playerId).clubId,bid.fromClubId);
+  }
+}
+assert.ok(tested.size,'Expected an incoming sale offer during the summer window');
+ok('generated, negotiated and restored offers settle once and closed bids return their funds',true);
 
 console.log(`\n${fails ? 'FAILED' : 'PASSED'} — ${checks - fails}/${checks} checks`);
 process.exit(fails ? 1 : 0);

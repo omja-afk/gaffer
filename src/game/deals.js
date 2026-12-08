@@ -436,7 +436,8 @@ export function previewRenewal(game, playerId, terms) {
 export function counterIncoming(game, offerId, askFee) {
   const s = game.save;
   const off = s.offersIn.find((o) => o.id === offerId);
-  if (!off) return { ok: false, message: 'That offer is gone.' };
+  if (!off || off.expiresDay < s.day) return { ok: false, message: 'That offer is gone.' };
+  if (!Number.isSafeInteger(askFee) || askFee < off.fee) return { ok: false, message: 'Enter a fee at least as high as their current bid.' };
 
   const buyer = game.data.clubById.get(off.fromClubId);
   const base = game.base(off.playerId);
@@ -447,23 +448,24 @@ export function counterIncoming(game, offerId, askFee) {
   const ceiling = 1.08 + (buyer?.rep ?? 60) / 600 + stableUnit(off.playerId, 63) * 0.16;
 
   if (off.counters > 2) {
-    s.offersIn = s.offersIn.filter((o) => o.id !== offerId);
+    game.rejectOffer(offerId);
     return { ok: false, gone: true,
       message: `${buyer?.name} have tired of the haggling and withdrawn.` };
   }
   if (stretch > ceiling) {
-    s.offersIn = s.offersIn.filter((o) => o.id !== offerId);
+    game.rejectOffer(offerId);
     return { ok: false, gone: true,
       message: `${buyer?.name} will not go to ${money(askFee)} for ${base.name}. `
              + 'They have walked away.' };
   }
 
-  const improved = roundFee(Math.min(askFee, off.fee * Math.min(stretch, ceiling)));
-  if (improved >= askFee * 0.985) {
-    off.fee = improved;
-    return { ok: true, message: `${buyer?.name} have met your valuation: ${money(improved)}.` };
+  const improved = Math.min(askFee, roundFee(askFee), game.saleBidLimit(off));
+  if (improved <= off.fee || !game.fundSaleBid(off, improved)) {
+    return {ok:true, message:`${buyer?.name} are holding at ${money(off.fee)}. Their bid is still open.`};
   }
-  off.fee = improved;
+  if (improved === askFee) {
+    return { ok: true, message: `${buyer?.name} have agreed to ${money(improved)}.` };
+  }
   return { ok: true, improved: true,
     message: `${buyer?.name} will go to ${money(improved)}, and no further.` };
 }

@@ -438,6 +438,31 @@ async function run() {
   old.go('club');
   const titles=[...root.querySelectorAll('.club-honour')].find(el=>el.querySelector('summary').textContent.includes('European Cup'));
   check(titles.querySelector('strong').textContent==='12' && !titles.textContent.includes('2018'),'Classic trophy cabinet stops at the career start');
+  const seller = Game.create(data,{clubId:club.id,managerName:'Offers test',seed:3141});
+  const buyer = seller.save.leagueClubs.find(id=>id!==club.id);
+  seller.save.clubs[buyer].budget=15_000_000;
+  const [outgoing,teammate]=seller.mySquad();
+  for(const player of [outgoing,teammate]) {
+    seller.save.offersIn.push({id:'sale-'+player.id,playerId:player.id,fromClubId:buyer,fee:10_000_000,ask:12_000_000,expiresDay:8});
+    seller.post('transfer','Offer for '+player.name,'Opening bid of €10m.',{kind:'sale',offer:'sale-'+player.id});
+  }
+  const restored=new Game(data,structuredClone(seller.save)), saleApp=new App(root,restored,data);
+  restored.save.momentSeen=1;
+  saleApp.go('inbox');
+  check(root.textContent.includes('Revised, funded offer · €5,000,000'),'Inbox identifies a revised saved bid before you accept');
+  press(/^Accept offer$/);
+  check(restored.state(teammate.id).clubId===buyer,'Accepting a revised bid directly from the Inbox completes the sale');
+  await pause(10);closeModal();
+  saleApp.inboxSel=restored.save.inbox.find(m=>m.action?.offer==='sale-'+outgoing.id).id;
+  saleApp.go('inbox');press(/^Review offer$/);
+  check(!!button(/^Accept €10,000,000$/),'Review offer opens the active funded sale in Offers in');
+  press(/^Ask for more$/);
+  const amount=document.querySelector('.modal input[type=range]');
+  amount.value='10500000';amount.dispatchEvent(new Event('input'));
+  press(/^Put it to them$/);
+  press(/^Accept €10,000,000$/);
+  check(restored.state(outgoing.id).clubId===buyer && restored.save.offersIn.length===0,'A buyer at its limit holds its bid and completes the negotiated sale');
+  await pause(10);closeModal();
   app.go('hub');press(/^Last match report$/);
 
 }
