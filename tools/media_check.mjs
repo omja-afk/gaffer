@@ -1,0 +1,58 @@
+// Exercise the same edition and image lookups as Squad, Recruitment and saved careers.
+import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
+import { archiveImage, loadEdition } from '../src/core/data.js';
+
+const catalog = new URL('../assets/media/catalog/', import.meta.url);
+globalThis.fetch = async url => ({ok:true, json:async () => JSON.parse(await readFile(new URL(url),'utf8'))});
+const credits = new Map();
+for (const file of await readdir(catalog)) {
+  if (!/^credits-\w{2}\.json$/.test(file)) continue;
+  for (const [key, item] of Object.entries(JSON.parse(await readFile(new URL(file,catalog),'utf8')))) {
+    assert.ok(!credits.has(key), 'Duplicate credit ' + key);
+    assert.ok(item.name && item.author && item.license, 'Missing attribution for ' + key);
+    for (const url of [item.page,item.terms]) assert.match(url,/^https?:\/\//);
+    credits.set(key,item);
+  }
+}
+const checked = new Set();
+async function artwork(key) {
+  assert.ok(credits.has(key), 'Uncredited artwork ' + key);
+  if (checked.has(key)) return;
+  const image = await readFile(new URL(archiveImage(key)));
+  assert.ok(image.length > 32 && image.toString('ascii',0,4) === 'RIFF' &&
+    image.toString('ascii',8,12) === 'WEBP', 'Invalid image ' + key);
+  assert.equal(image.readUInt32LE(4) + 8,image.length,'Truncated image ' + key);
+  checked.add(key);
+}
+for (const edition of ['fc27','fifa18']) {
+  const data = await loadEdition(edition);
+  const badges = JSON.parse(await readFile(new URL('../data/' + edition + '/media.json',import.meta.url))).clubs;
+  assert.equal(Object.keys(badges).length, data.clubById.size, edition + ' is missing club artwork');
+  for (const [id,key] of Object.entries(badges)) {
+    assert.equal(data.clubById.get(id)?.crest,archiveImage(key),id);
+    await artwork(key);
+  }
+  for (const [id,key] of Object.entries(data.photos)) {
+    assert.ok(data.byId.has(Number(id)),edition + ' has no such player ' + id);
+    await artwork(key);
+  }
+  const priority = data.clubs.filter(c => ['Premier League','English Premier League'].includes(c.league) || c.name === 'Leicester City');
+  for (const club of priority) assert.ok(club.crest,club.name + ' lacks a crest');
+  const foxes = priority.find(c => c.name === 'Leicester City');
+  assert.equal(credits.get(badges[foxes.id]).name,'Leicester City');
+  const keeperOrWinger = edition === 'fc27' ? 'T. Watson' : 'D. Iversen';
+  const leicesterPlayer = data.byClub.get(foxes.id).find(p => p.name === keeperOrWinger);
+  const photo = credits.get(data.photos[leicesterPlayer.id]);
+  assert.match(photo.page, edition === 'fc27' ? /Tom_Watson_14032026/ : /39694714973/,
+    edition + ' Leicester photograph must belong to the identified player');
+  const groups = [data.players,priority.flatMap(c=>data.byClub.get(c.id)),data.byClub.get(foxes.id)];
+  console.log(edition + ' · real roster photos, Premier League plus Leicester, Leicester only: ' +
+    groups.map(group=>group.filter(p=>data.photos[p.id]).length + '/' + group.length).join(' · '));
+  console.log('Playable club crests ' + data.clubs.filter(c=>c.crest).length + '/' + data.clubs.length +
+    ' · all club crests ' + Object.keys(badges).length + '/' + data.clubById.size);
+  const guests = [...data.byId.values()].filter(player => player.id < 0);
+  console.log('European visitor photos ' + guests.filter(player => data.photos[player.id]).length + '/' + guests.length);
+}
+assert.equal(checked.size, credits.size, 'An entry in the artwork catalogue is unreachable');
+console.log('Verified ' + checked.size + ' local images and their credits.');

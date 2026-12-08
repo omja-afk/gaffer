@@ -48,7 +48,9 @@ async function scene(name) {
 const close = () => document.querySelector('.modal .x')?.click();
 const box = selector => root.querySelector(selector)?.getBoundingClientRect();
 async function run() {
-  const data = await loadEdition('fc27');
+  const params=new URLSearchParams(location.search);
+  const edition=gallery?.startsWith('career-') && params.get('edition')==='fifa18' ? 'fifa18' : 'fc27';
+  const data = await loadEdition(edition);
   const club = data.clubs.find(c => c.name === 'Liverpool');
   const game = Game.create(data,{clubId:club.id,managerName:'Regression Manager',seed:2707});
   const app = new App(root,game,data);
@@ -129,7 +131,7 @@ async function run() {
   const field=box('.sq-pitch');
   if(innerWidth>=1000){
     check(allCards.length===11 && allCards.every(b=>b.top>=field.top-1 && b.bottom<=field.bottom+1 && b.left>=field.left-1 && b.right<=field.right+1) && box('.bench-strip').bottom<=innerHeight,'All eleven cards and the complete bench fit inside the desktop viewport');
-    const pitchAndBench = [...root.querySelectorAll('.sheet-desk .fc')].filter(card => card.querySelector('.fc-pic'));
+    const pitchAndBench = [...root.querySelectorAll('.sq-slot .fc, .bench-strip .fc')].filter(card => card.querySelector('.fc-pic'));
     check(pitchAndBench.length >= 18 && pitchAndBench.every(card => {
       const rect = selector => card.querySelector(selector).getBoundingClientRect();
       const face = rect('.fc-pic'), name = rect('.fc-name'), fitness = rect('.fc-cond');
@@ -323,10 +325,23 @@ async function run() {
   }
   app.go('settings'); press(/^Keyboard shortcuts/);check(!!document.querySelector('.shortcuts'),'Options lists keyboard controls');close();
   const size=root.querySelector('label select.input');size.value='large';size.dispatchEvent(new Event('change'));check(getSettings().textSize==='large' && document.documentElement.classList.contains('large-text'),'Text preference persists and applies');size.value='standard';setSetting('textSize','standard');app.render();
+  const previousPortraits=getSettings().portraits;
+  setSetting('portraits',true);
   app.go('market'); check(root.querySelectorAll('.range-ends').length===3 && !!root.querySelector('.fit-report'),'Recruitment exposes slider endpoints and tactical fit');
   const crestSrc=root.querySelector('.cb-identity img.crest');
   await crestSrc.decode();
   check(new URL(crestSrc.src).origin===location.origin && crestSrc.naturalWidth>0,'The same locally archived Liverpool crest loads in Recruitment');
+  const dossierPhoto=root.querySelector('.recruit-art img.portrait');
+  await dossierPhoto.decode();
+  const tablePhoto=[...root.querySelectorAll('tr img.portrait')].find(img=>img.alt===dossierPhoto.alt);
+  check(dossierPhoto.naturalWidth>0 && dossierPhoto.src===tablePhoto?.src &&
+    dossierPhoto.alt===root.querySelector('.recruit-name h2').textContent,'Recruitment loads the selected player’s local photograph in the results and scout report');
+  const likeness=dossierPhoto.parentElement;
+  dossierPhoto.dispatchEvent(new Event('error'));
+  check(!likeness.querySelector('img') && !likeness.classList.contains('has-photo') && !!likeness.querySelector('.kit-monogram'),
+    'A failed player photograph reveals the team shirt');
+  setSetting('portraits',previousPortraits);
+  app.refresh();
   check(![...root.querySelectorAll('img')].some(img=>/\.ea\.com\//.test(img.src)),'Recruitment uses local media');
   const resultsPanel=root.querySelector('.recruit-results'),buy=resultsPanel.querySelector('tbody tr td:last-child button:last-child');
   check(buy.textContent==='Buy' && buy.getBoundingClientRect().right<=resultsPanel.getBoundingClientRect().right+1 &&

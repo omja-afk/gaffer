@@ -1,5 +1,5 @@
 // Interview photography is independent of the ratings database's portrait CDN.
-import { archiveImage } from '../../core/data.js';
+import { archiveImage, photoCredits } from '../../core/data.js';
 import { h } from '../../core/dom.js';
 
 const cache = new Map();
@@ -50,18 +50,19 @@ async function lookup(player,year) {
 }
 
 export async function loadMediaPortrait(container,player,year,archive) {
-  if(!player || player.youth || player.id<=0)return;
+  if(!player || player.youth)return;
   const photoFile=archive?.[player.id];
-  const bundled=local[player.id] || (photoFile && {...photoFile,src:archiveImage(player.id),artist:photoFile.author});
-  if(!cache.has(player.id))cache.set(player.id,bundled || lookup(player,year).catch(()=>null));
-  const photo=await cache.get(player.id);
+  const bundled=local[player.id] || (photoFile && {src:archiveImage(photoFile),page:photoCredits(photoFile),artist:'Photo credit'});
+  const identity=[year,player.id,player.fullName].join('|');
+  if(!cache.has(identity))cache.set(identity,bundled || (player.id>0 && lookup(player,year).catch(()=>null)));
+  const photo=await cache.get(identity);
   if(!photo)return;
   const image=h('img',{alt:player.name,decoding:'async',referrerPolicy:'no-referrer'});
   image.onload=()=>{
     container.dataset.playerPhoto='ready';
     container.querySelector('.portrait').replaceChildren(image);
     container.append(h('span.photo-credit',h('a',{href:photo.page,target:'_blank',rel:'noopener'},photo.artist),
-      ' · ',h('a',{href:photo.terms,target:'_blank',rel:'noopener'},photo.license)));
+      photo.terms ? [' · ',h('a',{href:photo.terms,target:'_blank',rel:'noopener'},photo.license)] : null));
   };
   image.onerror=()=>{container.dataset.playerPhoto='unavailable';};
   image.src=photo.src;

@@ -6,7 +6,7 @@ import { promiseMinutes, activePromise } from '../../game/story.js';
 
 import { h, icon, clear } from '../../core/dom.js';
 import { money, wage, ovrClass, pct, posGroup } from '../../core/fmt.js';
-import { ATTR_GROUPS, ATTR_LABELS } from '../../core/data.js';
+import { ATTR_GROUPS, ATTR_LABELS, photoCredits } from '../../core/data.js';
 import { attrValue } from '../../game/development.js';
 import { portrait, flag, crest, ovrPill, posPill, meter, modal, closeModal, toast, subTabs, sixValues, ratingWord, matchRatingColour }
   from '../components.js';
@@ -108,6 +108,9 @@ function card(app, p, club) {
           ...(p.alt || []).map((a) => h('span.chip.tiny', a)),
           h('span.chip', flag(p.nat, g.data, 16), p.nat),
           h('span.chip', `${ps?.age ?? p.age} years`),
+          !p.youth && g.data.photos[p.id] ? h('a.chip', {
+            href:photoCredits(g.data.photos[p.id]), target:'_blank', rel:'noopener',
+          },'Photo credit') : null,
           p.foot ? h('span.chip', p.foot + ' footed') : null,
           p.height ? h('span.chip', `${p.height}cm`) : null,
           club ? h('span.chip', crest(club, 26), club.name) : null),

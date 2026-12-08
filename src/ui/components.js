@@ -52,10 +52,14 @@ export function portrait(player, size = 44, data = null) {
   },h('span.kit-monogram', initials(player?.name || '–')));
   if(!getSettings().portraits || player?.youth || !data?.photos?.[player.id]) return box;
   const photo = data.photos[player.id];
+  if(photo.startsWith('action/')) box.classList.add('match-photo');
   const img=h('img.portrait',{alt:player.name,loading:'lazy',decoding:'async',
-    title:photo.author+' · '+photo.license,
-    onload:()=>box.classList.add('has-photo'),onerror:e=>e.currentTarget.remove()});
-  img.src=archiveImage(player.id);
+    dataset:{art:photo},
+    onload:()=>box.classList.add('has-photo'),onerror:e=>{
+      box.classList.remove('has-photo');
+      e.currentTarget.remove();
+    }});
+  img.src=archiveImage(photo);
   box.append(img);
   return box;
 }

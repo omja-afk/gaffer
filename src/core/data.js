@@ -47,7 +47,7 @@ export const ATTR_GROUPS = [
 
 /* Bumped whenever tools/build_data.py changes what it writes. Without it a browser
  * that has the old data files cached keeps using them after a redeploy. */
-export const DATA_VERSION = '18';
+export const DATA_VERSION = '19';
 
 const cache = new Map();
 
@@ -71,13 +71,12 @@ export async function loadEdition(editionId, onProgress) {
 
   const base = `${DATA_BASE}${editionId}`;
   onProgress?.('Reading squads…');
-  const [meta, clubsRaw, playersRaw, europe, photos, marks] = await Promise.all([
+  const [meta, clubsRaw, playersRaw, europe, media] = await Promise.all([
     getJSON(`${base}/meta.json`),
     getJSON(`${base}/clubs.json`),
     getJSON(`${base}/players.json`),
     getJSON(`${base}/europe.json`),
-    getJSON(new URL('../../assets/media/archive/index.json',import.meta.url)).catch(()=>({})),
-    getJSON(new URL('../../assets/media/archive/clubs.json',import.meta.url)).catch(()=>({})),
+    getJSON(`${base}/media.json`).catch(()=>({players:{},clubs:{}})),
   ]);
 
   onProgress?.('Building the world…');
@@ -101,8 +100,6 @@ export async function loadEdition(editionId, onProgress) {
   const clubs = clubsRaw.clubs;
   const clubById = new Map();
   for (const c of clubs) {
-    const asset = c.name === 'Liverpool' && photos.liverpool ? 'liverpool' : marks[c.name]?.asset;
-    c.crest = asset ? archiveImage(asset) : null;
     clubById.set(c.id, c);
   }
 
@@ -129,10 +126,14 @@ export async function loadEdition(editionId, onProgress) {
     players, byId,
     clubs, clubById, byClub,
     leagues: meta.leagues, leagueById,
-    photos,
+    photos:media.players,
   };
   addEuropeanVisitors(data);
-  for (const club of clubById.values()) club.shirts={...europe.shirts?.[club.id],...europe.premierLeague?.kits?.[club.id]};
+  for (const club of clubById.values()) {
+    const badge=media.clubs[club.id];
+    club.crest=badge ? archiveImage(badge) : null;
+    club.shirts={...europe.shirts?.[club.id],...europe.premierLeague?.kits?.[club.id]};
+  }
   cache.set(editionId, data);
   return data;
 }
@@ -140,6 +141,12 @@ export async function loadEdition(editionId, onProgress) {
 const expandRate = (c) => (c === 'H' ? 'High' : c === 'L' ? 'Low' : 'Medium');
 
 export const archiveImage = key => new URL('../../assets/media/archive/'+key+'.webp',import.meta.url).href;
+
+export function photoCredits(key) {
+  const url=new URL('../../assets/media/credits.html',import.meta.url);
+  url.searchParams.set('art',key);
+  return url.href;
+}
 
 // UEFA-only visitors stay outside the transfer market. Their names and positions
 // come from actual match sheets. The engine uses a common model rating for them.

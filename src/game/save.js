@@ -168,7 +168,7 @@ export function saveMeta(id) {
 /* ---------------------------------------------------------------- settings */
 
 const DEFAULTS = {
-  portraits: true,       // pull official player photos from EA's ratings CDN
+  portraits: true,       // show the named player's archived photograph
   crests: true,
   muted: true, masterVolume: 65, matchVolume: 75, uiVolume: 45, reducedMotion: false,
   commentarySpeed: 'normal',
