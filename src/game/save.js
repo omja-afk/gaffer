@@ -5,6 +5,7 @@
  * cloud career and loading a local one are the same code path. */
 
 import { editionId } from '../core/edition.js';
+import LZString from '../vendor/lz-string/index.js';
 
 /* Keyed per edition. The two editions are separate sites sharing an origin, so
    one slot list would put FIFA 18 careers in FC 27's "continue" panel and let
@@ -61,7 +62,40 @@ function readIndex() {
 }
 
 function writeIndex(ix) {
-  localStorage.setItem(KEY, JSON.stringify(ix));
+  try {
+    localStorage.setItem(KEY, JSON.stringify(ix));
+    return;
+  } catch (err) {
+    if (err.name !== 'QuotaExceededError') throw err;
+  }
+
+  // Both editions share the browser's quota. Preserve slot metadata for the menu.
+  const packed = compactIndex(ix);
+  try {
+    localStorage.setItem(KEY, packed);
+  } catch (err) {
+    if (err.name !== 'QuotaExceededError') throw err;
+    const otherKey = 'gaffer.saves.v3.' + (editionId() === 'fc27' ? 'fifa18' : 'fc27');
+    const other = localStorage.getItem(otherKey);
+    if (!other) throw err;
+    const compacted = compactIndex(JSON.parse(other));
+    if (compacted.length >= other.length) throw err;
+    localStorage.setItem(otherKey, compacted);
+    localStorage.setItem(KEY, packed);
+  }
+}
+
+function compactIndex(index) {
+  const compacted = { ...index };
+  for (const [id, slot] of Object.entries(index)) {
+    if (!slot?.data || typeof slot.data !== 'object') continue;
+    const raw = JSON.stringify(slot.data);
+    const encoded = LZString.compressToUTF16(raw);
+    if (encoded.length < raw.length && LZString.decompressFromUTF16(encoded) === raw) {
+      compacted[id] = { ...slot, data: 'lz1:' + encoded };
+    }
+  }
+  return JSON.stringify(compacted);
 }
 
 export function listSaves() {
@@ -104,7 +138,11 @@ export function saveGame(game, meta = {}) {
 
 export function loadSave(id) {
   const ix = readIndex();
-  return ix[id]?.data ?? null;
+  const data = ix[id]?.data;
+  if (typeof data !== 'string') return data ?? null;
+  if (!data.startsWith('lz1:')) return null;
+  try { return JSON.parse(LZString.decompressFromUTF16(data.slice(4))); }
+  catch { return null; }
 }
 
 export function deleteSave(id) {

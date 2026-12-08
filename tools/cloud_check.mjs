@@ -396,5 +396,32 @@ ok('a cancellation leaves the player signed out', !cloud.signedIn() && !tabState
 location.href += '?code=unsolicited';
 await throws('a callback without the initiating tab cannot sign in', () => cloud.finishGoogleSignIn(), /start Google sign-in again/i);
 
+section('cloud restore when previous careers fill the browser');
+store.clear();
+window.__GAFFER_EDITION = 'fc27';
+const contemporary = await import('../src/game/save.js?edition=fc27');
+const old = fakeSave('older-slot');
+old.manager.name = 'Ødegaard ⚽';
+contemporary.writeSave(old, { club: 'Arsenal' });
+const originalSet = localStorage.setItem;
+const limit = [...store.values()].join('').length + 16;
+localStorage.setItem = (key, value) => {
+  const size = [...store].reduce((n, [k, v]) => n + (k === key ? 0 : v.length), value.length);
+  if (size > limit) throw new DOMException('Full', 'QuotaExceededError');
+  originalSet(key, value);
+};
+window.__GAFFER_EDITION = 'fifa18';
+const classic = await import('../src/game/save.js?edition=fifa18');
+const imported = { ...fakeSave('download'), edition: 'fifa18' };
+classic.writeSave(imported, { club: 'Arsenal' });
+ok('the downloaded classic career survives local reload', JSON.stringify(classic.loadSave('download')) === JSON.stringify(imported));
+ok('the older contemporary career and metadata survive compaction', JSON.stringify(contemporary.loadSave(old.id)) === JSON.stringify(old)
+  && contemporary.listSaves()[0].club === 'Arsenal');
+localStorage.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };
+await throws('a full store refuses an impossible write', () => classic.writeSave(fakeSave('impossible')), /Full/);
+ok('the previously stored careers survive the failed write', classic.listSaves().length === 1
+  && contemporary.loadSave(old.id).manager.name === old.manager.name);
+localStorage.setItem = originalSet;
+
 console.log(`\n${failures ? 'FAILED' : 'PASSED'} — ${checks - failures}/${checks} checks`);
 process.exit(failures ? 1 : 0);
