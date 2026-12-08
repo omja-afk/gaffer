@@ -8,25 +8,48 @@ import { audioGesture, crowd } from '../src/core/audio.js';
 import { App } from '../src/ui/app.js';
 import { Game } from '../src/game/world.js';
 import { loadEdition } from '../src/core/data.js';
-import { setSetting, loadSave, saveGame, getSettings } from '../src/game/save.js';
+import { setSetting, getSettings } from '../src/game/save.js';
+
+import { hostedProject, pullSave, listCloudSaves } from '../src/core/cloud.js';
+import { saveNow, flushCareer } from '../src/game/cloudsync.js';
 
 const output = document.querySelector('#check');
 const root = document.querySelector('#app');
 const log = [];
 const check = (ok, message) => { if (!ok) throw Error(message); log.push(message); };
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(check, timeout = 5000) {
+  const until = performance.now() + timeout;
+  while (!check() && performance.now() < until) await pause(25);
+}
 const button = (label, parent = document) => [...parent.querySelectorAll('button')].find(b => label.test(b.textContent.trim()) || label.test(b.getAttribute('aria-label') || ''));
 const press = (label, parent) => {
   const el = button(label,parent);
   if (!el || el.disabled) throw Error('Missing enabled control ' + label);
   el.click();
 };
-const store = new Map();
+if (!['localhost','127.0.0.1','[::1]'].includes(location.hostname)) throw Error('Run the career harness on localhost.');
+const rows = new Map();
+const actualFetch = window.fetch.bind(window);
+Object.defineProperty(window, 'sessionStorage', { value: {
+  getItem: key => key === 'gaffer.cloud.session' ? JSON.stringify({ accessToken:'test', refreshToken:'test',
+    userId:'test', expiresAt: Date.now()+3600000 }) : null,
+} });
+window.fetch = async (url, opts = {}) => {
+  if (new URL(url, location.href).origin !== hostedProject.url) return actualFetch(url, opts);
+  const endpoint = new URL(url);
+  if (!endpoint.pathname.endsWith('/gaffer_saves')) throw Error('Unexpected test endpoint');
+  if (opts.body) {
+    if (rejectWrites) return new Response('{}', {status:503});
+    const row = JSON.parse(opts.body);
+    rows.set(row.id, row);
+    return Response.json([{updated_at:row.updated_at}]);
+  }
+  const id = endpoint.searchParams.get('id')?.slice(3);
+  return Response.json(id ? [rows.get(id)].filter(Boolean) : [...rows.values()]);
+};
 let rejectWrites = false;
-Object.defineProperty(window,'localStorage',{value:{getItem:k=>store.get(k) ?? null,setItem:(k,v)=>{
-  if(rejectWrites) throw new DOMException('Test storage is full','QuotaExceededError');
-  store.set(k,v);
-},removeItem:k=>store.delete(k)}});
+Object.defineProperty(window, 'localStorage', { value: { getItem: () => null, setItem: () => { throw Error('Unexpected local write'); } } });
 let copies = 0;
 Object.defineProperty(navigator,'clipboard',{value:{writeText:async () => { copies++; },write:async () => { copies++; }}});
 const intervals = new Map();
@@ -104,7 +127,8 @@ async function arsenalRegression(data) {
   while(desk.advancing) await pause(15);
   const results=g.save.results.filter(r=>r.mine);
   check(g.day===date && !g.save.pendingMatch && desk.screen==='calendar' && [target,date].every(d=>results.filter(r=>r.day===d).length===1),'Clicking a future fixture from a pending match simulates both dates exactly once');
-  check(g.save.lastMatchReport.day===date && g.mySquad().some(p=>p.live.season.minutes>0) && loadSave(g.save.id)?.day===date,'Calendar simulation records match reports, player minutes and the selected save date');
+  await flushCareer(g);
+  check(g.save.lastMatchReport.day===date && g.mySquad().some(p=>p.live.season.minutes>0) && (await pullSave(g.save.id)).day===date,'Calendar simulation records match reports, player minutes and the selected save date');
   await scene('arsenal-calendar');
   const liveFixture=g.nextFixture(g.day+1);
   await desk.runTo(liveFixture.day+14);
@@ -120,8 +144,8 @@ async function longCalendarJump(data) {
     source.advance();
   }
   source.save.momentSeen=source.save.moments?.at(-1)?.id || 0;
-  saveGame(source);
-  const original=loadSave(source.save.id), frozen=JSON.stringify(original);
+  await saveNow(source);
+  const original=await pullSave(source.save.id), frozen=JSON.stringify(original);
   const saved=structuredClone(original);saved.id+='-jump';
   const g=new Game(data,saved), desk=new App(root,g,data);
   const prospect=g.mySquad().filter(p=>p.pos!=='GK' && !p.live.injury && !p.live.plan)
@@ -148,12 +172,13 @@ async function longCalendarJump(data) {
     const home=m.homeId===club.id,gf=home?m.hg:m.ag,ga=home?m.ag:m.hg;
     summary.gf+=gf;summary.ga+=ga;summary[gf>ga?'w':gf<ga?'l':'d']++;
   }
-  check(g.day===target && !g.save.pendingMatch && desk.screen==='calendar' && loadSave(saved.id).day===target,'Calendar reaches and saves the exact 100-day destination');
+  await flushCareer(g);
+  check(g.day===target && !g.save.pendingMatch && desk.screen==='calendar' && (await pullSave(saved.id)).day===target,'Calendar reaches and saves the exact 100-day destination');
   check(matches.length===new Set(matches.map(resultKey)).size && matches.every(m=>m.day>=start && m.day<=target) && league.length>=10 && cup.length>=2,'League and cup results are settled once within the requested interval');
   for(const [k,n] of Object.entries({...summary,p:league.length,pts:summary.w*3+summary.d})) check(row[k]-previous[k]===n,'Standings reconcile to recorded fixtures · '+k);
   const player=g.player(prospect.id);
   check(player.live.lastSkillFocus?.includes('finishing') && player.finishing>skill && player.ovr>=before,'Individual focus completed and finishing increased during simulation');
-  check(JSON.stringify(loadSave(original.id))===frozen,'Original test save remains byte-for-byte unchanged');
+  check(JSON.stringify(await pullSave(original.id))===frozen,'Original test save remains byte-for-byte unchanged');
   const detail={from:fmtDate(g.startYear,start),to:fmtDate(g.startYear,target),fixtures:matches.length,league:league.length,
     cups:Object.fromEntries([...new Set(cup.map(r=>r.competition.split(' · ')[0]))].map(c=>[c,cup.filter(r=>r.competition.split(' · ')[0]===c).length])),
     record:summary,pointsBefore:previous.pts,pointsAfter:row.pts,player:name,ovr:[before,player.ovr],finishing:[skill,player.finishing]};
@@ -236,7 +261,7 @@ async function run() {
   const club = data.clubs.find(c => c.name === 'Liverpool');
   const game = Game.create(data,{clubId:club.id,managerName:'Regression Manager',seed:2707});
   const app = new App(root,game,data);
-  setSetting('watchOnly',true); setSetting('portraits',!!gallery); setSetting('cloudSync',false); setSetting('tacticalView',false);
+  setSetting('watchOnly',true); setSetting('portraits',!!gallery); setSetting('tacticalView',false);
   if(gallery?.startsWith('arsenal-')) {await arsenalRegression(data);return;}
   if(gallery?.startsWith('career-')) {
     const clubName=new URLSearchParams(location.search).get('club');
@@ -273,10 +298,10 @@ async function run() {
     sheet.squadView={tab:'pitch',hub:'status',filter:'all'}; demo.save.momentSeen=1;sheet.go('squad');
     await scene('leicester');
   }
-  saveGame(game);
-  renderSetup(root,{onStart:()=>{},onLoad:()=>{}});
+  await saveNow(game);
+  renderSetup(root,{saves:(await listCloudSaves()).filter(row=>row.id===game.save.id),onStart:()=>{},onLoad:()=>{}});
   await pause(60);
-  check(root.querySelectorAll('h1').length===1 && root.querySelector('.save-open')?.textContent.includes('Next ·') && !!root.querySelector('.save-open .crest'),'Entry resolves crest, next opponent and season from the saved career');
+  check(root.querySelectorAll('h1').length===1 && root.querySelector('.save-open')?.textContent.includes(game.club.name) && !!root.querySelector('.save-open .crest'),'Entry shows club, crest and season from the account slot');
   const entryTitles = [...root.querySelectorAll('.entry-action-copy b')];
   check(entryTitles.length === 2 && entryTitles.every(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1), 'Continue and new career titles fit their buttons');
   await scene('entry');
@@ -288,16 +313,14 @@ async function run() {
   root.querySelector('button.pick, .pick').click();
   const nation=root.querySelector('[list="manager-nations"]');
   check(!!nation && !!document.getElementById('manager-nations') && !!root.querySelector('.appearance-editor .coach-art'),'Manager setup provides searchable countries and an outfit preview');
-  setSetting('autoSave',false);
   rejectWrites=true;
   app.render();
-  await pause(10);
+  await pause(300);
   check(!document.querySelector('.career-film') && !game.save.momentSeen,'A failed save holds back the presentation and preserves its place');
   rejectWrites=false;
-  app.refresh();await pause(10);
-  check(document.querySelector('.career-film[data-kind=appointment]') && loadSave(game.save.id).momentSeen===1,'Appointment is durably recorded before presentation with autosave disabled');
+  app.refresh();await pause(300);
+  check(document.querySelector('.career-film[data-kind=appointment]') && (await pullSave(game.save.id)).momentSeen===1,'Appointment is durably recorded before presentation');
   press(/^Skip presentation$/);
-  setSetting('autoSave',true);
   app.refresh();await pause(10);
   check(!document.querySelector('.career-film') && root.querySelectorAll('.primary-sections .tab').length===5,'Five primary destinations and no repeated appointment');
   for (const name of ['Touchline','Team Room','Recruitment','Clubhouse','Identity']) {
@@ -428,6 +451,7 @@ async function run() {
   };
   check(onScreen(pre),'Press conference stays inside the viewport');
   await Promise.all([...pre.querySelectorAll('img')].map(img=>img.decode().catch(()=>{})));
+  await until(() => pre.querySelectorAll('[data-media=ready]').length === 2);
   check(pre.querySelectorAll('.interview-answer').length===3 && pre.querySelectorAll('[data-media=ready]').length===2,'Press scene shows the manager, correspondent and three replies');
   check(!!button(/^Unmute sound$/,pre),'Interview starts muted by default');
   await scene('press-room');
@@ -495,11 +519,13 @@ async function run() {
   const mixed=document.querySelector('.modal .press-room'), focal=mixed.querySelector('.interview-player');
   check(onScreen(mixed),'Mixed zone stays inside the viewport');
   await Promise.all([...mixed.querySelectorAll('img')].map(img=>img.decode().catch(()=>{})));
+  await until(() => mixed.querySelectorAll('[data-media=ready]').length === 2);
   check(mixed.querySelectorAll('[data-media=ready]').length===2 && mixed.querySelector('.interview-score b').textContent===result.hg+' – '+result.ag && mixed.textContent.includes(result.competition),'Mixed zone shows its own camera, manager, final score and competition');
   check(!!focal && mixed.querySelector('blockquote').textContent.includes(focal.querySelector('small').textContent),'Post-match portrait belongs to the named player in the match question');
   await scene('mixed-zone');
   press(/^Challenge the squad$/);check(mixed.querySelector('.press-outcome').textContent.includes('Average squad morale') && game.save.manager.style==='Demanding','Post-match choice applies and displays the recorded consequences');press(/^Return to report$/);
-  check(loadSave(game.save.id).lastMatchReport.homeGoals === result.hg,'Saved report matches score');
+  await flushCareer(game);
+  check((await pullSave(game.save.id)).lastMatchReport.homeGoals === result.hg,'Saved report matches score');
   press(/^Continue$/,document.querySelector('.modal'));
   check(root.textContent.includes('Last match report') && !root.textContent.includes('No matches played yet'),'Hub displays form and report after one appearance');
   app.calView = {tab:'month',month:null}; app.go('calendar');
@@ -508,7 +534,7 @@ async function run() {
   for (const id of ['squad','stats','market','academy','inbox','club','board','settings']) {
     app.go(id); check(!root.textContent.includes('Something went wrong drawing'),'Renders '+id);
   }
-  app.go('settings'); press(/^Keyboard shortcuts/);check(!!document.querySelector('.shortcuts'),'Options lists keyboard controls');close();
+  app.go('settings'); root.querySelector('summary').click(); press(/^Keyboard shortcuts/);check(!!document.querySelector('.shortcuts'),'Options lists keyboard controls');close();
   const size=root.querySelector('label select.input');size.value='large';size.dispatchEvent(new Event('change'));check(getSettings().textSize==='large' && document.documentElement.classList.contains('large-text'),'Text preference persists and applies');size.value='standard';setSetting('textSize','standard');app.render();
   const previousPortraits=getSettings().portraits;
   setSetting('portraits',true);

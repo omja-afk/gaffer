@@ -5,14 +5,12 @@ import { setSetting } from '../../game/save.js';
 /* The front end: continue a career, or start one — edition, league, club, manager. */
 
 import { h, icon, mount } from '../../core/dom.js';
-import { money,fmtDate,ordinal } from '../../core/fmt.js';
+import { money } from '../../core/fmt.js';
 import { competitionBadge, associationBadge, crest, flag, portrait, starRow, toast, modal, closeModal } from '../components.js';
-import { EDITIONS, loadEdition } from '../../core/data.js';
+import { loadEdition } from '../../core/data.js';
 import { editionId as pageEdition, edition, otherEdition } from '../../core/edition.js';
-import { listSaves, loadSave, deleteSave, importSave } from '../../game/save.js';
-import { positionOf } from "../../game/season.js";
-import { Game, DIFFICULTIES } from '../../game/world.js';
-import { cloudMenuPanel } from './cloud.js';
+import { DIFFICULTIES } from '../../game/world.js';
+import { legacyCleanup } from './cloud.js';
 import * as cloud from '../../core/cloud.js';
 
 /**
@@ -20,12 +18,12 @@ import * as cloud from '../../core/cloud.js';
  * `onStart({editionId, clubId, managerName, nationality, difficulty})` begins a career;
  * `onLoad(saveId)` resumes one.
  */
-export function renderSetup(root, { onStart, onLoad }) {
+export function renderSetup(root, { onStart, onLoad, saves = [] }) {
 
   const state = {
     // A save opens on the game-style front door. A first-time player can go
     // straight to club selection without having to dismiss an empty menu.
-    step: 0,
+    step: 0, saves,
     editionId: pageEdition(),
     data: null,
     leagueId: null,
@@ -42,24 +40,15 @@ export function renderSetup(root, { onStart, onLoad }) {
     mount(root,screen(state,draw,{onStart:v=>leave(onStart,v),onLoad:v=>leave(onLoad,v)}));
   };
   draw();
-  // Resolve legacy save summaries against their own edition while the menu is open.
-  loadEdition(state.editionId).then(data=>{
-    state.data=data;state.previews=new Map();
-    for(const row of listSaves().filter(r=>r.edition===data.id).slice(0,5)){
-      const saved=loadSave(row.id); if(!saved?.manager) continue;
-      const game=new Game(data,saved), pos=saved.table?.[game.club.id], next=game.nextFixture();
-      const last=[...saved.results].reverse().find(r=>r.mine);
-      const rival=f=>data.clubById.get((f.home ?? f.homeId)===game.club.id?(f.away ?? f.awayId):(f.home ?? f.homeId))?.name;
-      state.previews.set(row.id,{club:game.club,position:pos?.p?ordinal(positionOf(saved.table,game.club.id)):'Pre-season',
-        last:last?'Last · '+rival(last)+' '+last.hg+'–'+last.ag:'First match ahead',
-        next:next?'Next · '+rival(next)+' · '+fmtDate(game.startYear,next.day,'short'):'Season complete'});
-    }
-    if(root.querySelector('.setup') && state.step===0)draw();
-  }).catch(()=>{});
+  loadEdition(state.editionId).then(data => {
+    state.data = data;
+    if (root.querySelector('.setup') && state.step === 0) draw();
+  }).catch(() => {});
+
 }
 
 function screen(s, draw, cb) {
-  const saves = listSaves();
+  const saves = s.saves;
 
   const ed = edition();
   const other = otherEdition();
@@ -112,18 +101,6 @@ function careerEntry(saves, cb, s, draw, ed, other) {
     dateStyle: 'medium', timeStyle: 'short',
   });
 
-  const importButton = h('label.entry-utility',
-    icon('down'), h('span', h('b', 'Import career'), h('i', 'Load a GAFFER save file')),
-    h('input', {
-      type: 'file', accept: '.json', style: { display: 'none' },
-      onchange: async (e) => {
-        const f = e.target.files?.[0];
-        if (!f) return;
-        try { await importSave(f); toast('Save imported'); draw(); }
-        catch (err) { toast(String(err.message || err), 'bad'); }
-      },
-    }));
-
   return h('div.entry',
     h('div.entry-hero',
 
@@ -151,33 +128,29 @@ function careerEntry(saves, cb, s, draw, ed, other) {
 
     h('div.entry-side',
       h('div.entry-side-head',
-        h('div', h('span', 'Career slots'), h('b', `${saves.length} local`)),
+        h('div', h('span', 'Career slots'), h('b', `${saves.length} saved`)),
         h('a', { href: other.href }, `${other.label} →`)),
-      h('button.btn', { onclick: () => modal({
-        title: 'GAFFER account', size: 'narrow',
-        body: cloudMenuPanel({ onLoad: id => { closeModal(); cb.onLoad(id); } }),
-        onClose: draw,
-      }) }, icon('cloud'), cloud.signedIn() ? 'Account & cloud saves' : 'Sign in / Create account'),
+      h('div.account-tools', h('span.dim', cloud.accountEmail()),
+        h('button.btn.sm', { onclick: async () => { await cloud.signOut(); location.reload(); } }, 'Sign out'), legacyCleanup()),
       h('div.save-slots',
-        saves.length ? saves.slice(0, 5).map(sv => h('div.save-slot',
+        saves.length ? saves.map(sv => h('div.save-slot',
           h('button.save-open',{onclick:()=>cb.onLoad(sv.id)},
-          crest(s.previews?.get(sv.id)?.club || {name:sv.club},44),
+          crest(s.data?.clubs.find(c => c.name === sv.club) || {name:sv.club},44),
           h('div.save-copy', h('b', sv.club),
-            h('span', [sv.manager,sv.season,s.previews?.get(sv.id)?.position].filter(Boolean).join(' · ')),
-            h('small',s.previews?.get(sv.id)?.last || stamp(sv)),h('small',s.previews?.get(sv.id)?.next || ''))),
+            h('span', [sv.manager,sv.season].filter(Boolean).join(' · ')),
+            h('small',stamp(sv)))),
           h('button.save-delete', {
             title: 'Delete career',
-            onclick: (e) => { e.stopPropagation(); modal({title:'Delete this career?', body:h('p', sv.manager + ' · ' + sv.club + '. This removes the local save.'), actions:[h('button.btn',{onclick:closeModal},'Keep career'), h('button.btn.bad',{onclick:() => { deleteSave(sv.id); closeModal(); draw(); }},'Delete career')]}); },
+            onclick: (e) => { e.stopPropagation(); modal({title:'Delete this career?', body:h('p', sv.manager + ' · ' + sv.club + '. This permanently deletes the career from your account.'), actions:[h('button.btn',{onclick:closeModal},'Keep career'), h('button.btn.bad',{onclick:async e => { e.currentTarget.disabled=true; try { await cloud.deleteCloudSave(sv.id); s.saves=s.saves.filter(row=>row.id!==sv.id); closeModal(); draw(); } catch (err) { closeModal(); toast(err.message,'bad'); } }},'Delete career')]}); },
           }, icon('close', 15)),
           ))
           : h('div.entry-empty',h('b',ed.season+' · Champions League qualifying'),s.data?.europe.qualifying.fixtures.champions.slice().sort(([a],[b])=>a.localeCompare(b)).slice(0,3).map(([date,a,b])=>h('p',crest(s.data.clubById.get(a),20),' ',s.data.clubById.get(a).name+' v '+s.data.clubById.get(b).name,h('small',date))))),
-      h('div.entry-utilities', importButton,
+      h('div.entry-utilities',
         h('a.entry-utility', { href: other.href },
           icon('swap'), h('span', h('b', `Open ${other.label}`),
             h('i', `Play the ${other.season} database`))))));
 }
 
-const editionLabel = (id) => EDITIONS.find((e) => e.id === id)?.label || id;
 
 /* --------------------------------------------------------------- steps */
 

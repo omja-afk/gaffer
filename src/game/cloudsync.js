@@ -1,112 +1,62 @@
-/* Keeps the career the player is in mirrored to their Supabase project.
- *
- * The local slot stays the source of truth — this only ever copies it upward.
- * Uploads are throttled because a career is a few hundred kilobytes even
- * compressed, and the autosave fires on every advanced day; pushing each one
- * would spend the player's bandwidth and their project's quota to no purpose.
- */
+// Coalesce rapid gameplay changes and serialize writes per open career.
+import { pushSave } from '../core/cloud.js';
+const queues = new WeakMap();
 
-import * as cloud from '../core/cloud.js';
-import { getSettings } from './save.js';
-
-/** How long play has to pass between background uploads. */
-const MIN_GAP_MS = 120_000;
-
-export const syncState = {
-  busy: false,
-  dirty: false,
-  lastAt: 0,
-  lastBytes: 0,
-  lastError: null,
-};
-
-const listeners = new Set();
-export function onSyncChange(fn) {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
-}
-const announce = () => { for (const fn of listeners) { try { fn(syncState); } catch { /* a dead screen must not break syncing */ } } };
-
-/** True when there is a project connected and somebody signed in to it. */
-export const cloudReady = () => cloud.isConfigured() && cloud.signedIn();
-
-/** The career has moved on since the last upload. */
-export function markDirty() {
-  if (!cloudReady()) return;
-  syncState.dirty = true;
+function queue(game) {
+  if (!queues.has(game)) queues.set(game, { revision: 0, saved: 0, active: null, timer: null, error: '' });
+  return queues.get(game);
 }
 
-/**
- * Upload now, whatever the throttle says. Resolves to {ok, bytes} or {ok:false,
- * error} — it never throws, because every caller is a UI button or a timer.
- */
-export async function pushNow(game) {
-  if (!cloudReady()) return { ok: false, error: 'No cloud account is connected.' };
-  if (syncState.busy) return { ok: false, error: 'A sync is already running.' };
-
-  syncState.busy = true;
-  syncState.dirty = false;
-  syncState.lastError = null;
-  announce();
-  try {
-    const r = await cloud.pushSave(game.save, {
-      club: game.club?.name ?? null,
-      season: game.seasonLabel ?? null,
-    });
-    syncState.lastAt = Date.now();
-    syncState.lastBytes = r.bytes;
-    return { ok: true, bytes: r.bytes, raw: r.raw };
-  } catch (err) {
-    syncState.dirty = true;
-    syncState.lastError = String(err?.message || err);
-    return { ok: false, error: syncState.lastError };
-  } finally {
-    syncState.busy = false;
-    announce();
-  }
+export function saveStatus(game) {
+  const q = queue(game);
+  return q.error || (q.saved < q.revision ? 'Saving…' : 'Saved');
 }
 
-/** Called from the autosave path: upload only if enough play has passed. */
-export function maybeSync(game) {
-  markDirty();
-  if (!syncState.dirty || syncState.busy) return;
-  if (!getSettings().cloudSync) return;
-  if (Date.now() - syncState.lastAt < MIN_GAP_MS) return;
-  pushNow(game);
+export function flushCareer(game) {
+  const q = queue(game);
+  clearTimeout(q.timer);
+  q.timer = null;
+  if (q.active) return q.active;
+  q.active = (async () => {
+    while (q.saved < q.revision) {
+      const version = q.revision;
+      await pushSave(game.save, { club: game.club?.name, season: game.seasonLabel });
+      q.saved = version;
+    }
+    q.error = '';
+  })().catch(err => {
+    q.error = err.message || 'Save failed. Try again.';
+    throw err;
+  }).finally(() => { q.active = null; });
+  return q.active;
 }
 
-/**
- * Flush on the way out of the tab. `beforeunload` is no good here — a save is
- * far past the 64 KB a keepalive request may carry — but `visibilitychange`
- * fires while the page is still alive and the request still completes.
- */
-export function watchForExit(game) {
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'hidden') return;
-    if (!syncState.dirty || syncState.busy) return;
-    if (!getSettings().cloudSync || !cloudReady()) return;
-    pushNow(game);
+export function saveNow(game) {
+  queue(game).revision++;
+  return flushCareer(game);
+}
+
+export function scheduleSave(game, onError) {
+  const q = queue(game);
+  q.revision++;
+  if (q.timer) return;
+  q.timer = setTimeout(() => {
+    q.timer = null;
+    flushCareer(game).catch(onError);
+  }, 350);
+}
+
+export function watchForExit(game, onError) {
+  const flush = () => {
+    if (queue(game).saved < queue(game).revision) flushCareer(game).catch(onError);
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+  window.addEventListener('online', flush);
+  window.addEventListener('beforeunload', event => {
+    if (queue(game).saved < queue(game).revision) {
+      flush();
+      event.preventDefault();
+      event.returnValue = '';
+    }
   });
-}
-
-/** Human wording for the sync chip, so the two screens that show it agree. */
-export function syncLabel() {
-  if (!cloud.isConfigured()) return { text: 'Not connected', kind: '' };
-  if (!cloud.signedIn()) return { text: 'Signed out', kind: 'warn' };
-  if (syncState.busy) return { text: 'Syncing…', kind: '' };
-  if (syncState.lastError) return { text: 'Sync failed', kind: 'bad' };
-  if (!syncState.lastAt) return { text: 'Not synced yet', kind: 'warn' };
-  if (syncState.dirty) return { text: 'Changes not synced', kind: 'warn' };
-  return { text: `Synced ${agoText(syncState.lastAt)}`, kind: 'good' };
-}
-
-export function agoText(ts) {
-  const secs = Math.max(0, Math.round((Date.now() - ts) / 1000));
-  if (secs < 45) return 'just now';
-  const mins = Math.round(secs / 60);
-  if (mins < 60) return `${mins} min ago`;
-  const hrs = Math.round(mins / 60);
-  if (hrs < 24) return `${hrs} ${hrs === 1 ? 'hour' : 'hours'} ago`;
-  const days = Math.round(hrs / 24);
-  return `${days} ${days === 1 ? 'day' : 'days'} ago`;
 }

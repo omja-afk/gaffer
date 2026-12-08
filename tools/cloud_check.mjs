@@ -29,8 +29,7 @@ globalThis.localStorage = {
 
 /* ------------------------------------------------------------- fake server */
 
-const PROJECT = 'https://demo.supabase.co';
-const ANON = 'anon-key-123';
+const { hostedProject: { url: PROJECT, anonKey: ANON } } = await import('../src/core/cloud.js');
 
 const server = {
   users: new Map(),            // email -> {id, password, confirmed}
@@ -111,13 +110,14 @@ globalThis.fetch = async (url, opts = {}) => {
     return json(400, { message: 'bad grant' });
   }
 
-  if (path === '/auth/v1/user' && opts.method === 'PUT') {
+  if (path === '/auth/v1/user') {
     const token = opts.headers.Authorization?.slice(7);
     const userId = server.tokens.get(token)?.userId;
     const user = [...server.users.values()].find(row => row.id === userId);
     if (!user) return json(401, { message: 'Invalid token' });
-    user.password = body.password;
-    return json(200, { id: userId });
+    if (body?.password) user.password = body.password;
+    Object.assign(user.meta ||= {}, body?.data);
+    return json(200, { id: userId, user_metadata: user.meta });
   }
   if (path === '/auth/v1/logout') return new Response(null, { status: 204 });
   if (path === '/auth/v1/recover') return json(200, {});
@@ -142,7 +142,8 @@ globalThis.fetch = async (url, opts = {}) => {
 
     if ((opts.method || 'GET') === 'GET') {
       const idEq = u.searchParams.get('id');
-      let rows = mine;
+      const edition = u.searchParams.get('edition')?.slice(3);
+      let rows = mine.filter(row => !edition || row.edition === edition);
       if (idEq) rows = rows.filter((r) => r.id === idEq.replace('eq.', ''));
       rows = rows.slice().sort((a, b) => b.updated_at.localeCompare(a.updated_at));
       const sel = (u.searchParams.get('select') || '*').split(',');
@@ -150,20 +151,15 @@ globalThis.fetch = async (url, opts = {}) => {
         : Object.fromEntries(sel.map((k) => [k, r[k]])))));
     }
 
-    if (opts.method === 'POST') {
-      if (!u.searchParams.has('on_conflict')) {
-        return json(400, { message: 'upsert without on_conflict would duplicate' });
-      }
-      if (!/merge-duplicates/.test(opts.headers?.Prefer || '')) {
-        return json(409, { message: 'duplicate key value violates unique constraint' });
-      }
-      for (const r of body) {
-        if (r.user_id !== tok.userId) {
-          return json(403, { message: 'new row violates row-level security policy' });
-        }
-        server.rows.set(`${r.user_id}:${r.id}`, { ...r });
-      }
-      return new Response(null, { status: 201 });
+    if (opts.method === 'POST' || opts.method === 'PATCH') {
+      const key = tok.userId + ':' + body.id;
+      if (body.user_id !== tok.userId) return json(403, {});
+      const existing = server.rows.get(key);
+      if (opts.method === 'POST' && existing) return json(409, {});
+      if (opts.method === 'PATCH' && existing?.updated_at !== u.searchParams.get('updated_at').slice(3)) return json(200, []);
+      server.rows.set(key, body);
+      if (server.dropAck) { server.dropAck = false; throw TypeError('Disconnected'); }
+      return json(200, [{ updated_at: body.updated_at }]);
     }
 
     if (opts.method === 'DELETE') {
@@ -224,21 +220,7 @@ function fakeSave(id = 'sv_test') {
 /* ---------------------------------------------------------------- the run */
 
 section('configuration');
-await throws('a dashboard URL is rejected',
-  async () => cloud.setCloudConfig('https://supabase.com/dashboard/project/abc', ANON),
-  /dashboard/i);
-await throws('a URL with no key is rejected',
-  async () => cloud.setCloudConfig(PROJECT, '   '), /anon key/i);
-await throws('nonsense is rejected',
-  async () => cloud.setCloudConfig('not a url at all', ANON), /does not look like a URL/i);
-ok('fresh browser connects to GAFFER with the public project key', cloud.cloudConfig().url === 'https://xztmgvpbumollxjvfbjl.supabase.co' && cloud.cloudConfig().anonKey.startsWith('sb_publishable_'));
-
-cloud.setCloudConfig(`${PROJECT}/`, ANON);
-ok('trailing slash trimmed', cloud.cloudConfig().url === PROJECT, cloud.cloudConfig().url);
-ok('bare host gets https', (() => {
-  cloud.setCloudConfig('demo.supabase.co', ANON);
-  return cloud.cloudConfig().url === PROJECT;
-})());
+ok('fresh browser uses GAFFER’s hosted project', cloud.cloudConfig().url === PROJECT);
 
 section('sign-up and sign-in');
 server.requireConfirm = true;
@@ -255,14 +237,14 @@ await throws('a wrong password is reported plainly',
 await cloud.signIn('me@example.com', 'hunter2hunter2');
 ok('signed in', cloud.signedIn() && cloud.accountEmail() === 'me@example.com');
 ok('session survives a reload', (() => {
-  const raw = JSON.parse(localStorage.getItem('gaffer.cloud.session'));
+  const raw = JSON.parse(sessionStorage.getItem('gaffer.cloud.session'));
   return !!raw.refreshToken && !!raw.userId;
 })());
 
 section('a missing table is diagnosed, not shrugged at');
 server.tableMissing = true;
 await throws('testConnection names the schema file', () => cloud.testConnection(),
-  /schema\.sql/);
+  /temporarily unavailable/);
 server.tableMissing = false;
 ok('testConnection passes once the table is there', await cloud.testConnection());
 
@@ -294,11 +276,11 @@ await throws('downloading something that is gone says so',
   () => cloud.pullSave('sv_missing'), /no longer in the cloud/i);
 
 section('token refresh');
-const beforeRefresh = JSON.parse(localStorage.getItem('gaffer.cloud.session')).accessToken;
+const beforeRefresh = JSON.parse(sessionStorage.getItem('gaffer.cloud.session')).accessToken;
 // Age the session past the refresh threshold.
-const aged = JSON.parse(localStorage.getItem('gaffer.cloud.session'));
+const aged = JSON.parse(sessionStorage.getItem('gaffer.cloud.session'));
 aged.expiresAt = Date.now() + 5_000;
-localStorage.setItem('gaffer.cloud.session', JSON.stringify(aged));
+sessionStorage.setItem('gaffer.cloud.session', JSON.stringify(aged));
 
 
 server.calls.length = 0;
@@ -306,7 +288,7 @@ const [a, b] = await Promise.all([cloud.listCloudSaves(), cloud.listCloudSaves()
 const refreshCalls = server.calls.filter((c) => c.search.includes('refresh_token')).length;
 ok('two parallel calls share one refresh', refreshCalls === 1, `refreshes: ${refreshCalls}`);
 ok('both calls still succeeded', a.length === 1 && b.length === 1);
-const afterRefresh = JSON.parse(localStorage.getItem('gaffer.cloud.session'));
+const afterRefresh = JSON.parse(sessionStorage.getItem('gaffer.cloud.session'));
 ok('the access token actually rotated', afterRefresh.accessToken !== beforeRefresh);
 ok('the user id survived a refresh that carried no user object',
   afterRefresh.userId === 'user_1', `userId: ${afterRefresh.userId}`);
@@ -358,12 +340,9 @@ ok('a recovery token changes the password used at next login', cloud.signedIn())
 const before = server.calls.length;
 await throws('an incomplete recovery link is rejected', () => cloud.changeRecoveredPassword('broken', 'new'), /reset link/);
 ok('no credential is sent for an unrecognized issuer', server.calls.length === before);
-cloud.clearCloudConfig();
-ok('switching back to GAFFER restores its hosted project and signs out', !cloud.signedIn()
-  && cloud.cloudConfig().url === cloud.hostedProject.url);
+await cloud.signOut();
 
 section('Google sign-in and private saves in both editions');
-cloud.setCloudConfig(PROJECT, ANON);
 const location = window.location;
 location.assign = href => { location.href = href; };
 globalThis.history = { replaceState: (_, title, path) => { location.href = new URL(path, location.href).href; } };
@@ -382,7 +361,7 @@ for (const [edition, path] of [['fc27', '/gaffer/'], ['fifa18', '/gaffer/fifa18/
   location.href = page + '?code=one-time-code';
   const result = await cloud.finishGoogleSignIn();
   ok(edition + ' verifies PKCE, removes the code and remembers the local career', result.careerId === slot
-    && location.href === page && tabState.size === 0 && cloud.accountEmail() === 'player@example.com');
+    && location.href === page && !tabState.has('gaffer.cloud.google') && cloud.accountEmail() === 'player@example.com');
   const career = { ...fakeSave(slot), edition };
   await cloud.pushSave(career);
   ok(edition + ' can sync and restore the career with a Google session',
@@ -396,32 +375,49 @@ ok('a cancellation leaves the player signed out', !cloud.signedIn() && !tabState
 location.href += '?code=unsolicited';
 await throws('a callback without the initiating tab cannot sign in', () => cloud.finishGoogleSignIn(), /start Google sign-in again/i);
 
-section('cloud restore when previous careers fill the browser');
-store.clear();
-window.__GAFFER_EDITION = 'fc27';
-const contemporary = await import('../src/game/save.js?edition=fc27');
-const old = fakeSave('older-slot');
-old.manager.name = 'Ødegaard ⚽';
-contemporary.writeSave(old, { club: 'Arsenal' });
-const originalSet = localStorage.setItem;
-const limit = [...store.values()].join('').length + 16;
-localStorage.setItem = (key, value) => {
-  const size = [...store].reduce((n, [k, v]) => n + (k === key ? 0 : v.length), value.length);
-  if (size > limit) throw new DOMException('Full', 'QuotaExceededError');
-  originalSet(key, value);
-};
-window.__GAFFER_EDITION = 'fifa18';
-const classic = await import('../src/game/save.js?edition=fifa18');
-const imported = { ...fakeSave('download'), edition: 'fifa18' };
-classic.writeSave(imported, { club: 'Arsenal' });
-ok('the downloaded classic career survives local reload', JSON.stringify(classic.loadSave('download')) === JSON.stringify(imported));
-ok('the older contemporary career and metadata survive compaction', JSON.stringify(contemporary.loadSave(old.id)) === JSON.stringify(old)
-  && contemporary.listSaves()[0].club === 'Arsenal');
-localStorage.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };
-await throws('a full store refuses an impossible write', () => classic.writeSave(fakeSave('impossible')), /Full/);
-ok('the previously stored careers survive the failed write', classic.listSaves().length === 1
-  && contemporary.loadSave(old.id).manager.name === old.manager.name);
-localStorage.setItem = originalSet;
-
+section('account-only saves, preferences and legacy removal');
+localStorage.setItem = () => { throw Error('Persistent browser writes are disabled'); };
+await cloud.signIn('me@example.com', 'updated-password');
+const { loadPreferences, getSettings, setSetting, flushPreferences } = await import('../src/game/save.js');
+await loadPreferences();
+setSetting('muted', false);
+setSetting('textSize', 'large');
+await flushPreferences();
+await loadPreferences();
+ok('account preferences round-trip independently of browser storage', !getSettings().muted && getSettings().textSize === 'large');
+const { saveNow, scheduleSave, flushCareer } = await import('../src/game/cloudsync.js');
+for (const edition of ['fc27','fifa18']) {
+  const game = { save: { ...fakeSave('only-' + edition), edition }, club: { name: 'Arsenal' }, seasonLabel: 'First season' };
+  await saveNow(game);
+  server.dropAck = true;
+  await throws(edition + ' detects a lost acknowledgement', () => saveNow(game), /Disconnected/);
+  await flushCareer(game);
+  const stale = await cloud.pullSave(game.save.id, edition);
+  game.save.day++;
+  scheduleSave(game, err => { throw err; });
+  const write = flushCareer(game);
+  game.save.day++;
+  scheduleSave(game, err => { throw err; });
+  await write;
+  ok(edition + ' persists the latest change during a pending save', (await cloud.pullSave(game.save.id, edition)).day === game.save.day);
+  await throws(edition + ' detects a stale second device', () => cloud.pushSave(stale), /another device/);
+  server.tableMissing = true;
+  game.save.day++;
+  await throws(edition + ' reports a save outage', () => saveNow(game), /temporarily unavailable/);
+  server.tableMissing = false;
+  await flushCareer(game);
+  ok(edition + ' retries unsaved changes and filters the slot list', (await cloud.pullSave(game.save.id)).day === game.save.day
+    && (await cloud.listCloudSaves(edition)).every(slot => slot.edition === edition));
+}
+ok('careers and preferences never write localStorage', store.size === 0);
+const { legacyData, discardLegacyData } = await import('../src/core/legacy-storage.js');
+store.set('other.app', 'keep');
+store.set('gaffer.cloud.session', 'obsolete');
+store.set('gaffer.saves.v3.fc27', JSON.stringify(Object.fromEntries(Array.from({length:11},(_,i)=>['old'+i,{}]))));
+ok('old careers are counted without importing them', legacyData().count === 11);
+discardLegacyData();
+ok('cleanup removes only GAFFER data', legacyData() === null && store.size === 1 && store.get('other.app') === 'keep');
+await cloud.signOut();
+ok('signing out clears temporary authentication', tabState.size === 0);
 console.log(`\n${failures ? 'FAILED' : 'PASSED'} — ${checks - failures}/${checks} checks`);
 process.exit(failures ? 1 : 0);

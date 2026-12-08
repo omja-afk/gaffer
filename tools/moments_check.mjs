@@ -3,7 +3,6 @@ import { readFile } from 'node:fs/promises';
 import { loadEdition } from '../src/core/data.js';
 import { Game } from '../src/game/world.js';
 import { creditAppearance, wonTrophy } from '../src/game/moments.js';
-import { saveGame, loadSave } from '../src/game/save.js';
 
 const store=new Map();
 globalThis.localStorage={getItem:k=>store.get(k) ?? null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
@@ -77,8 +76,7 @@ for(const edition of ['fc27','fifa18']) {
   s.day++;g.processArrivals();g.processArrivals();assert.equal(s.moments.length,before+1);
   assert.equal(s.moments.at(-1).from,rival);
   s.momentSeen=s.moments.at(-1).id;
-  assert.ok(saveGame(g).ok);
-  const restored=new Game(data,loadSave(s.id));
+  const restored=new Game(data,JSON.parse(JSON.stringify(g.save)));
   assert.deepEqual(restored.save.moments,s.moments);
   assert.equal(restored.save.manager.face,2);assert.equal(restored.save.manager.avatar,'Suit');
   assert.ok(!restored.save.moments.some(m=>m.id>restored.save.momentSeen));
@@ -96,6 +94,6 @@ for(const edition of ['fc27','fifa18']) {
   assert.equal(s.moments.at(-1).manager.face,2);assert.notEqual(s.finance,s.offices[club.id].finance);
   assert.ok(s.tactics.lineup.filter(Boolean).every(pid=>g.state(pid).clubId===next));
   assert.equal(g.takeJob(next),false);
-  assert.ok(saveGame(g).ok);assert.equal(new Game(data,loadSave(s.id)).club.id,next);
+  assert.equal(new Game(data,JSON.parse(JSON.stringify(g.save))).club.id,next);
   console.log(edition+' · appointment, registrations, failed and completed deals, captain farewell, fees, shirt numbers, deferred moves, trophy credit, job change and reload passed');
 }

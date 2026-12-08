@@ -4,7 +4,6 @@ import { crest, toast, closeModal, modal } from '../components.js';
 import { managerFigure, appearanceEditor } from '../manager.js';
 import { momentHistory } from './splash.js';
 import { finances, history } from './board.js';
-import { saveGame } from '../../game/save.js';
 
 export function officeFrame(app,body) {
   const m=app.game.save.manager;
@@ -30,7 +29,7 @@ export function budgetOverview(app) {
 
 export function managerProfile(app) {
   const g=app.game,m=g.save.manager;
-  function persist(){const result=saveGame(g);if(!result.ok)toast(result.error,'bad');app.refresh();}
+  function persist(){app.autosave();app.refresh();}
   return h('section.profile-office',h('small',g.club.name),h('h1','Manager Profile'),
     appearanceEditor(m,persist),h('h2',m.name),h('p.dim',[m.nation,m.philosophy,m.style].filter(Boolean).join(' · ')));
 }

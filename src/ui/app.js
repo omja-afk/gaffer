@@ -11,8 +11,8 @@ import { sound } from '../core/audio.js';
 import { h, icon, mount, clear } from '../core/dom.js';
 import { money, fmtDate, ordinal } from '../core/fmt.js';
 import { crest, toast, modal, closeModal } from './components.js';
-import { saveGame, getSettings } from '../game/save.js';
-import { maybeSync } from '../game/cloudsync.js';
+import { getSettings } from '../game/save.js';
+import { scheduleSave, saveNow } from '../game/cloudsync.js';
 
 import { renderHub } from './screens/hub.js';
 import { renderTactics } from './screens/tactics.js';
@@ -241,16 +241,21 @@ export class App {
       })));
   }
 
-  presentNext() {
+  async presentNext() {
+    if (this.savingMoment) return;
     if(this.root.activeKeys!==this.keys || this.screen==='matchday' || document.querySelector('.modal'))return;
     const s=this.game.save;
     const moment=s.moments?.find(m=>m.id>(s.momentSeen || 0));
     if(!moment)return;
     const previous=s.momentSeen;
     s.momentSeen=moment.id;
-    const result=saveGame(this.game);
-    if(!result.ok){s.momentSeen=previous;toast(result.error,'bad');return;}
-    showMoment(this,moment);
+    this.savingMoment = true;
+    try {
+      await saveNow(this.game);
+      if (this.root.activeKeys === this.keys && this.screen !== 'matchday' && !document.querySelector('.modal')) showMoment(this, moment);
+      else { s.momentSeen = previous; this.autosave(); }
+    } catch (err) { s.momentSeen = previous; toast(err.message, 'bad'); }
+    finally { this.savingMoment = false; }
   }
 
   renderScreen() {
@@ -344,11 +349,7 @@ export class App {
   }
 
   autosave() {
-    if (!getSettings().autoSave) return;
-    const r = saveGame(this.game);
-    if (!r.ok) toast(r.error, 'bad');
-    // Throttled inside; a career is too big to push on every advanced day.
-    maybeSync(this.game);
+    scheduleSave(this.game, err => toast(err.message, 'bad'));
   }
 
   /* -------------------------------------------------------- end states */
@@ -398,7 +399,7 @@ export class App {
           + `Final record: ${this.game.save.manager.record.w}W `
           + `${this.game.save.manager.record.d}D ${this.game.save.manager.record.l}L.`),
         h('p.dim', 'Start a fresh career from the main menu.')),
-      actions: [h('button.btn.pri', { onclick: () => location.reload() }, 'Back to the menu')],
+      actions: [h('button.btn.pri', { onclick: async () => { try { await saveNow(this.game); location.reload(); } catch (err) { toast(err.message, 'bad'); } } }, 'Back to the menu')],
     });
   }
 }

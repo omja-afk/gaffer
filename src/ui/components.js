@@ -94,7 +94,7 @@ export function portrait(player, size = 44, data = null) {
   if(photo.startsWith('action/')) box.classList.add('match-photo');
   const img=h('img.portrait',{alt:player.name,loading:'lazy',decoding:'async',
     dataset:{art:photo},
-    onload:()=>box.classList.add('has-photo'),onerror:e=>{
+    onload:e=>{ if(box.contains(e.currentTarget)) box.classList.add('has-photo'); },onerror:e=>{
       box.classList.remove('has-photo');
       e.currentTarget.remove();
       showShirt();

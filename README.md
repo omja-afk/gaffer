@@ -96,18 +96,11 @@ rail on the left.
 There is a longer note on what is modelled and why in
 [`docs/FC27-NOTES.md`](docs/FC27-NOTES.md).
 
-Careers save to your browser. To move one between machines, either **Options →
-Export to file**, or sign in to GAFFER for cloud saves (below).
+## Accounts and saves
 
-## Cloud saves
+Both editions require sign-in. Continue with Google or use a verified email account. Each edition opens its own careers directly from Supabase. Changes save automatically. **Identity → Career Settings** offers Save now, Career menu and Sign out. Authentication lasts for the browser tab session. Account preferences follow the player across devices.
 
-Choose **Sign in / Create account** on the career menu. Both editions use the hosted GAFFER Supabase project. Sign in to upload, restore and automatically sync your careers. Each edition lists its own saves. You can also play locally without an account.
-
-Choose **Continue with Google** to sign in through Supabase and return to the same edition. Starting from an open career also saves it locally before leaving and reopens it when you return. Google sign-in uses the existing private cloud-save account and does not need an email from GAFFER.
-
-Email/password registration still requires confirmation. The hosted project uses Supabase's built-in mail service, which delivers confirmation and recovery emails only to project team addresses. Public email delivery requires custom SMTP.
-
-**Options → Cloud saves** controls automatic uploads and offers manual upload and download. The sign-in panel includes password recovery. Existing custom project connections still work. To host your own database, apply [the schema](supabase/schema.sql), configure the game's authentication return URLs, and select **Use another project**.
+Supabase email verification stays enabled. The built-in mail service delivers confirmation and recovery emails only to project team addresses. Public players can use Google sign-in. The [database schema](supabase/schema.sql) includes per-account row-level security. Older browser careers can be permanently removed with **Clear old browser data**.
 
 ## Staying up to date
 
