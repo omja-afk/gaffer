@@ -37,6 +37,7 @@ import {
   askingPrice, evaluateBid, contractDemand, persuasion, projectedRole, squadNeeds,
   aiTransferPass, generateIncomingOffers, roundFee, generateYouth, isUntouchable,
 } from './transfers.js';
+import { depthCounts, depthShortfall, canRelease, depthGroup } from './transfers.js';
 import { rivalInterestTick, makeOffer, readTerms, openTalks, findNegotiation }
   from './negotiation.js';
 import { evaluateLoan, takeLoan, buyLoanee, returnLoans, renewalTerms,
@@ -218,6 +219,11 @@ export class Game {
     save.cups.domestic = cup;
 
     const g = new Game(data, save);
+    // A few edition squads arrive without proper cover: one natural keeper, or
+    // none. Plug those gaps before a ball is kicked, on a stream of its own so a
+    // division that needs nothing plays out exactly as it did before.
+    const depthRng = makeRng((seed ^ 0x5d3f7) >>> 0);
+    for (const cid of leagueClubs) g.fillDepth(cid, depthRng);
     g.setupSeason(rng);
     g.rng = rng;
 
@@ -1674,8 +1680,15 @@ export class Game {
         + 'senior players left on the bench fade.');
     }
 
+    // The natural-position cover each AI club goes into the summer with. Renewals
+    // and retirements below both read it, so a club cannot let its last
+    // goalkeepers walk out of the door in the same June.
+    const cover = this.squadCover();
+
     for (const id in s.states) {
       const ps = s.states[id];
+      const counts = ps.loan ? null : cover.get(ps.clubId);
+      const pos = this.base(+id)?.pos;
       ps.age++;
       ps.season = blankSeason();
       ps.contract.years = Math.max(0, ps.contract.years - 1);
@@ -1689,7 +1702,8 @@ export class Game {
       // as real clubs do; releasing every one of them emptied the league of its
       // best players within a few summers and left the free-agent pool to age.
       if (ps.contract.years <= 0 && !ps.futureMove && !ps.loan && ps.clubId
-          && ps.clubId !== s.manager.clubId && s.rosters[ps.clubId] && this.aiKeeps(ps, rng)) {
+          && ps.clubId !== s.manager.clubId && s.rosters[ps.clubId]
+          && ((counts && ps.age <= 35 && !canRelease(counts, pos)) || this.aiKeeps(ps, rng))) {
         ps.contract.years = ps.age >= 31 ? 1 : randInt(rng, 2, 4);
         ps.contract.wage = Math.round(ps.contract.wage * 1.05 / 500) * 500;
       }
@@ -1698,10 +1712,18 @@ export class Game {
         if (ps.clubId === s.manager.clubId) this.post('transfer', this.base(+id).name + ' leaves on a free', 'His contract has expired.');
         const roster = s.rosters[ps.clubId];
         if (roster) s.rosters[ps.clubId] = roster.filter((x) => +x !== +id);
+        if (counts && depthGroup(pos)) counts[depthGroup(pos).id]--;
         ps.clubId = null;
       }
-      // Retirement.
-      if (!ps.futureMove && ps.age >= 35 && rng() < (ps.age - 33) * 0.22) {
+      // Retirement. A veteran who is still one of the last men in his position
+      // at an AI club gives it one more year rather than leave it short.
+      const retiring = !ps.futureMove && ps.age >= 35 && rng() < (ps.age - 33) * 0.22;
+      const needed = ps.clubId && counts && ps.age < 38 && !canRelease(counts, pos);
+      if (retiring && !needed) {
+        if (ps.clubId && counts && depthGroup(pos)) counts[depthGroup(pos).id]--;
+        // Remembered, so the scouting screens do not bring him back from the
+        // edition data once his live state is gone.
+        (s.retired ||= []).push(+id);
         const roster = s.rosters[ps.clubId];
         if (roster) s.rosters[ps.clubId] = roster.filter((x) => +x !== +id);
         if (ps.clubId === s.manager.clubId) {
@@ -1817,6 +1839,74 @@ export class Game {
    * shop for themselves out of season, so without this they shrink year on year
    * until a team turns up with nine players.
    */
+  /**
+   * Natural-position counts for every AI club in the division, leaving out
+   * players already promised elsewhere and loanees who are about to go home.
+   * Keyed by club id.
+   */
+  squadCover() {
+    const s = this.save;
+    const out = new Map();
+    for (const cid of s.leagueClubs) {
+      if (cid === s.manager.clubId) continue;
+      out.set(cid, depthCounts((s.rosters[cid] || [])
+        .filter((id) => !s.states[id]?.futureMove && !(s.states[id]?.loan && s.states[id].loan.parentClubId !== cid))
+        .map((id) => this.base(id)?.pos)));
+    }
+    return out;
+  }
+
+  /**
+   * Bring a club up to its minimum natural cover in every position (see
+   * DEPTH_GROUPS): goalkeepers first, from the free agents a club of its
+   * standing could attract, and failing that a youngster of the right position
+   * promoted from its academy. Returns how many players were added.
+   */
+  fillDepth(cid, rng, freeAgents = []) {
+    const s = this.save;
+    const roster = s.rosters[cid] || (s.rosters[cid] = []);
+    const club = this.data.clubById.get(cid);
+    if (!club) return 0;
+    const leaving = (id) => s.states[id]?.futureMove;
+    const short = depthShortfall(roster.filter((id) => !leaving(id)).map((id) => this.base(id)?.pos));
+    let added = 0;
+    for (const [group, missing] of short) {
+      let need = missing;
+      while (need > 0) {
+        const idx = freeAgents.findIndex((id) => {
+          const ps = s.states[id];
+          return ps && !ps.clubId && group.positions.includes(this.base(id)?.pos)
+            && ps.age <= 33 && ps.ovr <= club.rep * 0.9 + 12;
+        });
+        if (idx < 0) break;
+        const id = freeAgents.splice(idx, 1)[0];
+        const ps = s.states[id];
+        this.movePlayer(id, cid);
+        ps.contract = {
+          wage: Math.round(ps.contract.wage * 0.95 / 500) * 500,
+          years: randInt(rng, 1, 3),
+          release: 0,
+        };
+        ps.season = blankSeason();
+        need--; added++;
+      }
+      if (need > 0) {
+        const positions = Array.from({ length: need }, (_, i) => group.fill[i % group.fill.length]);
+        const kids = realisticIntake(generateYouth(club, rng, s.nextYouthId, need, positions));
+        s.nextYouthId += kids.length + 1;
+        s.youthPlayers = [...(s.youthPlayers || []), ...kids];
+        for (const k of kids) {
+          const ps = initPlayerState(k, rng);
+          ps.clubId = cid;
+          s.states[k.id] = ps;
+          roster.push(k.id);
+        }
+        added += kids.length;
+      }
+    }
+    return added;
+  }
+
   /** Whether an AI club offers an expiring player a new deal. */
   aiKeeps(ps, rng) {
     const roster = this.save.rosters[ps.clubId] || [];
@@ -1862,11 +1952,20 @@ export class Game {
     for (const cid of s.leagueClubs) {
       const roster = s.rosters[cid] || (s.rosters[cid] = []);
       const isUser = cid === s.manager.clubId;
+      // Positions before numbers: a full squad with no goalkeeper still cannot
+      // play. This is a safety net for your squad too, never a replacement for
+      // signing your own cover.
+      let signed = this.fillDepth(cid, rng, freeAgents);
       // Your own squad is only topped up as a safety net; its size is your call.
       const min = isUser ? 20 : MIN_SQUAD;
-      if (roster.length >= min) continue;
+      if (roster.length >= min) {
+        if (isUser && signed) this.post('transfer', 'Squad topped up',
+          `The squad was short of natural cover in at least one position, so ${signed} player`
+          + `${signed === 1 ? ' has' : 's have'} been brought in to fill the gap. `
+          + `You will want better than that before the season starts.`);
+        continue;
+      }
       const club = this.data.clubById.get(cid);
-      let signed = 0;
 
       // Sign free agents a club of this standing could plausibly attract.
       while (roster.length < min && freeAgents.length) {

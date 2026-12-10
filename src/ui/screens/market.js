@@ -5,14 +5,14 @@ import { fitRating,shapeOf } from '../../game/tactics.js';
 
 import { h, icon, clear } from '../../core/dom.js';
 import { divisionCountries } from '../../core/flags.js';
-import { searchName, money, moneyFull, wage, fmtDate, ordinal, posGroup } from '../../core/fmt.js';
+import { money, moneyFull, wage, fmtDate, ordinal, posGroup } from '../../core/fmt.js';
 import { competitionBadge, associationBadge, portrait, flag, crest, ovrPill, posPill, dataTable, panel, pageHead,
          toast, modal, closeModal, meter, statusChip, fcCard, statStrip, subTabs }
   from '../components.js';
 import { approachButton } from './purchase.js';
 import { wageOrigin } from '../../core/wages.js';
 import { openPlayer } from './player.js';
-import { loanEligibility } from '../../game/deals.js';
+import { searchTransfers, searchLoans } from '../../game/market.js';
 
 const POSITIONS = ['GK', 'CB', 'LB', 'RB', 'LWB', 'RWB', 'CDM', 'CM', 'CAM',
                    'LM', 'RM', 'LW', 'RW', 'CF', 'ST'];
@@ -362,38 +362,7 @@ function recruitmentDossier(app, p) {
 }
 
 function searchPlayers(app, f) {
-  const g = app.game;
-  const me = g.save.manager.clubId;
-  const text = searchName(f.text);
-  const out = [];
-
-  for (const base of g.data.players) {
-    const ps = g.state(base.id);
-    const clubId = ps ? ps.clubId : base.clubId;
-    if (clubId === me) continue;
-    if (!clubId) continue;
-
-    const ovr = ps?.ovr ?? base.ovr;
-    const pot = ps?.pot ?? base.pot;
-    const age = ps?.age ?? base.age;
-    if (ovr < f.minOvr || pot < (f.minPot || 0) || age > f.maxAge) continue;
-    if (f.nation && base.nat !== f.nation) continue;
-    if (f.pos && base.pos !== f.pos && !(base.alt || []).includes(f.pos)) continue;
-    if (text && !searchName(base.name).includes(text)
-        && !searchName(base.fullName).includes(text)) continue;
-    if (f.league) {
-      const c = g.data.clubById.get(clubId);
-      if (c?.league !== f.league) continue;
-    }
-    const price = g.priceFor(base.id, me);
-    if (f.maxValue && price > f.maxValue) continue;
-
-    out.push({ ...(g.player(base.id) || base), price });
-    if (out.length > 4000) break;
-  }
-
-  out.sort((a, b) => b.ovr - a.ovr);
-  return out.slice(0, 300);
+  return searchTransfers(app.game, f);
 }
 
 function targetColumns(app) {
@@ -619,7 +588,6 @@ function askForMore(app, offer, p) {
 
 function loansTab(app) {
   const g = app.game;
-  const me = g.save.manager.clubId;
   const f = app.loanFilter || (app.loanFilter = { text: '', pos: '', maxAge: 24 });
 
   const apply = () => app.refresh();
@@ -641,45 +609,8 @@ function loansTab(app) {
           oninput: (e) => { f.maxAge = +e.target.value; clearTimeout(app._lt);
             app._lt = setTimeout(apply, 200); } })))));
 
-  // Only players a club would actually lend. This runs the same gate the enquiry
-  // runs, so the list cannot promise somebody the model will refuse.
-  //
-  // Squad standing needs each selling club's roster in rating order; building
-  // that per player would mean thousands of rebuilds, so each club is ordered
-  // once and reused.
-  const text = searchName(f.text);
-  const rankCache = new Map();
-  const rankOf = (clubId, playerId) => {
-    let order = rankCache.get(clubId);
-    if (!order) {
-      order = (g.roster(clubId) || []).map((p) => p.id);
-      rankCache.set(clubId, order);
-    }
-    const idx = order.indexOf(playerId);
-    return order.length && idx >= 0 ? 1 - idx / order.length : 0.5;
-  };
-
-  const out = [];
-  for (const base of g.data.players) {
-    const ps = g.state(base.id);
-    const clubId = ps ? ps.clubId : base.clubId;
-    if (!clubId || clubId === me) continue;
-    const age = ps?.age ?? base.age;
-    const ovr = ps?.ovr ?? base.ovr;
-    if (age > f.maxAge || ovr < 58) continue;
-    if (f.pos && base.pos !== f.pos && !(base.alt || []).includes(f.pos)) continue;
-    if (text && !searchName(base.name).includes(text)) continue;
-
-    const club = g.data.clubById.get(clubId);
-    const live = ps || g.effectiveState(base.id);
-    if (!live) continue;
-    if (!loanEligibility(live, rankOf(clubId, base.id), club?.rep ?? 60).ok) continue;
-
-    out.push({ ...(g.player(base.id) || base), live, clubName: club?.name || '' });
-    if (out.length > 400) break;
-  }
-  out.sort((a, b) => (b.live?.pot ?? b.pot) - (a.live?.pot ?? a.pot));
-  const rows = out.slice(0, 250);
+  // Only players a club would actually lend: the same gate the enquiry runs.
+  const { rows, total } = searchLoans(g, f);
 
   const cols = [
     { key: 'pos', label: 'Pos', width: '52px', value: (p) => p.pos,
@@ -708,7 +639,7 @@ function loansTab(app) {
   return h('div', controls,
     h('div.panel',
       h('h3', h('span', 'Available for loan'), h('div.grow'),
-        h('span.muted.tiny', `${rows.length} shown of ${out.length}`)),
+        h('span.muted.tiny', `${rows.length} shown of ${total}`)),
       dataTable(rows, cols, {
         sortKey: 'pot', sortDir: -1,
         onRow: (p) => openPlayer(app, p.id),
