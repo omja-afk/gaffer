@@ -4,12 +4,13 @@ import {crest} from '../components.js';
 import {shapeOf,formationOf} from '../../game/tactics.js';
 import {GAME_PLANS,PLAN_GROUPS,executionProfile,readGamePlan,writeGamePlan} from '../../game/gameplan.js';
 
-const colours={attacking:'#ff896d',control:'#ffce72',counter:'#6ec6ff',defensive:'#86ddac',custom:'#b3aedc'};
+const colours={attacking:'#ff896d',control:'#ffce72',counter:'#6ec6ff',defensive:'#86ddac',special:'#e6c45a',custom:'#b3aedc'};
 const crestPaths={
   attacking:'M5 23V12m-4 4 4-5 4 5m6 7V4m-4 4 4-5 4 5m6 15V12m-4 4 4-5 4 5',
   control:'M5 22 14 7l12 13-21 2m9-15 4 1m-4-1 1 5',
   counter:'M3 23h8L23 8m-7 0h8v8M3 16h6m-4-6h7',
   defensive:'M3 7v10m-3-3 3 4 3-4m8-11v17m-4-4 4 5 4-5m7-12v10m-3-3 3 4 3-4M2 25h25',
+  special:'M15 3l3.4 7 7.6 1.1-5.5 5.4 1.3 7.6L15 20.5l-6.8 3.6 1.3-7.6L4 11.1l7.6-1.1z',
   custom:'M3 7h24M3 15h24M3 23h24M10 4v6m11 2v6m-8 2v6'
 };
 function glyph(id) {
@@ -79,6 +80,7 @@ function board(entries,tactics,values,section,colour) {
 function readouts(skills,id) {
   const definitions={attacking:[['Movement','running'],['Wide delivery','delivery']],control:[['Midfield control','control'],['Distribution','release']],
     counter:[['Running power','running'],['Outlet passing','release']],defensive:[['Organisation','organisation'],['Defensive cover','cover']],
+    special:[['Switching play','release'],['Defensive cover','cover']],
     custom:[['Midfield control','control'],['Running power','running']]};
   return h('div.plan-readouts',definitions[id].map(([label,key])=>h('div',h('span',label),h('b',Math.round(skills[key])),h('i',h('i',{style:{width:Math.max(0,Math.min(100,skills[key]))+'%'}})))));
 }
@@ -100,7 +102,8 @@ export function gamePlanDesk(app,liveSide=null,onApply=null) {
     const active=GAME_PLANS.find(p=>p.id===selected), dirty=!matches(values,applied) || pattern!==appliedPattern;
     const choose=id=>{
       if(selected==='custom')custom={...values};
-      selected=id;values={...(GAME_PLANS.find(p=>p.id===id)?.values || custom)};confirmed=false;draw('preset-'+id);
+      const plan=GAME_PLANS.find(p=>p.id===id);
+      selected=id;values={...(plan?.values || custom)};if(plan?.pattern)pattern=plan.pattern;confirmed=false;draw('preset-'+id);
     };
     const change=(key,v,focus)=>{
       values={...values,[key]:v};custom={...values};selected='custom';confirmed=false;draw(focus);

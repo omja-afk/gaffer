@@ -29,10 +29,13 @@ const definitions = [
   ['control','Control','Offer short angles around the ball. A composed midfield can keep it under pressure and wait for an opening.',[0,0,1,1,0,0,0,1,1,1,1,0]],
   ['counter','Counter','Draw the opposition forward, then release runners behind their line. The first pass and the first few strides matter.',[2,2,0,0,2,0,1,0,0,0,1,0]],
   ['defensive','Defensive','Protect the middle in two compact lines. Hold positions and leave fewer players available for the next attack.',[0,2,0,0,0,1,0,0,0,0,0,0]],
+  // After Mourinho's weak- and strong-side overloads: a compact, organised block,
+  // a pivot that switches play, wingers cutting inside and full-backs overlapping.
+  ['special','Special One','Mourinho’s overload. Stay compact, then let the pivot switch play: the far winger cuts inside for the striker’s lay-off, or the full-back overlaps the strong side.',[1,1,1,0,1,1,1,0,1,0,1,0],'read'],
 ];
 const keys=PLAN_GROUPS.flatMap(([,rows])=>rows.map(([key])=>key));
-export const GAME_PLANS=definitions.map(([id,name,note,levels])=>({
-  id,name,note,values:Object.fromEntries(keys.map((key,i)=>[key,levels[i]])),
+export const GAME_PLANS=definitions.map(([id,name,note,levels,pattern])=>({
+  id,name,note,pattern,values:Object.fromEntries(keys.map((key,i)=>[key,levels[i]])),
 }));
 const mentalities=['defensive','balanced','attacking'], widths=['narrow','normal','wide'], pressures=['deep','balanced','high'];
 export function readGamePlan(t) {
