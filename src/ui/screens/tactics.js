@@ -62,9 +62,12 @@ export function pitchView(app) {
         h('button.btn.sm',{onclick:()=>swapDialog(app,p.id)},'Swap player'),assignment && h('button.btn.sm',{onclick:()=>openRole(app,index,slots[index][0],p)},roleById(assignment.role).name+' · Instructions')));
   }
   const aside=h('aside.sheet-detail',details(selected));
-  function selectCard(id) {
+  function selectCard(id, initial=false) {
     const p=byId.get(id);
     if(!p)return;
+    // A card the manager clicked, as opposed to the one shown by default: an
+    // empty bench slot clicked next takes that player.
+    if(!initial) app.pickedPlayer=id;
     app.sheetPlayer=id; aside.replaceChildren(details(p));
     for(const card of desk.querySelectorAll('.fc[data-player]'))card.setAttribute('aria-pressed',String(+card.dataset.player===id));
   }
@@ -75,8 +78,8 @@ export function pitchView(app) {
       issues.length ? h('button.btn.sm',{onclick:()=>issueList(app,issues)},issues.length+(issues.length===1?' selection issue':' selection issues')) : h('span.ready-status',{role:'status'},'✓ XI ready · all players available'),
       h('button.btn.sm',{onclick:()=>swapDialog(app)},'Swap players')),
     h('div.team-workspace',h('div.sheet-left',pitch(app,slots,byId,false,selectCard),benchStrip(app,squad,byId,selectCard),
-      h('details.panel.sheet-drawer',h('summary','Reserves · '+squad.filter(p=>!t.lineup.includes(p.id)&&!t.bench.includes(p.id)).length),reservesPanel(app,squad,byId,selectCard))),aside));
-  if(selected) selectCard(selected.id);
+      h('details.panel.sheet-drawer',h('summary','Reserves · '+squad.filter(p=>!t.lineup.includes(p.id)&&!liveBench(app).includes(p.id)).length),reservesPanel(app,squad,byId,selectCard))),aside));
+  if(selected) selectCard(selected.id, true);
   return desk;
 }
 
@@ -122,7 +125,7 @@ function swapDialog(app,preferred) {
   const first=pick('Player',preferred || t.lineup[0]),second=pick('Swap with',t.bench.find(id=>id!==preferred));
   const destinations={reserve:{kind:'reserve'},bench:{kind:'bench'}};
   second.lastChild.append(h('option',{value:'reserve'},'Move to reserves'));
-  if(t.bench.length<BENCH_MAX) second.lastChild.append(h('option',{value:'bench'},'Empty bench place'));
+  if(liveBench(app).length<BENCH_MAX) second.lastChild.append(h('option',{value:'bench'},'Empty bench place'));
   t.lineup.forEach((id,index)=>{
     if(!id){const key='vacant-'+index;destinations[key]={kind:'slot',index};
       second.lastChild.append(h('option',{value:key},'Vacant '+shapeOf(t)[index][0]));}
@@ -497,7 +500,10 @@ function benchStrip(app, squad, byId,selectPlayer) {
     strip.appendChild(node);
   });
   for (let i = benchIds.length; i < BENCH_MAX; i++) {
-    const free = h('div.bench-slot.free', { dataset: { kind: 'bench' } },
+    const free = h('div.bench-slot.free', { dataset: { kind: 'bench' }, role: 'button', tabindex: '0',
+      title: 'Drag a player here, or select one and click here',
+      onclick: () => benchClicked(app),
+      onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); benchClicked(app); } } },
       h('span.bench-plus', '+'),
       h('span.bench-free-label', 'Empty'));
     wireDrag(app, free);
@@ -512,6 +518,19 @@ function benchStrip(app, squad, byId,selectPlayer) {
     h('h3', h('span', 'Bench'), h('div.grow'),
       h('span.muted.tiny', `${benchIds.length} of ${BENCH_MAX}`)),
     h('div', { style: { padding: '0 2px 2px' } }, strip));
+}
+
+/** Click-to-place: the player last clicked goes into a free bench place. */
+function benchClicked(app) {
+  const t = app.game.save.tactics, id = app.pickedPlayer;
+  if (!id || !app.game.mySquad().some((p) => p.id === id)) {
+    toast('Select a player first, then click the empty place — or drag him onto it.', 'warn');
+    return;
+  }
+  if (liveBench(app).includes(id)) { toast('He is already on the bench.', 'warn'); return; }
+  const index = t.lineup.indexOf(id);
+  applyDrop(app, index >= 0 ? { kind: 'slot', index: String(index) } : { kind: 'reserve', id: String(id) }, { kind: 'bench' });
+  app.pickedPlayer = null;
 }
 
 function reservesPanel(app, squad, byId,selectPlayer) {
@@ -545,6 +564,17 @@ function reservesPanel(app, squad, byId,selectPlayer) {
    without it — and silently broke swapping players on the pitch. */
 let dragSrc = null;
 
+/**
+ * The bench as the screen draws it: squad members not in the XI. The saved
+ * list can still hold a player who has since been sold, loaned out or moved
+ * into the XI; counting him made a bench showing "6 of 7" refuse a seventh.
+ */
+function liveBench(app) {
+  const t = app.game.save.tactics, inXI = new Set(t.lineup.filter(Boolean));
+  const mine = new Set(app.game.mySquad().map((p) => p.id));
+  return (t.bench || []).filter((id) => mine.has(id) && !inXI.has(id));
+}
+
 function dropError(app,from,to) {
   const t=app.game.save.tactics;
   const read=d=>d.kind==='slot'?t.lineup[+d.index]:+d.id;
@@ -555,7 +585,7 @@ function dropError(app,from,to) {
       (to.kind==='slot' && from.kind!=='slot' && !app.game.player(a)?.available)) {
     return 'An injured or suspended player cannot enter the XI.';
   }
-  if (to.kind==='bench' && !b && from.kind!=='bench' && t.bench.length>=BENCH_MAX) {
+  if (to.kind==='bench' && !b && from.kind!=='bench' && liveBench(app).length>=BENCH_MAX) {
     return 'The bench is full. Select a substitute to exchange.';
   }
   return '';
@@ -624,9 +654,11 @@ function applyDrop(app, from, to) {
   if (!a || !squad.some(p=>p.id===a)) return;
   const error=dropError(app,from,to);
   if(error) {toast(error,'warn');return;}
+  const before=liveBench(app);   // read before the lineup changes under it
+  delete app.game.save.selectionRestore;   // the manager's own edit is the selection now
   if(from.kind==='slot') t.lineup[+from.index]=b || null;
   if(to.kind==='slot') t.lineup[+to.index]=a;
-  const bench=t.bench.map(id=>id===a ? b : id===b ? a : id).filter(Boolean);
+  const bench=before.map(id=>id===a ? b : id===b ? a : id).filter(Boolean);
   if(to.kind==='bench' && !b && !bench.includes(a)) bench.push(a);
   t.bench=bench;
   app.autosave();
@@ -716,7 +748,7 @@ function planPanel(app) {
     plans.map((plan) => h('div.plan-row',h('b',plan.name),
       h('button.btn.sm',{onclick: () => {
         g.save.tactics = structuredClone(plan.tactics);
-        if (g.lineupIssues().some((i)=>i.kind === 'bad')) g.autoSelect();
+        if (g.lineupIssues().some((i)=>i.kind === 'bad')) g.repairSelection();
         save();
       }},'Use'), h('button.btn.sm',{onclick: () => {
         plans.push({name:plan.name+' copy',tactics:structuredClone(plan.tactics)}); save();

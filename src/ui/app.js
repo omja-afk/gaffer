@@ -244,6 +244,8 @@ export class App {
         if (g.day >= targetDay || g.save.sacked) break;
         out = g.advance();
         if (out.seasonEnd) break;
+        // A club has agreed to talk: stop here so the window to bid is not lost.
+        if (g.save.talksReady) break;
         // Breathe once a week and after each of your matches, so the button and
         // the score keep moving. (Hidden tabs throttle timers, so not every day.)
         if ((g.day - start) % 7 === 0 || points.length !== this.simBeats) {
@@ -257,6 +259,7 @@ export class App {
       else if (g.save.pendingMatch) this.go('prematch');
       else if (this.screen === 'prematch') this.go('calendar');
       else this.refresh();
+      if (g.save.talksReady && !out.seasonEnd && !g.save.sacked) this.showTalksReady();
       this.autosave();
       if (g.day > start) {
         const index = g.save.inbox.findIndex((m) => m.id === mail);
@@ -270,6 +273,26 @@ export class App {
         toast(`${fmtDate(g.startYear, g.day, 'day')} · ${count} new messages${played ? ' · '+played+' played' : ''}${g.save.pendingMatch ? ' · Matchday' : ''}`);
       }
     } finally { this.advancing = false; this.scoreMood(); }
+  }
+
+  /** A selling club has agreed to talk: say so, and offer the way in. */
+  showTalksReady() {
+    const g = this.game, ready = g.save.talksReady;
+    delete g.save.talksReady;
+    const p = ready && g.player(ready.playerId);
+    const live = p && g.save.negotiations.some((n) => n.playerId === p.id && !['dead', 'done'].includes(n.stage));
+    if (!live) return;
+    const club = g.data.clubById.get(p.clubId)?.name || 'His club';
+    sound('inbox');
+    modal({
+      title: 'Permission to talk',
+      body: h('div', h('p', `${club} will hear an offer for ${p.name}.`),
+        h('p.dim', `Make your bid by ${fmtDate(g.startYear, ready.deadline, 'day')}, or the talks lapse.`)),
+      actions: [
+        h('button.btn', { onclick: () => closeModal() }, 'Later'),
+        h('button.btn.pri', { onclick: () => { closeModal(); this.negotiatingId = p.id; this.go('negotiate'); } }, 'Open talks'),
+      ],
+    });
   }
 
   /* Cycle the persistent career destinations. */
@@ -370,10 +393,10 @@ export class App {
         body: h('div',
           h('p.dim', 'There is a match coming up and the selected XI is not legal:'),
           h('ul', issues.slice(0, 5).map((i) => h('li', i.text))),
-          h('p.dim.tiny', 'Advance anyway and the assistant will pick for you.')),
+          h('p.dim.tiny', 'Advance anyway and the assistant fills only those places, from your bench first, for this match only. Your own selection comes back after it.')),
         actions: [
           h('button.btn', { onclick: () => { closeModal(); this.squadView = { tab: 'pitch' }; this.go('squad'); } }, 'Fix selection'),
-          h('button.btn.pri', { onclick: () => { closeModal(); g.autoSelect(); this.doAdvance(); } }, 'Advance anyway'),
+          h('button.btn.pri', { onclick: () => { closeModal(); g.coverForMatch(); this.doAdvance(); } }, 'Advance anyway'),
         ],
       });
       return;
@@ -389,12 +412,13 @@ export class App {
     if (this.screen !== 'prematch' || !this.game.save.pendingMatch) return;
     const g = this.game;
     if (g.lineupIssues().some((i) => i.kind === 'bad')) {
-      g.autoSelect();
+      const n = g.coverForMatch();
       if (g.lineupIssues().some((i) => i.kind === 'bad')) {
+        g.restoreSelection();
         toast('Fewer than eleven eligible players. Promote or sign cover before kickoff.', 'warn');
         this.refresh(); return;
       }
-      toast('Assistant replaced unavailable starters.');
+      toast(`Assistant covered ${n} unavailable starter${n === 1 ? '' : 's'} for this match only.`);
     }
     this.go('matchday');
   }

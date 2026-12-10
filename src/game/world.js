@@ -538,6 +538,7 @@ export class Game {
         if (!ps) return;
         const share = clamp(played[i] / maxMin, 0, 1);
         const b = this.base(+id);
+        const potBefore = ps.pot;
         const change = weeklyDevelopment(ps, this.rng, {
           // Academy boys are not playing league football, so minutes cannot drive
           // them; the youth coaching level does instead, which is what makes
@@ -552,6 +553,11 @@ export class Game {
           pos: b?.pos,
         });
         if (b) revalue(ps, b);
+        if (ps.pot > potBefore && cid === s.manager.clubId && b) {
+          this.post('development', `${b.name}'s ceiling rises`,
+            `${b.name} has been in outstanding form and the scouts now rate his potential at ${ps.pot}. `
+            + 'Keep playing him and his rating can keep climbing.');
+        }
 
         // A week's work on his development plan. Playing him in the new
         // position is worth half as much again as training at it.
@@ -922,6 +928,8 @@ export class Game {
     const pm = this.save.pendingMatch;
     if (!pm || pm.home !== res.homeId || pm.away !== res.awayId) return;
     this.save.pendingMatch = null;
+    // Stand-ins were for this match only: the manager's own side comes back.
+    this.restoreSelection();
     const side = pm.home === this.club.id ? 'home' : 'away';
     const confidence = this.myClubState().boardConfidence, fans=this.myClubState().fanConfidence;
     this.save.lastMatchReport = { season:this.seasonLabel, day:this.day, type:pm.type, ...(pm.cup ? {cup:pm.cup} : {}), ...(pm.report ? {report:pm.report,venue:pm.venue} : {}), ...(pm.neutral ? {neutral:true,finalGround:this.save.cups[pm.cup]?.finalGround} : {}), ...(pm.decider ? {decider:pm.decider} : {}), ...res };
@@ -1475,7 +1483,79 @@ export class Game {
 
   /* ---------------------------------------------------------- selection */
 
+  /**
+   * Make the saved selection legal while changing as little as possible: every
+   * starter who can play keeps his place, and only an empty, unavailable,
+   * departed or duplicated slot is refilled, from the bench first and then the
+   * reserves, by who fits that slot best. The bench keeps its order; players
+   * who cannot play leave it, and it is topped up from the reserves.
+   * Returns the number of starting places that changed.
+   */
+  repairSelection() {
+    const t = this.save.tactics, me = this.save.manager.clubId;
+    const squad = this.mySquad();
+    const byId = new Map(squad.map((p) => [p.id, p]));
+    const ok = (id) => { const p = byId.get(id); return p && p.clubId === me && p.available !== false; };
+    if (!t.formation || !t.lineup?.length) { this.autoSelect(); return 11; }
+    const slots = shapeOf(t), seen = new Set();
+    const lineup = slots.map((_, i) => {
+      const id = t.lineup[i];
+      if (id == null || !ok(id) || seen.has(id)) return null;
+      seen.add(id); return id;
+    });
+    const bench = (t.bench || []).filter((id) => ok(id) && !seen.has(id));
+    const reserves = squad.filter((p) => ok(p.id) && !seen.has(p.id) && !bench.includes(p.id)).map((p) => p.id);
+    let changed = 0;
+    lineup.forEach((id, i) => {
+      if (id != null) return;
+      const slot = slots[i][0];
+      const best = (pool) => pool.reduce((a, x) => {
+        const p = byId.get(x), v = fitRating(p, slot) * (p.condition ?? 1);
+        return !a || v > a.v ? { x, v } : a;
+      }, null);
+      const pick = best(bench) || best(reserves);
+      if (!pick) return;
+      lineup[i] = pick.x; changed++;
+      const from = bench.includes(pick.x) ? bench : reserves;
+      from.splice(from.indexOf(pick.x), 1);
+    });
+    t.lineup = lineup;
+    // Top the bench back up from the reserves: a keeper first if there is none.
+    const size = 7;
+    while (bench.length < size && reserves.length) {
+      const needKeeper = !bench.some((id) => byId.get(id).pos === 'GK');
+      const keeper = needKeeper && reserves.find((id) => byId.get(id).pos === 'GK');
+      const next = keeper || reserves.slice().sort((a, b) => byId.get(b).ovr - byId.get(a).ovr)[0];
+      bench.push(next); reserves.splice(reserves.indexOf(next), 1);
+    }
+    t.bench = bench.slice(0, size);
+    return changed;
+  }
+
+  /**
+   * Cover unavailable starters for the coming match only. The manager's own
+   * selection is kept aside and put back when the match is over, so an injured
+   * first-choice player walks back into the side the moment he is fit, and the
+   * stand-in never quietly becomes the new first choice.
+   */
+  coverForMatch() {
+    if (!this.lineupIssues().some((i) => i.kind === 'bad')) return 0;
+    const t = this.save.tactics;
+    if (!this.save.selectionRestore) this.save.selectionRestore = { lineup: [...t.lineup], bench: [...(t.bench || [])] };
+    return this.repairSelection();
+  }
+
+  /** Put back the selection coverForMatch set aside. */
+  restoreSelection() {
+    const keep = this.save.selectionRestore;
+    if (!keep) return;
+    const t = this.save.tactics;
+    if (keep.lineup.length === shapeOf(t).length) { t.lineup = keep.lineup; t.bench = keep.bench; }
+    delete this.save.selectionRestore;
+  }
+
   autoSelect() {
+    delete this.save.selectionRestore;
     const squad = this.mySquad().filter((p) => p.available !== false);
     const t = this.save.tactics;
     if (!t.formation) t.formation = bestFormationFor(squad);
@@ -1736,6 +1816,7 @@ export class Game {
 
     returnLoans(this);
     this.replenishSquads(rng);
+    this.freeAgentMarket(rng);
     // AI managers set up for the squad they now have, not the one they started with.
     for (const cid of s.leagueClubs) {
       if (cid === s.manager.clubId || !s.clubs[cid]) continue;
@@ -1823,7 +1904,9 @@ export class Game {
       newClub ? null : s.history.at(-1)?.position);
 
     this.setupSeason(rng);
-    this.autoSelect();
+    // A new job starts from the assistant's pick; at your own club, keep your
+    // side and only fill the places departures left.
+    if (newClub) this.autoSelect(); else this.repairSelection();
     registerShirts(this);
     if(newClub) recordMoment(this,'appointment');
     s.rngState = rng.state();
@@ -1910,12 +1993,68 @@ export class Game {
   /** Whether an AI club offers an expiring player a new deal. */
   aiKeeps(ps, rng) {
     const roster = this.save.rosters[ps.clubId] || [];
-    if (ps.age >= 34) return false;
     const ovrs = roster.map((id) => this.save.states[id]?.ovr ?? 0).sort((a, b) => b - a);
+    // A veteran still in the first eleven is offered another year.
+    if (ps.age >= 34) return ps.age <= 37 && ps.ovr >= (ovrs[Math.min(ovrs.length - 1, 10)] ?? 99) && rng() < 0.8;
     const cut = ovrs[Math.min(ovrs.length - 1, 17)] ?? 0;     // roughly the 18th man
+    const core = ovrs[Math.min(ovrs.length - 1, 13)] ?? 0;    // the first-choice group
+    // A club does not let its first-choice players, or a young player with a
+    // real ceiling, run down their contracts and walk away for nothing.
+    if ((ps.ovr >= core && ps.age <= 30) || (ps.age <= 24 && ps.pot >= core)) return rng() < 0.98;
     const wanted = ps.ovr >= cut || ps.age <= 23;
     const chance = wanted ? (ps.age >= 31 ? 0.6 : 0.85) : 0.25;
     return rng() < chance;
+  }
+
+  /**
+   * The summer free-agent market. A good player out of contract does not sit
+   * unemployed for a season: clubs that he would improve sign him, the biggest
+   * first, and the good ones nobody in the division takes go abroad. Without
+   * this the pool filled up with 85-rated internationals nobody ever signed.
+   */
+  freeAgentMarket(rng) {
+    const s = this.save, me = s.manager.clubId;
+    const pool = () => Object.keys(s.states).map(Number)
+      .filter((id) => !s.states[id].clubId && this.base(id))
+      .sort((a, b) => s.states[b].ovr - s.states[a].ovr);
+    const sign = (id, cid, years) => {
+      const ps = s.states[id];
+      this.movePlayer(id, cid);
+      ps.contract = { wage: Math.round(ps.contract.wage / 500) * 500, years, release: 0 };
+      ps.season = blankSeason();
+    };
+    const clubs = s.leagueClubs.filter((c) => c !== me && s.clubs[c])
+      .map((c) => ({ c, rep: (this.data.clubById.get(c)?.rep ?? 50) + rng() * 6 }))
+      .sort((a, b) => b.rep - a.rep);
+    let moved = 0;
+    for (const { c } of clubs) {
+      const roster = s.rosters[c] || [];
+      if (roster.length >= 30) continue;
+      const club = this.data.clubById.get(c);
+      const ovrs = roster.map((id) => s.states[id]?.ovr ?? 0).sort((a, b) => b - a);
+      const bar = ovrs[Math.min(ovrs.length - 1, 10)] ?? 0;       // his 11th best
+      let taken = 0;
+      for (const id of pool()) {
+        if (taken >= 2) break;
+        const ps = s.states[id];
+        if (ps.ovr <= bar) break;                                   // sorted: nobody better follows
+        if (ps.age > 36 || (ps.age > 33 && ps.ovr < 80) || ps.ovr > club.rep * 0.9 + 14) continue;
+        sign(id, c, ps.age >= 31 ? 1 : randInt(rng, 2, 4));
+        taken++; moved++;
+      }
+    }
+    // Abroad: anyone still good enough for a first team elsewhere finds one.
+    const elsewhere = this.data.clubs.filter((c) => !s.clubs[c.id] && c.id !== me);
+    for (const id of pool()) {
+      const ps = s.states[id];
+      if (ps.ovr < 74 || ps.age > 36) continue;
+      const fits = elsewhere.filter((c) => Math.abs((c.ovr ?? c.rep ?? 70) - ps.ovr) <= 4);
+      const dest = fits.length ? fits[Math.floor(rng() * fits.length)] : null;
+      if (!dest) continue;
+      sign(id, dest.id, randInt(rng, 1, 3));
+      moved++;
+    }
+    return moved;
   }
 
   replenishSquads(rng) {

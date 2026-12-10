@@ -144,6 +144,11 @@ function goalTune(a, club, delay) {
   setTimeout(() => { lead.disconnect(); lp.disconnect(); }, (delay + t - t0 + 0.5) * 1000);
 }
 
+/** Plain applause: thousands of claps, not in time. */
+function applause(a, loud = 1) {
+  for (let i = 0; i < 90; i++) clapAt(a, Math.random() * 3.2, rand(0.05, 0.16) * loud);
+}
+
 /* ------------------------------------------------------------- reactions */
 
 let lastChant = 0, lastBoo = 0;
@@ -195,9 +200,15 @@ export function stadium(events, { side, club, rival, minute = 0, margin = 0, qui
       else crowdWhistles(a, { count: 10, dur: 1.6, peak: 0.045 });
     } else if (e.type === 'penalty') {
       reacted = true; crowdWhistles(a, { count: 12, dur: 2, peak: 0.05 });
-    } else if (e.type === 'halftime' || e.type === 'fulltime') {
+    } else if (e.type === 'fulltime') {
+      // The result stinger plays over full time, so no song here: just the
+      // stands' verdict, applause or boos.
       reacted = true;
-      if (margin < 0 && homeCrowd) boo({ loud: e.type === 'fulltime' ? 1.1 : 0.8, len: 3.2 });
+      if (margin < 0 && homeCrowd) boo({ loud: 1.1, len: 3.2 });
+      else applause(a, margin > 0 ? 1 : 0.6);
+    } else if (e.type === 'halftime') {
+      reacted = true;
+      if (margin < 0 && homeCrowd) boo({ loud: 0.8, len: 3.2 });
       else if (margin > 0) setTimeout(() => chant(club, { loud: 1 }), 1500);
       else if (margin < 0) setTimeout(() => chant(rival, { loud: 0.8 }), 1500);
     } else if (e.type === 'kickoff') {

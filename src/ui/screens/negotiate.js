@@ -18,8 +18,18 @@ export function renderNegotiate(app) {
   if (!p) { app.go('market'); return h('div'); }
 
   const neg = enquire(g, playerId);
-  const stance = sellerStance(g, playerId);
   const seller = g.data.clubById.get(p.live?.clubId ?? p.clubId);
+  if (neg.closed) {
+    return h('div',
+      pageHead('Negotiation', `${p.name} · ${seller?.name || 'Free agent'}`,
+        h('button.btn', { onclick: () => app.go('market') }, 'Back to transfers')),
+      panel('Transfer window closed', h('div.panel-body',
+        h('p', `Clubs only discuss transfers while a window is open, and a reply takes two days.`),
+        h('p.dim', neg.opens != null
+          ? `The next window opens ${fmtDate(g.startYear, neg.opens, 'day')}. Shortlist ${p.name} and come back then.`
+          : 'No window opens again this season. Shortlist him for the summer.'))));
+  }
+  const stance = sellerStance(g, playerId);
 
   return h('div',
     pageHead('Negotiation', `${p.name} · ${seller?.name || 'Free agent'}`,
@@ -31,7 +41,7 @@ export function renderNegotiate(app) {
       h('div.grid', { style: { gap: '12px' } },
         transcript(app, neg),
         neg.stage === 'enquiry' ? panel('Enquiry sent',h('div.panel-body',
-          `Reply expected ${fmtDate(g.startYear,neg.replyDay,'short')}. Advance the calendar to hear from the seller.`)) :
+          `Reply expected ${fmtDate(g.startYear,neg.replyDay,'short')}. Advance the calendar to hear from the seller; you will be asked to open talks when they answer. Bid by ${fmtDate(g.startYear,neg.deadline,'short')}.`)) :
         neg.stage === 'club' ? feeDesk(app, p, neg, stance)
           : neg.stage === 'player' ? termsDesk(app, p, neg)
           : closedPanel(app, neg)),
@@ -307,11 +317,18 @@ const releaseFor = (st, p) => (st.release === 1 ? Math.round((p.live?.value ?? p
   : st.release === 2 ? Math.round((p.live?.value ?? p.value) * 2.5) : 0);
 
 function closedPanel(app, neg) {
-  const done = neg.stage === 'done';
+  const done = neg.stage === 'done', g = app.game, ps = g.state(neg.playerId);
+  // Say where he actually is: a next-window deal and a loan-back both leave
+  // him at the selling club for now.
+  const signed = ps?.futureMove
+    ? `He has agreed to join. He arrives ${fmtDate(g.startYear, ps.futureMove.day, 'day')}${ps.futureMove.season > g.save.seasonNo ? ' next season' : ''}; the fee is reserved from your budget.`
+    : ps?.loan?.parentClubId === g.save.manager.clubId
+      ? `He is your player, loaned back to ${g.data.clubById.get(ps.clubId)?.name || 'his old club'} until the end of the season.`
+      : 'He is your player. He will be in the squad from today.';
   return panel(done ? 'Signed' : 'Talks over',
     h('div.panel-body',
       h('p', done
-        ? 'He is your player. He will be in the squad from today.'
+        ? signed
         : 'This one is not happening. You can try again next window, '
           + 'though they will remember how it went.'),
       h('button.btn', { style: { marginTop: '12px' }, onclick: () => app.go('market') },

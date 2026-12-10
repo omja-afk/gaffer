@@ -527,12 +527,15 @@ export function assignTo(tactics, player, where, squadById) {
   }
 
   if (where === 'bench') {
-    if (bench.includes(id)) return { ok: true, message: `${name} is already a substitute.` };
-    const i = lineup.indexOf(id);
-    if (i >= 0) lineup[i] = null;
+    if (bench.includes(id) && !lineup.includes(id)) return { ok: true, message: `${name} is already a substitute.` };
+    // Count the bench as it really is: a saved entry for a player since sold,
+    // loaned out or moved into the XI does not take a place.
+    tactics.bench = bench.filter((x) => x !== id && squadById.has(x) && !lineup.includes(x));
     if (tactics.bench.length >= BENCH_SIZE) {
       return { ok: false, message: 'The bench is full — take someone off it first.' };
     }
+    const i = lineup.indexOf(id);
+    if (i >= 0) lineup[i] = null;
     tactics.bench = [...tactics.bench, id];
     return { ok: true, message: `${name} is named among the substitutes.` };
   }

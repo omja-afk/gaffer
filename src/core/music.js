@@ -30,6 +30,8 @@ const triad = ([root, q]) => [root, root + (q === 'M' ? 4 : 3), root + 7];
 let parts = null, bus = null, echo = null, loop = null;
 let want = null, mood = null, intensity = 0.5, ducked = false;
 let timer = null, nextTime = 0, step = 0, bar = 0, holdUntil = 0, lastTick = 0, queued = null;
+// While a stinger plays, the loop stays silent: two tunes in different keys at once is noise.
+let stingUntil = 0;
 
 const enabled = () => {
   const s = getSettings();
@@ -183,7 +185,8 @@ function level() {
   const p = graph();
   if (!p || !loop) return;
   const on = enabled() && want && !ducked;
-  loop.gain.setTargetAtTime(on ? 0.75 : 0, p.ctx.currentTime, on ? 0.6 : 0.35);
+  const stinging = performance.now() < stingUntil;
+  loop.gain.setTargetAtTime(on && !stinging ? 0.75 : 0, p.ctx.currentTime, on && !stinging ? 0.6 : stinging ? 0.06 : 0.35);
   if (on && !timer) { timer = setInterval(schedule, 40); if (!mood) { mood = want; step = 0; bar = 0; } }
   if (!on && timer) { clearInterval(timer); timer = null; if (!want) mood = null; }
 }
@@ -225,7 +228,9 @@ export function stinger(kind) {
   const { ctx, music, noise } = p, t = ctx.currentTime + 0.05, beat = 60 / phrase.bpm;
   const length = Math.max(...phrase.notes.map(([, at, len]) => at + len)) * beat;
   // Duck the loop under the phrase.
-  if (loop) { loop.gain.setTargetAtTime(0.18, ctx.currentTime, 0.08); setTimeout(level, length * 1000 + 300); }
+  stingUntil = performance.now() + length * 1000 + 400;
+  level();
+  setTimeout(level, length * 1000 + 450);
   pad(ctx, triad(phrase.chord), t, length + 0.6, phrase.brass ? 0.85 : 0.6, music);
   for (const [semi, at, len] of phrase.notes) {
     const start = t + at * beat;

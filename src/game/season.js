@@ -267,10 +267,13 @@ export function buildCalendar(leagueRounds, cups, rng, year, friendlies = []) {
   const leagueDays = [];
   for (let r = 0; r < leagueRounds.length; r++) {
     let matchDay = day;
-    if (european.length && (days.has(matchDay) || matchDay <= leagueDays.at(-1))) {
+    // A round moved off a European date must not land a day before the next
+    // one: every league round keeps at least two clear days after the last.
+    const rest = (leagueDays.at(-1) ?? -99) + 3;
+    if (european.length && (days.has(matchDay) || matchDay < rest)) {
       // The full division moves together. European competitions can share a
       // date with each other because their registered fields are disjoint.
-      const first = (leagueDays.at(-1) ?? 0) + 2;
+      const first = rest;
       let distance = 1;
       while (days.has(matchDay) || matchDay < first) {
         const choices = [day+distance,day-distance].filter(d => d >= first && !days.has(d));

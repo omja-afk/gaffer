@@ -304,3 +304,6 @@ table.tbl,.central-standings table,.tactical-facts{background-color:#192723}
 .public-home .home-signed{display:flex;flex-direction:column;align-items:flex-end;font-size:.85rem;color:#cfe3dc;line-height:1.2}
 .public-home .home-signed small{color:#8fa9a1;font-size:.75rem}
 @media(max-width:480px){.public-home .home-account{gap:8px}.public-home .home-signed small{display:none}}
+.field label.pos-cover{font-family:var(--fb);display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:var(--ink-3);cursor:pointer;text-transform:none;letter-spacing:0}
+.field label.pos-cover input{margin:0}
+.field label.pos-cover:has(input:disabled){opacity:.5;cursor:default}

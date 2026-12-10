@@ -248,6 +248,7 @@ function quickPlace(app, p, to, label, placement) {
     disabled: on,
     onclick: () => {
       const squad = app.game.mySquad();
+      delete app.game.save.selectionRestore;
       const result = assignTo(app.game.save.tactics, p, to,
         new Map(squad.map((q) => [q.id, q])));
       toast(result.message, result.ok ? '' : 'warn');

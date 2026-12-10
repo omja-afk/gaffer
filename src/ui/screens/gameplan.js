@@ -144,7 +144,7 @@ export function gamePlanDesk(app,liveSide=null,onApply=null) {
           board(available,t,values,section,colours[selected]),readouts(skills,selected))),
       h('footer.plan-actions',h('span',{role:'status'},dirty?'Unapplied changes':confirmed?'Instructions applied':'Current instructions'),
         h('button.plan-reset',{disabled:!dirty,onclick:()=>{values={...applied};pattern=appliedPattern;selected=known(values);confirmed=false;draw();}},'Reset'),
-        h('button.plan-apply',{disabled:!dirty,onclick:apply},h('span',{'aria-hidden':'true'},'✓'),'Apply tactics')));
+        h('button.plan-apply',{disabled:!dirty,onclick:apply,title:dirty?'Use these instructions in your next match':'These instructions are already in use; change one to apply again'},h('span',{'aria-hidden':'true'},'✓'),dirty?'Apply tactics':'Applied')));
     if(focus) {
       const el=host.querySelector('[data-action="'+focus+'"]');
       if(el?.disabled)el.parentElement.querySelector('button:not(:disabled)')?.focus({preventScroll:true});

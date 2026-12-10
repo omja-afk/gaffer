@@ -79,11 +79,24 @@ export function scoutablePlayers(game) {
     const clubId = ps ? ps.clubId : base.clubId;
     // Free agents have their own tab; the academy is yours.
     if (!clubId || clubId === me || !clubs.has(clubId)) return;
+    // Already yours, out on loan (a loan-back included), or already agreed to
+    // join a club in the next window: none of them is for sale here.
+    if (ps?.loan?.parentClubId === me || ps?.futureMove) return;
     out.push({ base, ps, clubId });
   };
   for (const base of game.data.players) consider(base);
   for (const base of s.youthPlayers || []) consider(base);
   return out;
+}
+
+/**
+ * The position filter matches a player's natural position. Players who can
+ * also cover it (a winger listed at ST) come in only when `alt` is ticked, so
+ * a search for strikers lists strikers.
+ */
+export function playsAt(base, ps, f) {
+  if (!f.pos || base.pos === f.pos) return true;
+  return !!f.alt && ((base.alt || []).includes(f.pos) || (ps?.altLearned || []).includes(f.pos));
 }
 
 const DEFAULT_FILTER = { text: '', pos: '', maxValue: 0, maxAge: 40, minOvr: 60, minPot: 0,
@@ -103,8 +116,7 @@ export function searchTransfers(game, filter = {}) {
     const age = ps?.age ?? base.age;
     if (ovr < f.minOvr || pot < (f.minPot || 0) || age > f.maxAge) continue;
     if (f.nation && base.nat !== f.nation) continue;
-    if (f.pos && base.pos !== f.pos && !(base.alt || []).includes(f.pos)
-        && !(ps?.altLearned || []).includes(f.pos)) continue;
+    if (!playsAt(base, ps, f)) continue;
     if (text && !searchName(base.name).includes(text)
         && !searchName(base.fullName).includes(text)) continue;
     if (f.league && game.data.clubById.get(clubId)?.league !== f.league) continue;
@@ -138,8 +150,7 @@ export function searchLoans(game, filter = {}) {
     const age = ps?.age ?? base.age;
     const ovr = ps?.ovr ?? base.ovr;
     if (age > f.maxAge || ovr < 58) continue;
-    if (f.pos && base.pos !== f.pos && !(base.alt || []).includes(f.pos)
-        && !(ps?.altLearned || []).includes(f.pos)) continue;
+    if (!playsAt(base, ps, f)) continue;
     if (text && !searchName(base.name).includes(text)) continue;
 
     const club = game.data.clubById.get(clubId);

@@ -59,8 +59,10 @@ export function openPlayer(app, playerId, initialTab = 'Overview') {
     // a young player you want developed elsewhere is not one you want sold.
     actions.push(h(`button.btn${ps.loanListed ? '.on' : ''}`, {
       onclick: () => {
-        app.game.listPlayer(p.id, ps.listed, !ps.loanListed);
-        toast(ps.loanListed
+        // listPlayer changes ps in place, so read the choice before it does.
+        const listing = !ps.loanListed;
+        app.game.listPlayer(p.id, ps.listed, listing);
+        toast(!listing
           ? `${p.name} is no longer available on loan.`
           : `Clubs will be told ${p.name} is available on loan.`);
         closeModal();
@@ -485,6 +487,7 @@ function selectionPanel(app, p) {
     : at === 'bench' ? 'Named among the substitutes' : 'Not in the matchday squad';
 
   const move = (to) => () => {
+    delete app.game.save.selectionRestore;
     const r = assignTo(t, p, to, byId);
     toast(r.message, r.ok ? '' : 'warn');
     if (r.ok) { closeModal(); app.refresh(); }

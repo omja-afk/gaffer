@@ -325,8 +325,10 @@ export function seasonPotentialReview(ps, availableMinutes) {
   }
   if (change > 0 && big) change += 1;
   // World-class ceilings are hard to raise further.
-  if (change > 0 && ps.pot >= 90) change = Math.max(0, change - 2);
-  else if (change > 0 && ps.pot >= 86) change -= 1;
+  if (change > 0 && ps.pot >= 92) change -= 1;
+  // What the season already earned him during it is not counted twice.
+  if (change > 0) change = Math.max(0, change - (s.potUp || 0));
+  ps.potXp = 0;
 
   // A season mostly lost to injury costs a developing player some of his ceiling.
   if (age >= 23 && (s.injuredDays || 0) >= 120) change -= 1;
@@ -385,7 +387,7 @@ export function applyMatchToPlayer(ps, line, rng, competition) {
   // turning in fives is not quietly improving in the background.
   const stage = /champions|europa|conference|libertadores|sudamericana|final/i.test(c || '') ? 1.5 : 1;
   const minutes = line.minutes / 90;
-  if (line.rating >= 6.6) ps.xp += minutes * (line.rating - 6.6) * 0.008 * stage;
+  if (line.rating >= 6.6) ps.xp += minutes * (line.rating - 6.6) * 0.012 * stage;
   else if (line.rating < 6.1) ps.xp -= minutes * (6.1 - line.rating) * 0.006;
 
   // Suspensions: five bookings, or a straight red.
@@ -474,6 +476,12 @@ export function weeklyDevelopment(ps, rng, ctx = {}) {
   // weighted movement of what his position is rated on comes to `moved`, so the
   // calibrated curve above still decides how fast he develops — it just decides
   // it through his legs, his touch and his reading of the game.
+  // A player already at his ceiling who keeps playing well raises it as the
+  // season goes, the way scouts revise an in-form player, instead of waiting
+  // for the summer: without this a 24-year-old at 85/85 averaging 7.4 every
+  // week could not move until June.
+  inFormCeiling(ps, minutesShare, stage);
+
   const base = ctx.base;
   if (base) {
     const headroom = ps.ovr < ps.pot || moved < 0;
@@ -498,6 +506,29 @@ export function weeklyDevelopment(ps, rng, ctx = {}) {
   while (ps.xp >= 1 && ps.ovr < ps.pot) { ps.ovr++; ps.xp -= 1; change++; }
   while (ps.xp <= -1 && ps.ovr > 40) { ps.ovr--; ps.xp += 1; change--; }
   return change;
+}
+
+/**
+ * In-season potential for a player at (or a point from) his ceiling. Credit
+ * builds each week from how far his season average sits above a good level
+ * (6.7) and how much he plays; each full point of credit raises the ceiling
+ * by one, up to three in a season. Late twenties count for half; past his peak
+ * for nothing, and world-class ceilings move more slowly.
+ */
+export function inFormCeiling(ps, minutesShare, stage) {
+  const s = ps.season;
+  if (!s || !(s.apps >= 6) || ps.pot - ps.ovr > 1 || stage > 30 || ps.pot >= 96) return 0;
+  const rated = s.ratingSum / s.apps;
+  const over = rated - 6.7;
+  if (over <= 0) return 0;
+  const ageFactor = stage <= 27 ? 1 : 0.5;
+  const eliteFactor = ps.pot >= 90 ? 0.6 : ps.pot >= 86 ? 0.8 : 1;
+  ps.potXp = (ps.potXp || 0) + over * 0.15 * minutesShare * ageFactor * eliteFactor;
+  if (ps.potXp < 1 || (s.potUp || 0) >= 3) return 0;
+  ps.potXp -= 1;
+  ps.pot += 1;
+  s.potUp = (s.potUp || 0) + 1;
+  return 1;
 }
 
 /** Market value follows rating, age and the ceiling still to come. */

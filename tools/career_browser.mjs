@@ -115,6 +115,8 @@ async function arsenalRegression(data) {
   }
   const target=original.nextFixture().day;
   await desk.runTo(target,{playMatch:true});
+  // An enquiry opened above can be answered on the way, which stops the run to offer talks.
+  while (g.day < target && button(/^Later$/)) { press(/^Later$/); await desk.runTo(target,{playMatch:true}); }
   check(g.day===target && !!g.save.pendingMatch,'Manual next-match action leaves this fixture playable');
   desk.calView={tab:'month',month:null};desk.go('calendar');
   let next=g.nextFixture(g.day+1);
@@ -587,6 +589,13 @@ async function run() {
   check(samples.some(sample => Math.abs(sample) > .0001),'Web Audio produces a non-silent crowd signal');
   crowd(0); window.AudioContext = nativeAudio;
   await app.runTo(28);
+  // The enquiry above may be answered on the way: the run stops and offers talks.
+  if (game.day < 28) {
+    const box = document.querySelector('.modal');
+    check(!!box && box.textContent.includes('Permission to talk') && !!game.save.negotiations.find(n => n.stage === 'club'),
+      'A run of days stops to offer talks when a club agrees to negotiate');
+    while (game.day < 28 && button(/^Later$/)) { press(/^Later$/); await app.runTo(28); }
+  }
   check(game.day === 28 && !game.save.pendingMatch && game.save.results.filter(r=>r.mine).length === 2 && copies === 0,'A date jump simulates the intervening friendly and reaches its destination');
   app.go('club');
   const honour = [...root.querySelectorAll('.club-honour')].find(el=>el.querySelector('summary').textContent.includes('European Cup'));

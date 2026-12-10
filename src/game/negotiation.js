@@ -345,14 +345,29 @@ function pickSuitor(game, ps) {
   return pool[Math.min(pool.length - 1, pick)];
 }
 
+/** Not a negotiation: why there cannot be one yet, and when there can. */
+function closedWindow(game, playerId) {
+  const next = game.calendar.transferWindows.filter((w) => w.from > game.day).sort((a, b) => a.from - b.from)[0];
+  return { playerId, stage: 'closed', opens: next?.from ?? null, log: [], closed: true };
+}
+
 export function enquire(game, playerId) {
   const prev = findNegotiation(game, playerId);
   if (prev && (prev.stage !== 'dead' || prev.deadline >= game.day)) return prev;
+  // Players at clubs outside the simulated divisions have no live state until
+  // someone deals for them. Give him one now, or the daily check below finds
+  // nobody and calls the talks off.
+  // Clubs only talk while the window is open, and a reply that would land
+  // after it shuts is no reply at all: say so rather than open talks that the
+  // next day calls off.
+  const window = game.transferWindow();
+  if (!window || window.to < game.day + 2) return closedWindow(game, playerId);
+  if (!game.state(playerId)) game.adoptPlayer(playerId);
   const neg = openTalks(game, playerId);
   neg.stage = 'enquiry';
   neg.owner = game.player(playerId).clubId;
   neg.replyDay = game.day + 2;
-  neg.deadline = game.day + 10;
+  neg.deadline = Math.min(game.day + 10, window.to);
   neg.log = [{day:game.day,who:'you',text:'Requested permission to discuss a permanent transfer.'}];
   return neg;
 }
@@ -361,15 +376,23 @@ export function negotiationDay(game) {
   const s = game.save;
   for (const n of s.negotiations) {
     if (n.deadline == null || ['dead','done'].includes(n.stage)) continue;
-    const ps = game.state(n.playerId);
+    // Enquiries saved before players were adopted on enquiry: adopt now.
+    const ps = game.state(n.playerId) || (game.base(n.playerId) ? game.adoptPlayer(n.playerId) : null);
     let note;
     if (ps?.clubId !== n.owner || ps?.loan || ps?.futureMove || !game.transferWindow() || s.day > n.deadline) {
       n.stage = 'dead';
-      note = 'The player is unavailable or the negotiation deadline has passed.';
+      const buyer = game.data.clubById.get(ps?.clubId)?.name;
+      note = ps?.clubId !== n.owner ? `He has joined ${buyer || 'another club'}, so the talks are over.`
+        : ps?.loan ? 'He has gone out on loan, so the talks are over.'
+        : ps?.futureMove ? 'He has agreed a move elsewhere, so the talks are over.'
+        : !game.transferWindow() ? 'The transfer window has closed, so the talks are over.'
+        : 'The deadline passed without a bid, so the talks are over.';
     } else if (n.stage === 'enquiry' && s.day >= n.replyDay) {
       const deny = game.notForSale(n.playerId) && !ps.contract.release;
       n.stage = deny ? 'dead' : 'club';
       note = deny ? 'The club has refused permission to negotiate.' : 'Permission granted. The selling club will hear an offer.';
+      // The front end stops a run of days and asks whether to open talks.
+      if (!deny) s.talksReady = { playerId: n.playerId, deadline: n.deadline };
     } else if (n.delegated && n.stage === 'club') {
       n.delegated = false;
       const fee = Math.min(n.ask,game.myClubState().budget);
