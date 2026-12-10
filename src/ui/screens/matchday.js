@@ -5,6 +5,7 @@ import { venueBand } from './venue.js';
 import { matchConsequences, tacticalBreakdown } from './report.js';
 import { pressRoom } from './press.js';
 import { crowd, sound, mix, audioGesture, whistle, matchMoments } from '../../core/audio.js';
+import { stinger } from '../../core/music.js';
 /* Matchday: the live game. Minute-by-minute commentary, running stats, and the
  * touchline decisions — substitutions and a change of shape while it is happening. */
 
@@ -399,6 +400,11 @@ export function renderMatchday(app) {
     clearOverlays(); clearInterval(ui.choiceTimer);
     app.matchCommitted = true;
     whistle(3); crowd(0); view.stop();
+    { // The result lands as music once the whistle has gone.
+      const me = g.club.id, my = res.homeId === me ? res.homeGoals : res.awayGoals, th = res.homeId === me ? res.awayGoals : res.homeGoals;
+      const pens = res.penWinner ? (res.penWinner === me ? 'win' : 'loss') : null;
+      setTimeout(() => stinger(pens || (my > th ? 'win' : my < th ? 'loss' : 'draw')), 1500);
+    }
     g.finishUserMatch(res);
     app.autosave();
     drawAll();

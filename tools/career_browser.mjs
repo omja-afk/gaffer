@@ -453,7 +453,7 @@ async function run() {
   await Promise.all([...pre.querySelectorAll('img')].map(img=>img.decode().catch(()=>{})));
   await until(() => pre.querySelectorAll('[data-media=ready]').length === 2);
   check(pre.querySelectorAll('.interview-answer').length===4 && pre.querySelectorAll('[data-media=ready]').length===2,'Press scene shows the manager, correspondent and four replies');
-  check(!!button(/^Unmute sound$/,pre),'Interview starts muted by default');
+  check(!!button(getSettings().muted ? /^Unmute sound$/ : /^Mute sound$/,pre),'Interview sound control matches the saved sound setting');
   await scene('press-room');
   setSetting('mediaMotion',false);close();press(/^Meet the press$/);
   check(!document.querySelector('.interview-stage').classList.contains('moving'),'Interview honours saved motion preference on reopening');

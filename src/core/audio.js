@@ -1,7 +1,7 @@
 // Original Web Audio synthesis. Create the graph only inside a user gesture.
 import { getSettings } from '../game/save.js';
 
-let ctx, master, match, ui, ambience, noise;
+let ctx, master, match, ui, music, ambience, noise;
 export function audioGesture() {
   if (getSettings().muted) return;
   const Audio = window.AudioContext || window.webkitAudioContext;
@@ -11,6 +11,7 @@ export function audioGesture() {
     master = ctx.createGain(); master.connect(ctx.destination);
     match = ctx.createGain(); match.connect(master);
     ui = ctx.createGain(); ui.connect(master);
+    music = ctx.createGain(); music.connect(master);
     noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const samples = noise.getChannelData(0);
     let prev = 0;
@@ -25,7 +26,11 @@ export function mix() {
   master.gain.value = s.muted ? 0 : s.masterVolume / 100;
   match.gain.value = s.matchVolume / 100;
   ui.gain.value = s.uiVolume / 100;
+  music.gain.value = s.musicVolume / 100;
 }
+
+/** The shared graph, for the music engine. Null until a user gesture creates it. */
+export const audioParts = () => (ctx ? { ctx, music, ui, noise } : null);
 export function crowd(level) {
   if (!ctx) return;
   if (!level) {
@@ -131,16 +136,33 @@ export function matchMoments(events, { mine, minute = 0, margin = 0 } = {}) {
     for (let i = 0; i < 3; i++) clap(i * 0.42);
   }
 }
+/**
+ * Interface sounds. Each is short, quiet and slightly different every time, so
+ * a hundred clicks in a transfer window do not become one repeated beep.
+ */
 export function sound(kind) {
   if (!ctx || ctx.state !== 'running') return;
-  const whistle = kind === 'whistle';
-  const hz = { whistle: 2100, inbox: 680, day: 360, click: 240 }[kind];
-  if (!hz) return;
-  const osc = ctx.createOscillator(), gain = ctx.createGain(), t = ctx.currentTime;
-  const duration = whistle ? 0.32 : kind === 'click' ? 0.045 : 0.13;
-  osc.frequency.setValueAtTime(hz, t); osc.frequency.exponentialRampToValueAtTime(hz * 1.28, t + duration);
-  gain.gain.setValueAtTime(whistle ? 0.09 : 0.055, t);
-  gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
-  osc.connect(gain); gain.connect(whistle ? match : ui); osc.start(t); osc.stop(t + duration);
-  osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+  const t = ctx.currentTime, jitter = 1 + (Math.random() - 0.5) * 0.08;
+  const blip = (hz, at, dur, peak, type = 'sine', bus = ui) => {
+    const osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.type = type; osc.frequency.setValueAtTime(hz * jitter, t + at);
+    gain.gain.setValueAtTime(0.0001, t + at);
+    gain.gain.exponentialRampToValueAtTime(peak, t + at + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + at + dur);
+    osc.connect(gain); gain.connect(bus); osc.start(t + at); osc.stop(t + at + dur + 0.02);
+    osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+  };
+  const tick = (peak, f) => {
+    const src = ctx.createBufferSource(), band = ctx.createBiquadFilter(), gain = ctx.createGain();
+    src.buffer = noise; band.type = 'bandpass'; band.frequency.value = f * jitter; band.Q.value = 3;
+    gain.gain.setValueAtTime(peak, t); gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    src.connect(band); band.connect(gain); gain.connect(ui); src.start(t, Math.random()); src.stop(t + 0.06);
+    src.onended = () => { src.disconnect(); band.disconnect(); gain.disconnect(); };
+  };
+  if (kind === 'click') tick(0.5, 2600);
+  else if (kind === 'confirm') { tick(0.4, 2200); blip(660, 0, 0.09, 0.045, 'triangle'); blip(990, 0.06, 0.14, 0.04, 'triangle'); }
+  else if (kind === 'tab') { tick(0.3, 1700); blip(440, 0, 0.07, 0.025, 'triangle'); }
+  else if (kind === 'inbox') { blip(880, 0, 0.12, 0.05); blip(1320, 0.09, 0.22, 0.045); }
+  else if (kind === 'day') blip(523, 0, 0.16, 0.04, 'triangle');
+  else if (kind === 'whistle') { blip(2100, 0, 0.32, 0.08, 'triangle', match); }
 }

@@ -43,7 +43,7 @@ export function renderSettings(app) {
         toggle('confirmQuickSim','Confirm Sim to End'), toggle('watchOnly','Watch-only matches'),
         toggle('tacticalView','Show tactical pitch'), toggle('confirmAdvance','Check starting XI before advancing'),
         toggle('portraits','Player photos'), toggle('crests','Club crests'),
-        volume('masterVolume','Master volume'), volume('matchVolume','Match volume'), volume('uiVolume','Menu volume'),
+        volume('masterVolume','Master volume'), volume('matchVolume','Match volume'), volume('uiVolume','Menu volume'), volume('musicVolume','Music volume'),
         ...[['pressFrequency','Press conferences'],['eventFrequency','Dressing-room events']].map(([key,label]) =>
           select(label, game.save[key] || 'normal', ['off','normal','frequent'], v => { game.save[key]=v; app.autosave(); })),
         h('button.btn.sm', { onclick: () => app.shortcutHelp() }, 'Keyboard shortcuts'))),

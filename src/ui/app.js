@@ -5,13 +5,14 @@ import { renderFixtures } from './screens/competition.js';
 import { renderBriefing } from './screens/hub.js';
 import { showMoment, momentHistory } from './screens/splash.js';
 import { budgetOverview, myCareer, browseJobs, managerProfile, officeFrame } from './screens/office.js';
-import { sound } from '../core/audio.js';
+import { sound, audioGesture, mix } from '../core/audio.js';
+import { setMood, setIntensity, stinger, simTick, duckMusic, musicGesture, releaseHold } from '../core/music.js';
 /* The shell: nav rail, top bar, routing, and the advance-the-day loop. */
 
 import { h, icon, mount, clear } from '../core/dom.js';
 import { money, fmtDate, ordinal } from '../core/fmt.js';
 import { crest, toast, modal, closeModal } from './components.js';
-import { getSettings } from '../game/save.js';
+import { getSettings, setSetting } from '../game/save.js';
 import { scheduleSave, saveNow } from '../game/cloudsync.js';
 
 import { renderHub } from './screens/hub.js';
@@ -99,6 +100,7 @@ export class App {
 
     if (g.save.pendingMatch && this.screen === 'matchday') {
       mount(this.root, renderMatchday(this));
+      this.scoreMood();
       return;
     }
 
@@ -109,6 +111,29 @@ export class App {
     // A dismissal can land after a live match as well as on a calendar jump; in
     // both cases the next step is choosing where to go, not a greyed-out button.
     if (g.save.sacked && !document.querySelector('.scrim')) queueMicrotask(() => this.showSacked());
+    this.scoreMood();
+  }
+
+  /* The score follows the career: calm menus that brighten or darken with
+     form, tension before a match and in the window, drive while simulating. */
+  scoreMood() {
+    const g = this.game;
+    if (this.screen === 'matchday') { duckMusic(true); return; }
+    duckMusic(false);
+    if (this.advancing) return setMood('sim');
+    if (g.save.sacked) return setMood('gloom');
+    if (this.screen === 'prematch') return setMood('matchday');
+    if (this.screen === 'market' && g.transferWindow()) return setMood('transfer');
+    const pts = this.recentPoints();
+    const avg = pts.length ? pts.reduce((a, b) => a + b, 0) / pts.length : 1.5;
+    setMood(avg >= 2.2 ? 'menuHigh' : avg <= 0.9 ? 'menuLow' : 'menu', { intensity: 0.3 + avg / 6 });
+  }
+  recentPoints(n = 5) {
+    const g = this.game, me = g.club.id;
+    return g.save.results.filter((r) => r.mine).slice(-n).map((r) => {
+      const my = r.homeId === me ? r.hg : r.ag, th = r.homeId === me ? r.ag : r.hg;
+      return my > th ? 3 : my === th ? 1 : 0;
+    });
   }
 
   /* The band across the top: who you are, what you have, and the one button
@@ -128,6 +153,14 @@ export class App {
       h('div.cb-actions',h('time',fmtDate(g.startYear,g.day,'day')),
         h('button',{onclick:()=>inbox('all')},icon('mail',15),'Inbox',h('b',String(g.unread()))),
         h('button',{onclick:()=>inbox('chat')},icon('doc',15),'Chat',h('b',String(chats.length))),
+        h('button.btn-sound', {'aria-pressed': String(!getSettings().muted), 'aria-label': getSettings().muted ? 'Turn sound on' : 'Turn sound off',
+          title: getSettings().muted ? 'Sound off' : 'Sound on', onclick: (e) => {
+            setSetting('muted', !getSettings().muted); audioGesture(); mix(); musicGesture();
+            const on = !getSettings().muted;
+            e.currentTarget.setAttribute('aria-pressed', String(on));
+            e.currentTarget.setAttribute('aria-label', on ? 'Turn sound off' : 'Turn sound on');
+            e.currentTarget.replaceChildren(icon(on ? 'sound' : 'mute', 17));
+          }}, icon(getSettings().muted ? 'mute' : 'sound', 17)),
         h('button.btn-advance',{onclick:()=>this.advance(),disabled:!!s.sacked},hasMatch?(this.screen==='prematch'?'Play match':'Matchday'):'Next day',icon('next',17)),
         this.screen !== 'matchday' && h('button.btn-jump',{onclick:()=>this.askJump(),disabled:!!s.sacked,'aria-label':'Advance options',title:'Choose a date'},icon('calendar',17))));
   }
@@ -192,6 +225,8 @@ export class App {
     const mail = g.save.inbox[0]?.id;
     const button = this.root.querySelector('.btn-advance');
     if (button) { button.disabled = true; button.textContent = 'Advancing…'; }
+    releaseHold(); setMood('sim', { now: true, intensity: 0.35 });
+    const points = []; this.simBeats = 0;
     try {
       await new Promise((resolve) => setTimeout(resolve, 25));
       let out = {};
@@ -201,11 +236,20 @@ export class App {
           if (playMatch) break;
           g.instantSimPendingMatch();
           played++;
+          const r = g.save.results.at(-1);
+          if (r?.mine) {
+            const p = this.recentPoints(1)[0];
+            points.push(p); simTick(p === 3 ? 'W' : p === 1 ? 'D' : 'L');
+          }
         }
+        setIntensity(0.35 + 0.65 * Math.min(1, (g.day - start) / Math.max(1, targetDay - start)));
         if (g.day >= targetDay || g.save.sacked) break;
         out = g.advance();
         if (out.seasonEnd) break;
-        if ((g.day - start) % 7 === 0) {
+        // Breathe once a week and after each of your matches, so the button and
+        // the score keep moving. (Hidden tabs throttle timers, so not every day.)
+        if ((g.day - start) % 7 === 0 || points.length !== this.simBeats) {
+          this.simBeats = points.length;
           if (button) button.textContent = fmtDate(g.startYear,g.day,'short')+' / '+fmtDate(g.startYear,targetDay,'short');
           await new Promise(resolve=>setTimeout(resolve,0));
         }
@@ -220,9 +264,14 @@ export class App {
         const index = g.save.inbox.findIndex((m) => m.id === mail);
         const count = index < 0 ? g.save.inbox.length : index;
         sound(count ? 'inbox' : 'day');
+        // Sum the run up: a good spell lands on a lift, a bad one on a drop.
+        if (points.length && !out.seasonEnd && !g.save.sacked) {
+          const ppg = points.reduce((a, b) => a + b, 0) / points.length;
+          setTimeout(() => stinger(ppg >= 2 ? 'win' : ppg < 1 ? 'loss' : 'draw'), 250 + points.length * 220);
+        }
         toast(`${fmtDate(g.startYear, g.day, 'day')} · ${count} new messages${played ? ' · '+played+' played' : ''}${g.save.pendingMatch ? ' · Matchday' : ''}`);
       }
-    } finally { this.advancing = false; }
+    } finally { this.advancing = false; this.scoreMood(); }
   }
 
   /* Cycle the persistent career destinations. */
@@ -294,6 +343,7 @@ export class App {
     const tabs = this.root.querySelector('.tabbar');
     if (tabs) tabs.replaceWith(this.tabBar());
     this.renderScreen();
+    this.scoreMood();
     focus();
   }
 
@@ -359,6 +409,8 @@ export class App {
 
   showSeasonEnd(info) {
     const g = this.game;
+    const won = g.save.trophies.some((t) => t.season === g.seasonLabel);
+    stinger(won ? 'trophy' : info.met ? 'season' : 'loss');
     this.render();
     modal({
       title: `${g.seasonLabel} — season over`,
@@ -395,6 +447,7 @@ export class App {
 
   showSacked() {
     const g = this.game, jobs = g.rescueJobs();
+    if (this.sungSack !== g.save.day) { this.sungSack = g.save.day; stinger('sacked'); }
     const take = id => {
       if (!g.takeRescueJob(id)) return;
       closeModal();

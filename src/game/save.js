@@ -2,8 +2,8 @@
 import { accountPreferences, session } from '../core/cloud.js';
 
 const defaults = {
-  portraits: true, crests: true, muted: true, masterVolume: 65, matchVolume: 75,
-  uiVolume: 45, reducedMotion: false, mediaMotion: true, commentarySpeed: 'normal',
+  portraits: true, crests: true, muted: false, masterVolume: 65, matchVolume: 75,
+  uiVolume: 45, musicVolume: 40, reducedMotion: false, mediaMotion: true, commentarySpeed: 'normal',
   tacticalView: true, keyMoments: true, watchOnly: false, confirmAdvance: true,
   confirmQuickSim: true, textSize: 'standard',
 };

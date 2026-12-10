@@ -1,4 +1,5 @@
 import { audioGesture, sound } from './core/audio.js';
+import { musicGesture } from './core/music.js';
 import { $, h, mount } from './core/dom.js';
 import { loadEdition } from './core/data.js';
 import { editionId } from './core/edition.js';
@@ -13,7 +14,10 @@ import { renderSetup } from './ui/screens/setup.js';
 import { toast } from './ui/components.js';
 
 document.addEventListener('click', e => {
-  if (e.isTrusted) { audioGesture(); if (e.target.closest('button')) sound('click'); }
+  if (!e.isTrusted) return;
+  audioGesture(); musicGesture();
+  const button = e.target.closest('button');
+  if (button) sound(button.matches('.pri,.btn-advance,.plan-apply') ? 'confirm' : button.matches('.tab,[role=tab],.context-sections button') ? 'tab' : 'click');
 }, true);
 window.addEventListener('gaffer-preference-error', () => toast('Preferences could not be saved. Retry from Career Settings.', 'bad'));
 window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });

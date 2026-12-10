@@ -1,3 +1,4 @@
+import { stinger } from '../../core/music.js';
 /* The negotiating table. A screen rather than a modal because a negotiation has
  * a history worth reading: what you offered, what they said back, who else has
  * come in for him, and how much patience is left. */
@@ -284,6 +285,7 @@ function termsDesk(app, p, neg) {
                 wage: st.wage, years: st.years, release: releaseFor(st, p), role: st.role,
               });
               if (!res.ok) { toast(res.message, 'bad'); app.refresh(); return; }
+              stinger('signing');
               app.autosave();
               if (g.state(p.id).futureMove || g.state(p.id).loan) {
                 toast(g.state(p.id).futureMove ? 'Agreement signed. Arrival booked for the next window.' : 'Signed and loaned back until season end.');

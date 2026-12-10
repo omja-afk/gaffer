@@ -297,3 +297,6 @@ table.tbl,.central-standings table,.tactical-facts{background-color:#192723}
 @media(max-width:480px) { .public-home .setup-mark{font-size:1.1rem;} .public-home .edition-switch{font-size:.88rem;} }
 .public-home .edition-switch svg {stroke:currentColor;fill:none;stroke-width:2;}
 .coach-art.touchline-photo img {object-fit:cover;object-position:center 20%;}
+.cb-actions .btn-sound{width:36px;padding:0;display:inline-grid;place-items:center}
+.cb-actions .btn-sound svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.9}
+.cb-actions .btn-sound[aria-pressed=false]{color:#8b98a8}

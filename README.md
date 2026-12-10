@@ -88,6 +88,7 @@ rail on the left.
   **Watch Only** and it plays itself out without asking you anything. Substitutions and
   touchline changes while it plays, or skip straight to the result.
 - **Matchday sound** — synthesised in the browser: one whistle to start, two at half-time, three at full time; the crowd roars your goals, groans at theirs, gasps at a near miss, jeers a booking, and claps through a tight finish.
+- **Adaptive music** — an original score synthesised in the browser follows the career: calm menus that brighten with good form and darken with bad, building tension before a match and through the transfer window, a driving beat while you simulate ahead with a cue for every result, and stings for wins, defeats, signings, trophies and the sack. The arrangement changes every eight bars so it never sits on one loop. Music has its own volume in Settings, and the speaker button in the top bar turns all sound on or off.
 - **Club** — the club profile: crest, stature, trophy cabinet, what the squad is
   worth, and three standings read off the save rather than decorated — fanbase
   devotion from the ground and the fans' confidence, youth facilities from the
