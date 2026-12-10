@@ -44,25 +44,59 @@ async function openCareer(text, build) {
 }
 
 let newCareer = false;
-function home() {
+// Which public view is showing: the landing page, the sign-in form, or
+// anything past them (setup, a career, an error card). Only the first two
+// take part in Back/Forward; the rest keep their single history entry.
+let view = '';
+let opener = null; // the landing control that opened sign-in
+const SIGN_IN = '#sign-in';
+const onSignInEntry = () => history.state?.gafferView === 'sign-in';
+function home(focus) {
   hideBoot();
-  renderHome(root, startNew => {
+  view = 'home';
+  renderHome(root, (startNew, action) => {
     const canonical = document.querySelector('link[rel=canonical]')?.href;
     if (location.hostname.endsWith('.github.io') && canonical) {
       location.assign(canonical + (startNew ? '?play=new' : '?play=enter'));
       return;
     }
     newCareer = startNew;
+    opener = action || null;
     if (signedIn()) enter();
-    else login();
-  });
+    else {
+      // Its own history entry, so browser Back returns to this edition's
+      // landing and Forward reopens sign-in.
+      if (!onSignInEntry()) history.pushState({ gafferView: 'sign-in', newCareer, opener }, '', location.pathname + location.search + SIGN_IN);
+      login();
+    }
+  }, { focus });
+}
+function backHome() {
+  // Pop our own entry so Forward can reopen sign-in; popstate draws the landing.
+  if (onSignInEntry()) history.back();
+  else home(opener || 'enter');
 }
 function login() {
-  renderLogin(root, enter, { newCareer, back: home });
+  view = 'login';
+  renderLogin(root, signedInFromForm, { newCareer, back: backHome });
   hideBoot();
 }
+function signedInFromForm() {
+  // Signed in: the sign-in entry becomes the setup screen's entry.
+  if (onSignInEntry()) history.replaceState(null, '', location.pathname + location.search);
+  return enter();
+}
+window.addEventListener('popstate', e => {
+  if (view === 'login' && e.state?.gafferView !== 'sign-in') home(opener || 'enter');
+  else if (view === 'home' && e.state?.gafferView === 'sign-in' && !signedIn()) {
+    newCareer = e.state.newCareer === true;
+    opener = e.state.opener || opener;
+    login();
+  }
+});
 async function enter() {
   if (!signedIn()) { login(); return; }
+  view = '';
   try {
     const [saves] = await Promise.all([listCloudSaves(editionId()), loadPreferences()]);
     document.documentElement.classList.toggle('reduce-motion', getSettings().reducedMotion);
@@ -103,7 +137,15 @@ async function start() {
     newCareer = intent === 'new';
     history.replaceState(null, '', location.pathname);
     await enter();
-  } else home();
+  } else if (onSignInEntry() && !signedIn()) {
+    // A reload (or a bfcache return, which reloads) of the sign-in entry.
+    newCareer = history.state.newCareer === true;
+    opener = history.state.opener || null;
+    login();
+  } else {
+    if (location.hash === SIGN_IN) history.replaceState(null, '', location.pathname + location.search);
+    home();
+  }
   handleAccountLink();
 }
 start();

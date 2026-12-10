@@ -42,26 +42,33 @@ export function renderLogin(root, onSignedIn, { newCareer = false, back } = {}) 
 function authForm(ui, draw, onSignedIn, newCareer) {
   // Validation and sign-in failures show inline, next to the fields they are
   // about. The message node is a persistent alert region, updated in place.
+  // ui.invalid names the fields the current message is about ('email',
+  // 'password'), so a redraw marks only those.
   const errorEl = h('p#auth-error.auth-error', { role: 'alert' }, ui.error);
-  const invalid = () => (ui.error ? 'true' : null);
+  const invalid = (name) => (ui.error && ui.invalid?.includes(name) ? 'true' : null);
+  // Editing either field makes the warning stale: clear it and both marks.
+  const edited = () => { if (ui.error) showError(''); };
   const emailInput = h('input#auth-email.input', {
     type: 'email', placeholder: 'you@example.com', value: ui.email, autocomplete: 'username',
-    'aria-describedby': 'auth-error', 'aria-invalid': invalid(),
-    oninput: (e) => { ui.email = e.target.value; },
+    'aria-describedby': 'auth-error', 'aria-invalid': invalid('email'),
+    oninput: (e) => { ui.email = e.target.value; edited(); },
   });
   const pwInput = h('input#auth-password.input', {
     type: 'password', placeholder: 'password', value: ui.password,
-    autocomplete: 'current-password', 'aria-describedby': 'auth-error', 'aria-invalid': invalid(),
-    oninput: (e) => { ui.password = e.target.value; },
+    autocomplete: 'current-password', 'aria-describedby': 'auth-error', 'aria-invalid': invalid('password'),
+    oninput: (e) => { ui.password = e.target.value; edited(); },
     onkeydown: (e) => { if (e.key === 'Enter') go(false); },
   });
-  const showError = (text, field) => {
+  const inputs = { email: emailInput, password: pwInput };
+  // Show `text` and mark only the named fields invalid; focus the first.
+  const showError = (text, fields = []) => {
     ui.error = text;
+    ui.invalid = text ? fields : [];
     errorEl.textContent = text;
-    for (const input of [emailInput, pwInput]) {
-      if (text) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+    for (const [name, input] of Object.entries(inputs)) {
+      if (text && fields.includes(name)) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
     }
-    field?.focus();
+    if (fields.length) inputs[fields[0]].focus();
   };
 
   const setBusy = (what) => { ui.busy = what; draw(); };
@@ -82,10 +89,12 @@ function authForm(ui, draw, onSignedIn, newCareer) {
   async function go(creating) {
     if (ui.busy) return;
     if (!ui.email.trim() || !ui.password) {
-      showError('Enter an email and a password.', ui.email.trim() ? pwInput : emailInput);
+      showError('Enter an email and a password.',
+        [!ui.email.trim() && 'email', !ui.password && 'password'].filter(Boolean));
       return;
     }
     ui.error = '';
+    ui.invalid = [];
     setBusy(creating ? 'create' : 'signin');
     try {
       if (creating) {
@@ -104,6 +113,8 @@ function authForm(ui, draw, onSignedIn, newCareer) {
     } catch (err) {
       ui.busy = '';
       ui.error = String(err.message || err);
+      // A rejected sign-in or sign-up is about the email/password pair.
+      ui.invalid = ['email', 'password'];
       draw();
     }
   }
@@ -124,7 +135,7 @@ function authForm(ui, draw, onSignedIn, newCareer) {
         ui.busy === 'create' ? 'Creating…' : 'Create account'),
       h('button.btn.sm', {
         onclick: async () => {
-          if (!ui.email.trim()) { showError('Enter your email first.', emailInput); return; }
+          if (!ui.email.trim()) { showError('Enter your email first.', ['email']); return; }
           showError('');
           try {
             await cloud.sendPasswordReset(ui.email);
