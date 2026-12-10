@@ -7,6 +7,7 @@ import { h } from '../../core/dom.js';
 import { fmtDate, dayToDate } from '../../core/fmt.js';
 import { crest, panel, pageHead, subTabs } from '../components.js';
 import { renderFixtures } from './competition.js';
+import { resultFor, deciderNote } from '../../game/season.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
                 'August', 'September', 'October', 'November', 'December'];
@@ -124,14 +125,14 @@ function dayCell(app, day, dayNum) {
 
   if (result) {
     const mineHome = result.homeId === me;
-    const my = mineHome ? result.hg : result.ag;
-    const th = mineHome ? result.ag : result.hg;
-    const r = my > th ? 'W' : my === th ? 'D' : 'L';
+    const { my, th, letter: r, pens } = resultFor(result, me);
+    const settled = deciderNote(result, me);
     const opp = g.data.clubById.get(mineHome ? result.awayId : result.homeId);
-    cell.append(h(`div.cal-match.res.${r}`,
+    // A shootout is a D on the score, with who went through marked beside it.
+    cell.append(h(`div.cal-match.res.${r}`, settled ? { title: settled } : {},
       crest(opp, 16),
       h('span.cal-opp', opp?.name || ''),
-      h('span.cal-score', r+' '+my+'–'+th)));
+      h('span.cal-score', r+' '+my+'–'+th+(pens ? (pens === 'won' ? ' (p W)' : ' (p L)') : result.extraTime ? ' aet' : ''))));
   } else if (match) {
     const opp = g.data.clubById.get(match.home === me ? match.away : match.home);
     cell.append(h('div.cal-match',
@@ -233,15 +234,18 @@ function monthSummary(app, view) {
     if (mt.type === 'cup') cups++;
   }
   const played = g.save.results.filter((r) => r.mine && r.day >= first && r.day < first + len);
-  const w = played.filter((r) => (r.homeId === me ? r.hg > r.ag : r.ag > r.hg)).length;
-  const d = played.filter((r) => r.hg === r.ag).length;
+  const w = played.filter((r) => resultFor(r, me).letter === 'W').length;
+  const d = played.filter((r) => resultFor(r, me).letter === 'D').length;
+  const pensWon = played.filter((r) => resultFor(r, me).pens === 'won').length;
+  const pensLost = played.filter((r) => resultFor(r, me).pens === 'lost').length;
 
   return panel(`${MONTHS[m]} at a glance`,
     h('div.panel-body',
       line('Matches scheduled', String(games + played.length)),
       line('Cup ties', String(cups + played.filter((r) => r.type === 'cup' || (!r.type && r.competition !== g.league.name)).length)),
       line('Played', `${played.length}`),
-      played.length ? line('Record', `${w}W ${d}D ${played.length - w - d}L`) : null,
+      played.length ? line('Record', `${w}W ${d}D ${played.length - w - d}L`
+        + (pensWon || pensLost ? ` (pens ${pensWon}W ${pensLost}L)` : '')) : null,
       games >= 7
         ? h('p.tiny', { style: { color: 'var(--amber)', marginTop: '8px', lineHeight: 1.6 } },
             'A heavy month. Recovery sessions and a rotated side will matter.')

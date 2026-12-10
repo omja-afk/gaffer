@@ -244,7 +244,8 @@ function spending(app) {
     const p = x.playerId ? g.base(x.playerId) : null;
     const label = p?.name
       || (x.kind === 'academy' ? 'Academy investment'
-        : x.kind === 'instalment' ? 'Instalments on past deals' : 'Club business');
+        : x.kind === 'instalment' ? 'Instalments on past deals'
+        : x.kind === 'prize money' ? 'League prize money' : 'Club business');
     return h('div', {
       style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '7px 14px',
                borderBottom: '1px solid var(--line-soft)' },

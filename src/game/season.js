@@ -349,3 +349,43 @@ export function leagueOutcome(position, size) {
   if (position > size - 3) return { kind: 'relegation', label: 'Relegation' };
   return { kind: 'midtable', label: 'Mid-table' };
 }
+
+/* -------------------------------------------------------------- results */
+
+/**
+ * One played match from a club's side. A knockout tie settled on penalties is a
+ * draw in the score and is counted as a D everywhere a form letter or a W-D-L
+ * record is kept (that is how football's records treat it: the
+ * shootout decides the tie, not the match). What it does carry is who went
+ * through, so every reader can say "won on penalties" next to that D.
+ *   letter  'W' | 'D' | 'L' by the score after 90 or 120 minutes
+ *   pens    'won' | 'lost' | null, the shootout from this club's side
+ *   aet     the match went to extra time
+ *   points  3 / 1 / 0, the same reading as the letter
+ */
+export function resultFor(r, clubId) {
+  const home = r.homeId === clubId;
+  const my = home ? r.hg : r.ag, th = home ? r.ag : r.hg;
+  const letter = my > th ? 'W' : my < th ? 'L' : 'D';
+  const pens = r.penWinner ? (r.penWinner === clubId ? 'won' : 'lost') : null;
+  const shoot = r.shootout ? (home ? r.shootout : [r.shootout[1], r.shootout[0]]) : null;
+  return { my, th, letter, pens, aet: !!(r.extraTime || r.shootout), shootout: shoot,
+    points: letter === 'W' ? 3 : letter === 'D' ? 1 : 0 };
+}
+
+/** "won 7–6 on penalties", "after extra time" or '' for a club's result. */
+export function deciderNote(r, clubId) {
+  const f = resultFor(r, clubId);
+  if (f.pens && f.shootout) return `${f.pens} ${f.shootout[0]}–${f.shootout[1]} on penalties`;
+  return f.aet ? 'after extra time' : '';
+}
+
+/** A neutral score line: "0–0 (aet, 7–6 pens)", "2–1 (aet)" or "1–0". */
+export function scoreLine(r) {
+  const tail = r.shootout ? ` (aet, ${r.shootout[0]}–${r.shootout[1]} pens)`
+    : r.extraTime ? ' (aet)' : '';
+  return `${r.hg}–${r.ag}${tail}`;
+}
+
+/** "the Premier League", but "The National Cup" stays as it is named. */
+export const theName = (name) => (/^the\s/i.test(String(name || '')) ? name : `the ${name}`);

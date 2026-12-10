@@ -8,6 +8,7 @@
  */
 
 import { stableUnit } from '../core/rng.js';
+import { resultFor } from './season.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -104,11 +105,7 @@ function formScore(results, clubId, game) {
   const last = results.filter((r) => r.homeId === clubId || r.awayId === clubId).slice(-5);
   if (!last.length) return 0;
   let pts = 0;
-  for (const r of last) {
-    const mine = r.homeId === clubId ? r.hg : r.ag;
-    const theirs = r.homeId === clubId ? r.ag : r.hg;
-    pts += mine > theirs ? 3 : mine === theirs ? 1 : 0;
-  }
+  for (const r of last) pts += resultFor(r, clubId).points;
   return clamp((pts / (last.length * 3)) * 2 - 1, -1, 1);
 }
 
