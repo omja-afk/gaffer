@@ -106,6 +106,9 @@ export class App {
     mount(this.root, h('div.shell.career-shell',{style:{'--club-accent':g.club.colours?.[0] || '#39897d'}},
       this.clubBar(), this.tabBar(), this.contentEl));
     this.renderScreen();
+    // A dismissal can land after a live match as well as on a calendar jump; in
+    // both cases the next step is choosing where to go, not a greyed-out button.
+    if (g.save.sacked && !document.querySelector('.scrim')) queueMicrotask(() => this.showSacked());
   }
 
   /* The band across the top: who you are, what you have, and the one button
@@ -391,15 +394,28 @@ export class App {
   }
 
   showSacked() {
+    const g = this.game, jobs = g.rescueJobs();
+    const take = id => {
+      if (!g.takeRescueJob(id)) return;
+      closeModal();
+      this.autosave();
+      this.go('hub');
+      toast(`Appointed manager of ${g.club.name}`, 'good');
+    };
     modal({
       title: 'You have been dismissed',
       size: 'narrow',
       body: h('div',
-        h('p', `Your spell at ${this.game.club.name} is over. `
-          + `Final record: ${this.game.save.manager.record.w}W `
-          + `${this.game.save.manager.record.d}D ${this.game.save.manager.record.l}L.`),
-        h('p.dim', 'Start a fresh career from the main menu.')),
-      actions: [h('button.btn.pri', { onclick: async () => { try { await saveNow(this.game); location.assign('?play=enter'); } catch (err) { toast(err.message, 'bad'); } } }, 'Back to the menu')],
+        h('p', `Your spell at ${g.club.name} is over. `
+          + `Final record: ${g.save.manager.record.w}W `
+          + `${g.save.manager.record.d}D ${g.save.manager.record.l}L.`),
+        jobs.length
+          ? h('div.rescue-jobs', h('p', 'These clubs want you to take over now. Your career continues with them.'),
+              jobs.map(x => h('div.job-row', crest(x.club, 36), h('div', h('strong', x.club.name),
+                h('small', `${ordinal(x.position)} in the table · board target ${ordinal(x.target)}`)),
+                h('button.btn.pri', { onclick: () => take(x.club.id) }, 'Take the job'))))
+          : h('p.dim', 'No club in the division has a vacancy. Start a fresh career from the main menu.')),
+      actions: [h('button.btn', { onclick: async () => { try { await saveNow(g); location.assign('?play=enter'); } catch (err) { toast(err.message, 'bad'); } } }, 'Back to the menu')],
     });
   }
 }

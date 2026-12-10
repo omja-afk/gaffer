@@ -33,6 +33,9 @@ export function renderSetup(root, { onStart, onLoad, saves = [], newCareer = fal
     difficulty: 'normal',
     loading: false,
   };
+  let special = false;
+  try { special = sessionStorage.getItem('gaffer.special') === '1'; sessionStorage.removeItem('gaffer.special'); } catch {}
+  if (special) beSpecial(state);
 
   function leave(fn,value) {crowd(0);fn(value);}
   const draw = () => {
@@ -203,12 +206,18 @@ function clubStep(s, draw) {
       },
         crest(c, 34),
         h('div', { style: { flex: 1 } },
-          h('b', c.name),h('small',i<Math.max(1,clubs.length*.15)?'Title contender':i>=clubs.length*.7?'Rebuild job':'Push up the table'),
+          h('b', c.name),h('small',{style:{marginLeft:'8px'}},i<Math.max(1,clubs.length*.15)?'Title contender':i>=clubs.length*.7?'Rebuild job':'Push up the table'),
           h('div.sub', `Squad ${Math.round(c.ovr)} · ${c.squadSize} players · `
             + `budget ${money(c.budget)}`)),
         starRow(c.rep),
         h('div.num', { style: { width: '40px', textAlign: 'right' } },
           String(Math.round(c.ovr)))))));
+}
+
+/** Manage as José Mourinho: his look, name and nationality, all still editable. */
+function beSpecial(s) {
+  Object.assign(s, { face: 3, avatar: s.avatar === 'Tracksuit' ? 'Suit' : s.avatar,
+    managerName: 'José Mourinho', autoName: 'José Mourinho', nationality: 'Portugal' });
 }
 
 function managerStep(s, draw, cb) {
@@ -217,6 +226,7 @@ function managerStep(s, draw, cb) {
 
   const nations=[...new Set(s.data.players.map(p=>p.nat).filter(Boolean))].sort();
   const natFlag=h('span.nation-identity',associationBadge(s.data,s.nationality,28),flag(s.nationality,s.data,16));
+  const natInput = h('input.input',{list:'manager-nations',value:s.nationality,oninput:e=>{s.nationality=e.target.value;natFlag.replaceChildren(associationBadge(s.data,s.nationality,28),flag(s.nationality,s.data,16));}});
   const nameInput = h('input.input', {
     'aria-label':'Manager name',placeholder: 'Your name', value: s.managerName,
     oninput: (e) => { s.managerName = e.target.value; },
@@ -245,8 +255,24 @@ function managerStep(s, draw, cb) {
     h('div.grid.g2', { style: { marginTop: '16px' } },
       h('div.panel', h('h3', 'Your details'),
         h('div.panel-body',
-          appearanceEditor(s),h('label.field','Manager name',nameInput),
-          h('label.field','Nationality',h('span.nation-picker',natFlag,h('input.input',{list:'manager-nations',value:s.nationality,oninput:e=>{s.nationality=e.target.value;natFlag.replaceChildren(associationBadge(s.data,s.nationality,28),flag(s.nationality,s.data,16));}})),h('datalist#manager-nations',nations.map(n=>h('option',{value:n})))),
+          h('button.special-one.compact',{type:'button','aria-pressed':String(s.face===3),onclick:()=>{
+            if (s.face===3) Object.assign(s,{face:0,managerName:s.managerName===s.autoName?'':s.managerName,autoName:null,nationality:'England'});
+            else beSpecial(s);
+            draw();
+          }},h('strong',s.face===3?'You are the Special One':'Be the Special One'),h('small',s.face===3?'Tap to manage as yourself instead':'Manage as José Mourinho')),
+          appearanceEditor(s,()=>{
+            // Picking the Mourinho look is picking the man: fill in his name and
+            // nationality rather than asking for one. Anything typed is kept.
+            const auto=s.face===3;
+            if(auto && (!s.managerName.trim() || s.managerName===s.autoName)) {
+              s.managerName=s.autoName='José Mourinho'; nameInput.value=s.managerName;
+              s.nationality='Portugal'; natInput.value='Portugal';
+              natFlag.replaceChildren(associationBadge(s.data,s.nationality,28),flag(s.nationality,s.data,16));
+            } else if(!auto && s.autoName && s.managerName===s.autoName) {
+              s.managerName=''; s.autoName=null; nameInput.value='';
+            }
+          }),h('label.field','Manager name',nameInput),
+          h('label.field','Nationality',h('span.nation-picker',natFlag,natInput),h('datalist#manager-nations',nations.map(n=>h('option',{value:n})))),
           h('label.field','Coaching philosophy',h('select.input',{onchange:e=>{s.philosophy=e.target.value;}},
             ['Balanced','Counter','Possession'].map(v=>h('option',{selected:s.philosophy===v},v)))))),
       h('div.panel', h('h3', 'Difficulty'),

@@ -284,6 +284,49 @@ export function dailyTick(ps, rng, ctx) {
   return null;
 }
 
+/* ------------------------------------------------------ the summer review */
+
+/**
+ * Re-rate a player's ceiling from the season he actually had.
+ *
+ * Potential used to be fixed for life: a twenty-year-old who led the line to a
+ * European trophy kept the same ceiling as one who never left the bench. Scouts
+ * revise it every summer from minutes, average rating and age.
+ *  - Young players who play and play well have their ceiling raised (up to +3).
+ *    A youngster who is not picked keeps his; not playing at 19 is normal.
+ *  - In his prime, a standout season raises it a point or two, a poor one drops it.
+ *  - From 22, two straight seasons of barely playing cost potential.
+ * Returns the change, so the caller can report it.
+ */
+export function seasonPotentialReview(ps, availableMinutes) {
+  const s = ps.season || {};
+  const share = availableMinutes > 0 ? clamp((s.minutes || 0) / availableMinutes, 0, 1) : 0;
+  const avg = avgRating(s), age = ps.age, before = ps.pot;
+  let change = 0;
+  const big = Object.keys(s.byComp || {}).some((k) =>
+    /champions|europa|conference|libertadores|sudamericana/i.test(k) && s.byComp[k].apps >= 4);
+
+  if (age <= 21) {
+    if (share >= 0.35 && avg >= 6.9) change = 1 + (avg >= 7.3 ? 1 : 0) + (share >= 0.6 && avg >= 7.1 ? 1 : 0);
+    else if (share >= 0.35 && avg < 6.2) change = -1;
+  } else if (age <= 27) {
+    if (share >= 0.5 && avg >= 7.2) change = 1 + (avg >= 7.5 ? 1 : 0);
+    else if (share >= 0.4 && avg < 6.3) change = -1;
+  } else if (age <= 30) {
+    if (share >= 0.5 && avg >= 7.4) change = 1;
+  }
+  if (change > 0 && big) change += 1;
+
+  // Wasting years on the bench.
+  if (age >= 22 && share < 0.15) {
+    ps.benchSeasons = (ps.benchSeasons || 0) + 1;
+    if (ps.benchSeasons >= 2) change -= age >= 25 ? 2 : 1;
+  } else ps.benchSeasons = 0;
+
+  ps.pot = clamp(Math.round(ps.pot + clamp(change, -3, 3)), ps.ovr, 96);
+  return ps.pot - before;
+}
+
 /* ------------------------------------------------------- after a match */
 
 export function applyMatchToPlayer(ps, line, rng, competition) {
@@ -321,7 +364,12 @@ export function applyMatchToPlayer(ps, line, rng, competition) {
   // A good performance nudges development along. This shares the `xp` counter with
   // weeklyDevelopment, so it has to be on the same scale — a full match played well
   // is worth a fraction of a rating point's progress, not most of one.
-  ps.xp += (line.minutes / 90) * Math.max(0, line.rating - 6.6) * 0.008;
+  // Big nights count for more, and a stinker costs a little: a player who keeps
+  // turning in fives is not quietly improving in the background.
+  const stage = /champions|europa|conference|libertadores|sudamericana|final/i.test(c || '') ? 1.5 : 1;
+  const minutes = line.minutes / 90;
+  if (line.rating >= 6.6) ps.xp += minutes * (line.rating - 6.6) * 0.008 * stage;
+  else if (line.rating < 6.1) ps.xp -= minutes * (6.1 - line.rating) * 0.006;
 
   // Suspensions: five bookings, or a straight red.
   if (line.yellow >= 1) {

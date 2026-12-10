@@ -452,7 +452,7 @@ async function run() {
   check(onScreen(pre),'Press conference stays inside the viewport');
   await Promise.all([...pre.querySelectorAll('img')].map(img=>img.decode().catch(()=>{})));
   await until(() => pre.querySelectorAll('[data-media=ready]').length === 2);
-  check(pre.querySelectorAll('.interview-answer').length===3 && pre.querySelectorAll('[data-media=ready]').length===2,'Press scene shows the manager, correspondent and three replies');
+  check(pre.querySelectorAll('.interview-answer').length===4 && pre.querySelectorAll('[data-media=ready]').length===2,'Press scene shows the manager, correspondent and four replies');
   check(!!button(/^Unmute sound$/,pre),'Interview starts muted by default');
   await scene('press-room');
   setSetting('mediaMotion',false);close();press(/^Meet the press$/);

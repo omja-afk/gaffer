@@ -2547,7 +2547,7 @@ to{background-size:auto 115%}}}
 .interview-question {padding:12px 16px;}
 .broadcast-interview blockquote {font:600 clamp(18px,2vw,26px)/1.15 var(--fd);margin:0;padding:0;border:none;}
 .interview-player {display:grid;justify-items:center;min-width:70px;font-size:11px;}
-.interview-answers {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:0 16px 14px;}
+.interview-answers {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:0 16px 14px;}
 .interview-answer {position:relative;text-align:left;border:1px solid #56716a;background:#1d312d;color:var(--ink);padding:9px 23px 9px 10px;display:grid;gap:3px;}
 .interview-answer:hover,.interview-answer:focus-visible {border-color:var(--hi);background:#33463f;}
 .interview-answer strong {font:600 17px var(--fd);}.interview-answer small {font-size:12px;color:#ccdbd5;}

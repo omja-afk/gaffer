@@ -11,7 +11,7 @@ for (const edition of ['fc27','fifa18']) {
   const db=await loadEdition(edition);
   const club=db.clubs.find(c=>c.name==='Arsenal'), rival=db.clubs.find(c=>c.name==='Liverpool');
   const game=Game.create(db,{clubId:club.id,seed:73023});
-  assert.equal(game.save.tactics.preset,'doublePivot');
+  assert.equal(game.save.tactics.preset,'balanced');
   assert.equal(shapeOf(game.save.tactics).filter(([p])=>p==='CDM').length,2);
   const old=structuredClone(game.save); delete old.tactics.overload;
   assert.equal(new Game(db,old).save.tactics.overload,undefined);

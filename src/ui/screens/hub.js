@@ -34,7 +34,23 @@ export function renderHub(app) {
       h('h3.competition-label',competitionBadge(g.data,next.competition || g.league.name,24),next.competition || g.league.name),next.type==='league' && h('p','Matchday '+(next.round+1)),facts.venue?.[0] && h('p',facts.venue[0]),
       h('div.fixture-pair',side(home),h('span','VS'),side(away)));
   }
-  return h('div.central-room',h('div.central-grid',table,h('aside.central-fixture',h('h2','Next Fixture'),preview)));
+  return h('div.central-room',h('div.central-grid',table,h('aside.central-fixture',h('h2','Next Fixture'),preview)),glance(app));
+}
+
+/* What a manager checks every morning, one line each: how results are going, how
+   the board and the fans feel, and who is not available for the next match. */
+function glance(app) {
+  const g=app.game, cs=g.myClubState(), row=g.save.table[g.club.id];
+  const out=g.mySquad().filter(p=>p.available===false);
+  const unread=g.save.inbox.filter(m=>!m.read).length;
+  const pct=v=>Math.round((v ?? 0)*100)+'%';
+  const cell=(label,value,extra,go)=>h(go?'button.glance-cell':'div.glance-cell',go?{onclick:go}:{},h('small',label),h('strong',value),extra);
+  return h('section.hub-glance',{'aria-label':'Club at a glance'},
+    cell('Position · form',row?.p ? ordinal(positionOf(g.save.table,g.club.id)) : '—',formRun(row?.form || [])),
+    cell('Board confidence',pct(cs.boardConfidence),meter(cs.boardConfidence ?? 0),()=>app.go('board')),
+    cell('Fans',pct(cs.fanConfidence),meter(cs.fanConfidence ?? 0)),
+    cell('Unavailable',String(out.length),h('span.dim',out.slice(0,2).map(p=>p.name).join(', ') || 'Full squad'),()=>app.go('squad')),
+    cell('Unread messages',String(unread),null,()=>app.go('inbox')));
 }
 
 export function renderBriefing(app) {

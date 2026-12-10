@@ -161,11 +161,40 @@ export function pressQuestion(g, phase, fixture) {
       }
     }
   } else if(!derby && !pressure) playerId=transfer?.playerId || injury?.id;
-  return {key,topic,question,playerId};
+  let result=null;
+  if (phase==='post') {
+    const diff=(fixture.hg-fixture.ag)*(home.id===g.club.id ? 1 : -1);
+    result=diff>0 ? 'win' : diff<0 ? 'loss' : 'draw';
+  }
+  return {key,topic,question,playerId,result,pressure:!!pressure};
+}
+
+/* The Special One answer: one line in Mourinho's manner, chosen for the moment.
+   It takes the noise onto the manager. After a defeat that shields the players
+   and costs a little with the board; after a win it is swagger the board enjoys. */
+const SPECIAL_LINES = {
+  loss: ['Write about me, not my players. The defeat is mine.',
+         'We lost a match. We did not lose our way. Ask me again next week.',
+         'If you want someone to blame, I am here. They are not.'],
+  draw: ['A point today. The table is decided in May, not this afternoon.',
+         'Some will call it a draw. I call it a lesson they did not learn from us.'],
+  win:  ['I do not need to talk. The result has already said it.',
+         'Before the match you asked questions. Now you have the answers.'],
+  pre:  ['Pressure? Pressure belongs to the other dressing room.',
+         'Everyone has an opinion about us. Good. We only need ninety minutes.',
+         'I know exactly what they will do. The question is whether they know us.'],
+};
+export function specialLine(press) {
+  const lines=SPECIAL_LINES[press?.result || 'pre'];
+  let hash=0; for (const ch of press?.key || '') hash=(hash*31+ch.charCodeAt(0))>>>0;
+  return lines[hash%lines.length];
 }
 
 export function answerPress(g, press, choice) {
-  const responses={protect:[.025,-.005,'Player advocate'],challenge:[-.01,.02,'Demanding'],focus:[.008,.008,'Tactician']};
+  const special = press?.result==='loss' ? [.03,-.012,'Special One']
+    : press?.result==='win' ? [.01,.012,'Special One']
+    : press?.pressure ? [.02,-.006,'Special One'] : [.012,0,'Special One'];
+  const responses={protect:[.025,-.005,'Player advocate'],challenge:[-.01,.02,'Demanding'],focus:[.008,.008,'Tactician'],special};
   if (!press || g.save.media?.[press.key] || !Object.hasOwn(responses,choice)) return false;
   const [morale,board,style]=responses[choice], cs=g.myClubState(), squad=g.mySquad();
   const before=cs.boardConfidence;

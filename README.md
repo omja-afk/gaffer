@@ -46,6 +46,7 @@ rail on the left.
   style, defensive approach, mentality, width, set-piece takers, and a six-axis
   read on what the side has been set up to do. Warns you about an illegal or
   daft XI.
+- **Potential that moves** — every summer the scouts revise each ceiling from the season he actually had. A young player who plays and plays well gains up to three points (more on European nights); a youngster who is not picked keeps his. In his prime a standout year raises it and a poor one drops it, and from 22 two seasons of barely playing cost potential. Poor match ratings also slow development week to week.
 - **Development plans** — teach a player a new position. Every option says how
   long it would take *him*, so a plan not worth starting says so first; he
   learns faster when you actually pick him there, and when it is done he is
@@ -85,6 +86,7 @@ rail on the left.
   odds of each read from the same function it rolls against, or switch on
   **Watch Only** and it plays itself out without asking you anything. Substitutions and
   touchline changes while it plays, or skip straight to the result.
+- **Matchday sound** — synthesised in the browser: one whistle to start, two at half-time, three at full time; the crowd roars your goals, groans at theirs, gasps at a near miss, jeers a booking, and claps through a tight finish.
 - **Club** — the club profile: crest, stature, trophy cabinet, what the squad is
   worth, and three standings read off the save rather than decorated — fanbase
   devotion from the ground and the fans' confidence, youth facilities from the
@@ -102,7 +104,7 @@ Supabase email verification stays enabled. The built-in mail service delivers co
 
 ## Touchline tactics
 
-New careers open with a Mourinho-inspired 4-2-3-1 double pivot. Team Room → Tactics also offers a two-forward 4-4-2 template. Choose the attacking pattern and apply it before or during a match. Existing careers retain their formation and instructions. The winger’s movement, striker’s lay-off and full-back’s wide run follow the situations in [SoccerTutor’s coaching diagrams](https://assets.soccertutor.com/newsletters/download/Jose-Mourinho-Creating-Exploiting-an-Overload-on-the-Weak-or-Strong-Side.pdf).
+New careers open with the Club Standard 4-2-3-1. Team Room → Tactics lists Double Pivot and Two Forwards alongside the other presets. Those two follow Mourinho's weak- and strong-side overloads. Home and the manager setup both offer **Manage as José Mourinho**, which fills in his look, name and nationality. Interviews also offer a **Special One** answer: a short Mourinho-style line that takes the pressure off the players after a defeat. Choose the attacking pattern and apply it before or during a match. Existing careers retain their formation and instructions. The winger’s movement, striker’s lay-off and full-back’s wide run follow the situations in [SoccerTutor’s coaching diagrams](https://assets.soccertutor.com/newsletters/download/Jose-Mourinho-Creating-Exploiting-an-Overload-on-the-Weak-or-Strong-Side.pdf).
 
 ## Production
 

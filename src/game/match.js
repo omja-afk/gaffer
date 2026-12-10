@@ -18,6 +18,10 @@ const HOME_ADVANTAGE = 3.6;        // rating points added to every home phase
 const BASE_SEQUENCES = 0.285;      // attacking moves per team per minute
 const BASE_SHOT_RATE = 0.455;      // share of moves that end in a shot
 const BASE_CONVERSION = 0.104;     // expected goals per shot at reference quality
+/* How hard the gap between two sides' ratings bites. At 1.0 a title favourite
+ * finished fourth as often as first and a ten-point gap in quality barely showed
+ * across a season; real leagues sort by quality far more reliably than that. */
+const STRENGTH_GAIN = Number(globalThis.__GAFFER_GAIN || 1.9);
 
 /* How often one of your side's chances is handed to you to call, and how many
  * minutes must pass before the next one. Every clear chance would turn a match
@@ -276,7 +280,7 @@ function staminaDrain(p, side) {
 
 function tryAttack(state, side, opp, possessionShare, rng, regained) {
   const plan=side.plan, block=opp.plan, skills=side.execution, defence=opp.execution;
-  const edge=(phase(side,'att')-phase(opp,'def'))/100;
+  const edge=(STRENGTH_GAIN*(side.strength.att-opp.strength.def)+side.homeAdv*.8-opp.homeAdv)/100;
   const tempo=1+(plan.speed-1)*.17;
   const space=clamp(.22+.15*block.mentality+.09*block.press+.10*block.roam+
     ((opp.tactics.lineHeight ?? 50)-50)/250, .12,.92);

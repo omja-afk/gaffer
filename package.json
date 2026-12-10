@@ -20,6 +20,7 @@
     "check:career": "node tools/career_check.mjs",
     "check:europe": "node tools/europe_check.mjs",
     "check:qualifying": "node tools/qualifying_check.mjs",
-    "check:gameplan": "node tools/gameplan_check.mjs fc27 128 && node tools/gameplan_check.mjs fifa18 128"
+    "check:gameplan": "node tools/gameplan_check.mjs fc27 128 && node tools/gameplan_check.mjs fifa18 128",
+    "check:longrun": "node tools/longrun_check.mjs fc27 liverpool 10 && node tools/longrun_check.mjs fifa18 realmadrid 10"
   }
 }

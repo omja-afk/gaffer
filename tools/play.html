@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GAFFER · local play</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/game.css"><link rel="stylesheet" href="../assets/css/career.css">
+</head>
+<body>
+<div id="app" aria-live="polite"></div>
+<div id="boot"><div class="boot-inner"><div class="boot-mark">GAFFER</div><div class="boot-bar"><i></i></div>
+<progress aria-label="Opening career"></progress><div class="boot-msg" role="status">Opening the career menu…</div></div></div>
+<!-- Local play: the real game with a stand-in account. Careers live in this tab's
+     memory only. ?edition=fifa18 for Classic. Refuses to run anywhere but localhost. -->
+<script type="module" src="./play.mjs"></script>
+</body>
+</html>

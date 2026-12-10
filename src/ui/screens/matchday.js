@@ -4,7 +4,7 @@ import { fixtureFacts } from '../../game/matchfacts.js';
 import { venueBand } from './venue.js';
 import { matchConsequences, tacticalBreakdown } from './report.js';
 import { pressRoom } from './press.js';
-import { crowd, sound, mix, audioGesture } from '../../core/audio.js';
+import { crowd, sound, mix, audioGesture, whistle, matchMoments } from '../../core/audio.js';
 /* Matchday: the live game. Minute-by-minute commentary, running stats, and the
  * touchline decisions — substitutions and a change of shape while it is happening. */
 
@@ -263,7 +263,7 @@ export function renderMatchday(app) {
   root.insertBefore(interval, foot);
   function halfTime() {
     if (m.state.minute !== 45 || ui.halfReleased || m.pending()) return false;
-    stop(); clearOverlays(); sound('whistle'); clock.textContent = 'HT · 45:00';
+    stop(); clearOverlays(); whistle(2); clock.textContent = 'HT · 45:00';
     if (!interval.childElementCount) interval.append(
       h('div', h('small', 'DRESSING ROOM · HALF-TIME'), h('h2', `${homeClub.name} ${m.state.home.goals}–${m.state.away.goals} ${awayClub.name}`),
         h('p', `Shots ${m.state.home.stats.shots}–${m.state.away.stats.shots} · Make changes before the second half.`)),
@@ -287,7 +287,7 @@ export function renderMatchday(app) {
         },
       }, label))),
       h('button.btn.pri', {onclick: () => {
-        ui.halfReleased = true; interval.hidden = true; sound('whistle'); play();
+        ui.halfReleased = true; interval.hidden = true; whistle(1); play();
       }}, 'Start second half'));
     interval.hidden = false; drawFoot(); return true;
   }
@@ -305,6 +305,9 @@ export function renderMatchday(app) {
     const evs = m.step();
     feedPitch(evs);
     crowd(evs.some((e) => e.type === 'goal') ? 1.5 : evs.some((e) => ['save','shot-off','penalty'].includes(e.type)) ? 0.85 : 0.32);
+    const mineSide = mine === m.state.home ? 'home' : 'away';
+    matchMoments(evs, { mine: mineSide, minute: m.state.minute,
+      margin: (mine.goals - (mine === m.state.home ? m.state.away : m.state.home).goals) });
     clockStart = performance.now();
     drawScore();
     drawEvents();
@@ -395,7 +398,7 @@ export function renderMatchday(app) {
     if (app.matchCommitted) return;
     clearOverlays(); clearInterval(ui.choiceTimer);
     app.matchCommitted = true;
-    sound('whistle'); crowd(0); view.stop();
+    whistle(3); crowd(0); view.stop();
     g.finishUserMatch(res);
     app.autosave();
     drawAll();
@@ -404,7 +407,7 @@ export function renderMatchday(app) {
 
   drawAll();
   // A short beat before kick-off so the screen settles.
-  sound('whistle'); play();
+  whistle(1); play();
   return root;
 }
 
@@ -468,9 +471,11 @@ function statsPanel(m) {
         h('i.a', { style: { width: `${(av / total) * 100}%` } })));
   };
 
+  // One side's share decides the other's, so the pair always reads 100% —
+  // and before anyone has had the ball it is an even split, not 0 against 100.
+  const homeShare = h_.possession || possessionNow(m, 'home');
   return h('div.md-bar',
-    bar('Possession', h_.possession || possessionNow(m, 'home'),
-        a.possession || possessionNow(m, 'away'), (v) => `${v}%`),
+    bar('Possession', homeShare, 100 - homeShare, (v) => `${v}%`),
     bar('Shots', h_.shots, a.shots),
     bar('On target', h_.onTarget, a.onTarget),
     bar('Expected goals', h_.xg, a.xg, (v) => v.toFixed(2)),
@@ -482,7 +487,8 @@ function statsPanel(m) {
 
 function possessionNow(m, which) {
   const t = m.state.possessionTicks;
-  const total = t.home + t.away || 1;
+  const total = t.home + t.away;
+  if (!total) return 50;
   return Math.round((t[which] / total) * 100);
 }
 

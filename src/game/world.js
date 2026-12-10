@@ -29,7 +29,7 @@ import {
   prizeMoney, leagueOutcome,
 } from './season.js';
 import {
-  initPlayerState, dailyTick, applyMatchToPlayer, weeklyDevelopment, revalue,
+  initPlayerState, dailyTick, applyMatchToPlayer, weeklyDevelopment, revalue, seasonPotentialReview,
   conditionOf, isAvailable, blankSeason, avgRating, trainingById, happiness, credit,
   contractExpiring, renewalDemand,
 } from './progress.js';
@@ -163,7 +163,7 @@ export class Game {
       negotiations: [],
       shortlist: [],
       scouting: [],
-      tactics: applyPreset(defaultTactics(), 'doublePivot'),
+      tactics: applyPreset(defaultTactics(), 'balanced'),
       trophies: [],
       history: [],
       finance: { income: [], spend: [] },
@@ -915,7 +915,7 @@ export class Game {
       s.sacked = true;
       this.post('board', 'The board have lost patience',
         'After a run of results the board have decided to terminate your contract. '
-        + 'Your time at the club is over — you can start a new career from the main menu.');
+        + 'Smaller clubs in the division are already asking about you.');
     } else if (cs.boardConfidence < 0.28 && !s.warned) {
       s.warned = true;
       s.boardWarningDay = {season:s.seasonNo,day:s.day};
@@ -1522,6 +1522,47 @@ export class Game {
     }).filter(x=>x.club.id!==s.manager.clubId && x.position>x.target);
   }
 
+  /**
+   * Clubs that would take a dismissed manager mid-season: the ones below his old
+   * club's standing that are themselves short of their brief. A sacking used to
+   * end the save outright, which is why long careers rarely survived a bad run.
+   */
+  rescueJobs() {
+    const s=this.save;
+    if (!s.sacked) return [];
+    const mine=this.data.clubById.get(s.manager.clubId);
+    const ranked=[...s.leagueClubs].sort((a,b)=>this.data.clubById.get(b).rep-this.data.clubById.get(a).rep);
+    const diff=DIFFICULTIES.find(d=>d.id===s.difficulty) || DIFFICULTIES[1];
+    const table=standings(s.table);
+    const smaller=ranked.filter(id=>id!==mine.id && this.data.clubById.get(id).rep<mine.rep);
+    return (smaller.length>=2 ? smaller : ranked.filter(id=>id!==mine.id))
+      .map(id=>{
+        const club=this.data.clubById.get(id), position=table.findIndex(r=>r.clubId===id)+1;
+        const target=boardObjective(ranked.indexOf(id)+1,ranked.length,diff).position;
+        return {club,position,target,gap:position-target};
+      })
+      .sort((a,b)=>b.gap-a.gap || b.club.rep-a.club.rep).slice(0,3);
+  }
+
+  takeRescueJob(id) {
+    const s=this.save;
+    if (!this.rescueJobs().some(x=>x.club.id===id)) return false;
+    const from=this.club.name;
+    this.changeOffice(id);
+    const ranked=[...s.leagueClubs].sort((a,b)=>this.data.clubById.get(b).rep-this.data.clubById.get(a).rep);
+    const diff=DIFFICULTIES.find(d=>d.id===s.difficulty) || DIFFICULTIES[1];
+    const cs=s.clubs[id];
+    cs.boardConfidence=0.6; s.warned=false; s.sacked=false;
+    cs.objective=boardObjective(ranked.indexOf(id)+1,ranked.length,diff);
+    this.autoSelect();
+    registerShirts(this);
+    recordMoment(this,'appointment');
+    this.post('board',`Welcome to ${this.club.name}`,
+      `After leaving ${from}, you take over with the season under way. The board's expectation: `
+      + `${cs.objective.text}.`);
+    return true;
+  }
+
   takeJob(id) {
     if (!this.jobOpenings().some(x=>x.club.id===id)) return false;
     this.startNextSeason(id);
@@ -1565,6 +1606,23 @@ export class Game {
     s.day = 0;
     s.warned = false;
 
+    // Scouts revise every ceiling from the season just played, before it is wiped.
+    const leagueMinutes = (s.leagueClubs.length - 1) * 2 * 90;
+    const revised = [];
+    for (const id in s.states) {
+      const ps = s.states[id];
+      if (!ps.clubId || !s.rosters[ps.clubId] || !ps.season) continue;
+      const change = seasonPotentialReview(ps, leagueMinutes);
+      if (change && ps.clubId === s.manager.clubId) revised.push([this.base(+id)?.name, change, ps.pot]);
+    }
+    if (revised.length) {
+      revised.sort((a, b) => b[1] - a[1]);
+      this.post('training', 'Scouts revise potential',
+        revised.map(([n, c, p]) => `${n}: ${c > 0 ? '+' : ''}${c} → ceiling ${p}`).join('\n')
+        + '\n\nCeilings follow minutes and form: young players who play well grow, '
+        + 'senior players left on the bench fade.');
+    }
+
     for (const id in s.states) {
       const ps = s.states[id];
       ps.age++;
@@ -1576,6 +1634,14 @@ export class Game {
       ps.sharpness = 0.5;
       ps.recent = [];
       ps.form = 6.4;
+      // Contracts that ran out. An AI club keeps the players it still wants,
+      // as real clubs do; releasing every one of them emptied the league of its
+      // best players within a few summers and left the free-agent pool to age.
+      if (ps.contract.years <= 0 && !ps.futureMove && !ps.loan && ps.clubId
+          && ps.clubId !== s.manager.clubId && s.rosters[ps.clubId] && this.aiKeeps(ps, rng)) {
+        ps.contract.years = ps.age >= 31 ? 1 : randInt(rng, 2, 4);
+        ps.contract.wage = Math.round(ps.contract.wage * 1.05 / 500) * 500;
+      }
       // Contracts that ran out: the player leaves on a free.
       if (ps.contract.years <= 0 && !ps.futureMove && !ps.loan && ps.clubId) {
         if (ps.clubId === s.manager.clubId) this.post('transfer', this.base(+id).name + ' leaves on a free', 'His contract has expired.');
@@ -1597,6 +1663,12 @@ export class Game {
 
     returnLoans(this);
     this.replenishSquads(rng);
+    // AI managers set up for the squad they now have, not the one they started with.
+    for (const cid of s.leagueClubs) {
+      if (cid === s.manager.clubId || !s.clubs[cid]) continue;
+      const squad = this.roster(cid);
+      if (squad.length >= 11) s.clubs[cid].formation = bestFormationFor(squad.map((p) => ({ ...p, condition: 1 })));
+    }
 
     // Academy: last year's group ages out, then this year's comes in. They go to
     // the academy rather than straight into the first team — promoting them is a
@@ -1683,9 +1755,41 @@ export class Game {
    * shop for themselves out of season, so without this they shrink year on year
    * until a team turns up with nine players.
    */
+  /** Whether an AI club offers an expiring player a new deal. */
+  aiKeeps(ps, rng) {
+    const roster = this.save.rosters[ps.clubId] || [];
+    if (ps.age >= 34) return false;
+    const ovrs = roster.map((id) => this.save.states[id]?.ovr ?? 0).sort((a, b) => b - a);
+    const cut = ovrs[Math.min(ovrs.length - 1, 17)] ?? 0;     // roughly the 18th man
+    const wanted = ps.ovr >= cut || ps.age <= 23;
+    const chance = wanted ? (ps.age >= 31 ? 0.6 : 0.85) : 0.25;
+    return rng() < chance;
+  }
+
   replenishSquads(rng) {
     const s = this.save;
-    const MIN_SQUAD = 20;
+    const MIN_SQUAD = 22;
+    const YOUTH_CAP = 28;
+
+    /* Every AI club brings a couple of its own teenagers through each summer.
+       Without a flow of young players the world only ages: by the tenth season
+       the league was all thirty-somethings and nobody had anyone to sell. */
+    for (const cid of s.leagueClubs) {
+      if (cid === s.manager.clubId) continue;
+      const roster = s.rosters[cid] || (s.rosters[cid] = []);
+      const club = this.data.clubById.get(cid);
+      if (!club || roster.length >= YOUTH_CAP) continue;
+      const count = Math.min(YOUTH_CAP - roster.length, 1 + (rng() < 0.6 ? 1 : 0));
+      const kids = generateYouth(club, rng, s.nextYouthId, count);
+      s.nextYouthId += kids.length + 1;
+      s.youthPlayers = [...(s.youthPlayers || []), ...kids];
+      for (const k of kids) {
+        const ps = initPlayerState(k, rng);
+        ps.clubId = cid;
+        s.states[k.id] = ps;
+        roster.push(k.id);
+      }
+    }
 
     // Everyone out of contract is available to everyone.
     const freeAgents = Object.keys(s.states)
@@ -1695,16 +1799,18 @@ export class Game {
 
     for (const cid of s.leagueClubs) {
       const roster = s.rosters[cid] || (s.rosters[cid] = []);
-      if (roster.length >= MIN_SQUAD) continue;
-      const club = this.data.clubById.get(cid);
       const isUser = cid === s.manager.clubId;
+      // Your own squad is only topped up as a safety net; its size is your call.
+      const min = isUser ? 20 : MIN_SQUAD;
+      if (roster.length >= min) continue;
+      const club = this.data.clubById.get(cid);
       let signed = 0;
 
       // Sign free agents a club of this standing could plausibly attract.
-      while (roster.length < MIN_SQUAD && freeAgents.length) {
+      while (roster.length < min && freeAgents.length) {
         const idx = freeAgents.findIndex((id) => {
           const ps = s.states[id];
-          return ps && !ps.clubId && ps.ovr <= club.rep * 0.9 + 12;
+          return ps && !ps.clubId && ps.age <= 32 && ps.ovr <= club.rep * 0.9 + 12;
         });
         if (idx < 0) break;
         const id = freeAgents.splice(idx, 1)[0];
@@ -1720,8 +1826,8 @@ export class Game {
       }
 
       // Still short: promote from the academy rather than leave a club unable to play.
-      if (roster.length < MIN_SQUAD) {
-        const need = MIN_SQUAD - roster.length;
+      if (roster.length < min) {
+        const need = min - roster.length;
         const kids = generateYouth(club, rng, s.nextYouthId, need);
         s.nextYouthId += kids.length + 1;
         s.youthPlayers = [...(s.youthPlayers || []), ...kids];

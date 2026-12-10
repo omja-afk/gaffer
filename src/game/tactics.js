@@ -579,12 +579,12 @@ export function assignTo(tactics, player, where, squadById) {
 const overloadRoles = { CDM:'holding', CM:'deepPlaymaker', RM:'insideForward', LM:'insideForward',
   RB:'wingback', LB:'wingback', ST:'targetForward', CAM:'playmaker' };
 export const PRESETS = [
-  { id:'doublePivot', name:'Mourinho double pivot', formation:'4-2-3-1-wide', overload:'read',
+  { id:'doublePivot', name:'Double Pivot', formation:'4-2-3-1-wide', overload:'read',
     mentality:'balanced', pressing:'balanced', tempo:'balanced', width:'normal', roles:overloadRoles,
-    note:'The pivot feeds a striker or releases a full-back behind a narrowing winger.' },
-  { id:'twinForwards', name:'Mourinho two forwards', formation:'4-4-2', overload:'read',
+    note:'The pivot feeds a striker or releases a full-back behind a narrowing winger. After Mourinho’s weak- and strong-side overloads.' },
+  { id:'twinForwards', name:'Two Forwards', formation:'4-4-2', overload:'read',
     mentality:'balanced', pressing:'balanced', tempo:'balanced', width:'normal', roles:overloadRoles,
-    note:'Two forwards occupy the centre-backs while the wide midfielders attack from either flank.' },
+    note:'Two forwards occupy the centre-backs while the wide midfielders attack from either flank. Mourinho’s two-striker overload.' },
   {
     id: 'balanced', name: 'Club Standard', formation: '4-2-3-1',
     mentality: 'balanced', pressing: 'balanced', tempo: 'balanced', width: 'normal',

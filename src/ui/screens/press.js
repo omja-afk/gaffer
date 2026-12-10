@@ -2,7 +2,7 @@ import { managerFigure } from '../manager.js';
 import { h, clear, icon } from '../../core/dom.js';
 import { audioGesture, mix, sound } from '../../core/audio.js';
 import { getSettings, setSetting } from '../../game/save.js';
-import { pressQuestion, answerPress } from '../../game/story.js';
+import { pressQuestion, answerPress, specialLine } from '../../game/story.js';
 import { loadMediaPortrait } from './mediaPortrait.js';
 import { crest, portrait } from '../components.js';
 
@@ -51,11 +51,13 @@ export function pressRoom(app, phase, fixture) {
   const player=question.playerId!=null && game.player(question.playerId);
   const playerCard=player ? h('div.interview-player',portrait(player,56),h('small',player.name)) : null;
   const answers=h('div.interview-answers');
-  for(const [choice,label,hint] of replies)answers.append(h('button.interview-answer',{
+  const options=[...replies,['special','The Special One','“'+specialLine(question)+'”']];
+  for(const [choice,label,hint] of options)answers.append(h('button.interview-answer',{
     'aria-label':label,title:hint,onclick:()=>{
       const effect=answerPress(game,question,choice);
       if(!effect)return;
-      clear(answers);answers.append(h('div.press-outcome',{role:'status'},h('strong',label),h('span',effect)));
+      clear(answers);answers.append(h('div.press-outcome',{role:'status'},h('strong',label),
+        choice==='special' && h('q',specialLine(question)),h('span',effect)));
       sound('click');app.autosave();
     }},h('strong',label),h('small',hint),icon('next',16)));
   const room=h('section.press-room.broadcast-interview',
