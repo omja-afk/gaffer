@@ -314,7 +314,7 @@ function newsCard(app) {
   const g = app.game;
   const items = g.save.inbox.slice(0, 5);
   const ICONS = { board: 'board', transfer: 'transfer', injury: 'injury',
-                  result: 'ball', training: 'train', news: 'doc' };
+                  result: 'ball', training: 'train', development: 'train', news: 'doc' };
   return panel(h('span', 'Latest news'),
     items.length ? h('div', items.map((m) => h(`div.mail${m.read ? '' : '.unread'}`,
       { onclick: () => { m.read = true; app.go('inbox'); } },

@@ -10,17 +10,19 @@ import { fmtDate, moneyFull } from '../../core/fmt.js';
 import { crest, portrait, panel, pageHead, statStrip, subTabs, toast } from '../components.js';
 
 const ICONS = { board: 'board', transfer: 'transfer', injury: 'injury',
-                result: 'ball', training: 'train', news: 'doc' };
+                result: 'ball', training: 'train', development: 'train', news: 'doc' };
 
 const KINDS = [
   ['board', 'Board'], ['transfer', 'Transfers'], ['injury', 'Injuries'],
-  ['result', 'Results'], ['training', 'Academy'],
+  ['result', 'Results'], ['development', 'Development'], ['training', 'Academy'],
 ];
 
 export function renderInbox(app) {
   const g = app.game;
   const filter = app.inboxFilter || (app.inboxFilter = 'all');
   const all = g.save.inbox;
+  // Older saves filed first-team development under the academy.
+  for (const m of all) if (m.kind === 'training' && /has improved|has dipped| can play at |revise potential/.test(m.title)) m.kind = 'development';
   const unread = all.filter((m) => !m.read).length;
 
   const items = filter === 'all' ? all
@@ -85,7 +87,7 @@ export function renderInbox(app) {
             h('div.panel-body.mail-detail',
               h('div.mail-sender',selected.action?.player && g.base(selected.action.player)
                 ? portrait(g.base(selected.action.player),48,g.data):crest(g.club,44),
-                h('div',h('small','From'),h('strong',({board:'Board office',transfer:'Recruitment desk',training:'Academy staff',injury:'Medical team',result:'Match analyst'})[selected.kind] || 'Club communications'))),
+                h('div',h('small','From'),h('strong',({board:'Board office',transfer:'Recruitment desk',training:'Academy staff',development:'Coaching staff',injury:'Medical team',result:'Match analyst'})[selected.kind] || 'Club communications'))),
               h('p', { style: { lineHeight: 1.8, fontSize: '14px' } }, selected.body),
               sale && h('p', sale.previousFee ? 'Revised, funded offer · ' : 'Current funded offer · ', h('strong', moneyFull(sale.fee))),
               selected.reply ? h('p.chip.good', selected.reply) : null,
@@ -93,10 +95,11 @@ export function renderInbox(app) {
                 if (!reply(g,selected,id)) toast('The deal could not be completed on these terms.','warn'); app.autosave(); app.refresh();
               }},label)),
               !choices.length && !selected.reply && selected.action && !talk ? h('p.tiny.muted','This request has closed.') : null,
-              (sale || loan || talk || selected.digest || ['training','injury','board'].includes(selected.kind)) ? h('button.btn.sm', {onclick: () => {
+              (sale || loan || talk || selected.digest || ['training','development','injury','board'].includes(selected.kind)) ? h('button.btn.sm', {onclick: () => {
                 if (talk) { app.negotiatingId=talk.playerId; app.go('negotiate'); return; }
                 if (selected.kind === 'transfer') app.marketTab = sale || loan ? 'offers' : 'search';
-                app.go(({transfer:'market',training:'academy',injury:'squad',board:'board'})[selected.kind]);
-              }}, ({transfer:talk ? 'Resume negotiations' : sale || loan ? 'Review offer' : 'Open scouting',training:'Open academy',injury:'Review squad',board:'Review objectives'})[selected.kind]) : null))
+                if (selected.kind === 'development') app.squadView = { ...app.squadView, tab: 'training' };
+                app.go(({transfer:'market',training:'academy',development:'squad',injury:'squad',board:'board'})[selected.kind]);
+              }}, ({transfer:talk ? 'Resume negotiations' : sale || loan ? 'Review offer' : 'Open scouting',training:'Open academy',development:'Open training',injury:'Review squad',board:'Review objectives'})[selected.kind]) : null))
         : h('div.panel', h('div.empty', 'Select a message.'))));
 }

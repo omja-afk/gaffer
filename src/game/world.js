@@ -543,13 +543,13 @@ export class Game {
             && slots[idx]?.[0] === ps.plan.target;
           const learned = planTick(ps, b, { playedThere });
           if (learned && cid === s.manager.clubId) {
-            this.post('training', `${b.name} can play at ${learned}`,
+            this.post('development', `${b.name} can play at ${learned}`,
               `${b.name} has finished his development plan and is comfortable at `
               + `${learned} now. He will be picked there without the usual penalty.`);
           }
         }
         if (change !== 0 && cid === s.manager.clubId && Math.abs(change) >= 1 && b) {
-          this.post('training', `${b.name} ${change > 0 ? 'has improved' : 'has dipped'}`,
+          this.post('development', `${b.name} ${change > 0 ? 'has improved' : 'has dipped'}`,
             `${b.name} is now rated ${ps.ovr}${change > 0 ? '' : ''} `
             + `(${change > 0 ? '+' : ''}${change}). Ceiling ${ps.pot}.`);
         }
@@ -1617,7 +1617,7 @@ export class Game {
     }
     if (revised.length) {
       revised.sort((a, b) => b[1] - a[1]);
-      this.post('training', 'Scouts revise potential',
+      this.post('development', 'Scouts revise potential',
         revised.map(([n, c, p]) => `${n}: ${c > 0 ? '+' : ''}${c} → ceiling ${p}`).join('\n')
         + '\n\nCeilings follow minutes and form: young players who play well grow, '
         + 'senior players left on the bench fade.');
