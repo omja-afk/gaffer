@@ -1,6 +1,7 @@
 /* Season structure: fixture lists, the calendar, league tables and cup brackets. */
 
 import { shuffle } from '../core/rng.js';
+import { decisiveMargin } from './europe.js';
 
 /* ------------------------------------------------------------- fixtures */
 
@@ -163,10 +164,23 @@ export function drawCupRound(cup, rng) {
   cup.byes = pool.splice(tieCount * 2);
   const ties = [];
   for (let i = 0; i + 1 < pool.length; i += 2) {
-    ties.push({ home: pool[i], away: pool[i + 1], played: false });
+    ties.push({ home: pool[i], away: pool[i + 1], played: false, decider: singleLegDecider() });
   }
   cup.ties = ties;
   return ties;
+}
+
+/* A single-leg knockout tie is settled on the night: level after 90 means extra
+ * time, level after 120 means penalties. This is the same decider the European
+ * finals pass to the engine, marked single so the report doesn't call it an
+ * aggregate. Without it the engine stops at 90 and a draw has no real winner. */
+export const singleLegDecider = () => ({ home: 0, away: 0, awayGoals: false, single: true });
+
+/** Give every unplayed tie of a domestic cup its decider. Ties drawn by saves
+ *  from before deciders existed are repaired here before they are played. */
+export function ensureCupDeciders(cup) {
+  if (!cup || cup.europe) return;
+  for (const tie of cup.ties || []) if (!tie.played && !tie.decider) tie.decider = singleLegDecider();
 }
 
 export function recordCupResult(cup, res) {
@@ -177,15 +191,21 @@ export function recordCupResult(cup, res) {
   tie.homeGoals = res.homeGoals;
   tie.awayGoals = res.awayGoals;
 
-  let winner;
-  if (res.homeGoals !== res.awayGoals) {
-    winner = res.homeGoals > res.awayGoals ? res.homeId : res.awayId;
-  } else {
-    // Extra time then penalties, decided by the margin the engine already produced.
-    tie.extra = true;
-    winner = res.penWinner || (res.stats.home.xg >= res.stats.away.xg ? res.homeId : res.awayId);
-    tie.pens = true;
+  // The winner is whoever the engine's decider produced: the score after 90 or
+  // 120 minutes, then the shootout. Nothing here invents a result.
+  const margin = decisiveMargin(tie.decider || singleLegDecider(), res.homeGoals, res.awayGoals);
+  let winner = margin > 0 ? res.homeId : margin < 0 ? res.awayId : res.penWinner;
+  if (!winner) {
+    // Only a tie drawn by an older save, before deciders existed, and already
+    // played without one should reach this. The match is over, so the bracket
+    // still needs a club to go through; it is flagged so it is never mistaken for
+    // a shootout, and the cup check fails on any flagged tie that had a decider.
+    if (tie.decider) console.warn(`Cup tie ${res.homeId} v ${res.awayId} ended level without a winner`);
+    winner = res.stats.home.xg >= res.stats.away.xg ? res.homeId : res.awayId;
+    tie.undecided = true;
   }
+  if (res.extraTime) tie.extraTime = true;
+  if (res.shootout) tie.shootout = res.shootout;
   tie.winner = winner;
   cup.eliminated[tie.home === winner ? tie.away : tie.home] = cup.round;
   return winner;

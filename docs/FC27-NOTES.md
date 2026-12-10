@@ -1,4 +1,4 @@
-# GAFFER FC 27 — what the game is
+# The Special One FC 27 — what the game is
 
 A note on what this thing actually is, what it models, where it follows
 EA SPORTS FC 27 and where it deliberately does not. Written for whoever picks
@@ -18,12 +18,12 @@ scope and every access limitation are recorded in Section 7.
 
 ## 1. The shape of it
 
-GAFFER is a browser football manager game with a playable touchline. Take a club from July friendlies into the league and cups. Set the team, manage contracts and decide what to say to players, the board and the press. Calendar advancement stops for your fixtures. Kick-off, the interval and the result are decisions you take in the same career.
+The Special One is a browser football manager game with a playable touchline. Take a club from July friendlies into the league and cups. Set the team, manage contracts and decide what to say to players, the board and the press. Calendar advancement stops for your fixtures. Kick-off, the interval and the result are decisions you take in the same career.
 
 The Contemporary and Classic editions share five destinations. Touchline, Team Room, Recruitment, Clubhouse and Identity use a desktop rail and one contextual menu. The Liverpool 5-4-1, a 592-pixel scouting table and the two interview rooms are included in the [release gallery](career-audit/redesign-validation.md). The [reference-film audit](career-audit/primary-reference-films.md) records the research completed before the redesign.
 
 It runs with **no build step**. Vanilla ES modules, served as files. Open
-`index.html` from a static host and it works; GitHub Pages serves the repo
+`index.html` from a static host and it works; Cloudflare Pages serves the repo
 exactly as it sits.
 
 ---
@@ -387,11 +387,12 @@ which is the thing that makes scanning a squad possible at all.
 
 ### Keeping the deployed game and the played game the same game
 
-GitHub Pages serves everything with `cache-control: max-age=600`, and a browser
-honours that without asking the server anything. Modules are cached one at a
-time, so for ten minutes after a release a returning player can be running
-whatever mixture of old and new files their cache happens to hold — which is
-worse than running the old version outright. It happened here, and it is how a
+The game was first hosted on GitHub Pages, which serves everything with
+`cache-control: max-age=600`, and a browser honours that without asking the
+server anything. Modules are cached one at a time, so for ten minutes after a
+release a returning player could be running whatever mixture of old and new
+files their cache happened to hold — which is worse than running the old
+version outright. It happened there, and it is how a
 fix can be live and invisible at the same time: the deployed `matchview.js` had
 the repair and the page was still loading the previous copy of that exact file.
 
@@ -399,6 +400,12 @@ the repair and the page was still loading the previous copy of that exact file.
 revalidation, so a file that has not changed costs a 304 and no body. The cache
 is only a fallback for having no network at all. It is never cache-first for
 code; that is the whole point of it.
+
+The game now deploys to Cloudflare Pages, which answers with
+`cache-control: public, max-age=0, must-revalidate` and an ETag, so the browser
+revalidates every file on its own. The service worker stays as the guarantee:
+it keeps that behaviour if the host's defaults change and keeps a cached copy
+for offline starts.
 
 ---
 

@@ -1,4 +1,4 @@
-# GAFFER — Manager Mode
+# The Special One — Manager Mode
 
 A football manager mode that runs in the browser. Pick an edition, take a job, and
 play a season: squad, tactics, training, transfers, matchday, the board.
@@ -46,7 +46,8 @@ rail on the left.
   style, defensive approach, mentality, width, set-piece takers, and a six-axis
   read on what the side has been set up to do. Warns you about an illegal or
   daft XI.
-- **Potential that moves** — every summer the scouts revise each ceiling from the season he actually had. A young player who plays and plays well gains up to three points (more on European nights); a youngster who is not picked keeps his. In his prime a standout year raises it and a poor one drops it, and from 22 two seasons of barely playing cost potential. Poor match ratings also slow development week to week.
+- **Potential that moves** — every summer the scouts revise each ceiling from the season he actually had. A young player who plays and plays well gains up to three points (more on European nights); a youngster who is not picked keeps his. In his prime a standout year raises it and a poor one drops it, and from 22 two seasons of barely playing cost potential. Poor match ratings also slow development week to week. Consistent seasons count for more than erratic ones, a season mostly lost to injury costs a point, and past his peak a player's ceiling settles at his current level.
+- **Growth profiles** — every player has one of six, shown on his profile: Standard, Early developer, Late bloomer, Long prime, Early decline and Steady. They shift when he grows and when he fades. Peak years run to about 30, decline starts around 31, and position matters: keepers last longest, pace-reliant wide players drop first. From 22 his growth depends on how well he is playing, not just on minutes.
 - **Development plans** — teach a player a new position. Every option says how
   long it would take *him*, so a plan not worth starting says so first; he
   learns faster when you actually pick him there, and when it is done he is
@@ -223,6 +224,6 @@ Design notes worth knowing before changing things:
 
 ## Credits and licence
 
-GAFFER is an independent football management simulation. Player ratings come from the edition datasets. Player photography and club emblems are bundled locally. Each archived work names the photographer or artist, source and licence. [Media credits](assets/media/credits.html)
+The Special One is an independent football management simulation. Player ratings come from the edition datasets. Player photography and club emblems are bundled locally. Each archived work names the photographer or artist, source and licence. [Media credits](assets/media/credits.html)
 
 The code is MIT licensed. The source data and photographs retain their own terms.

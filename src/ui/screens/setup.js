@@ -62,7 +62,7 @@ function screen(s, draw, cb) {
   if (s.step === 0) {
     return h('div.setup.menu', h('div.setup-in',
       h('div.setup-brand',
-        h('div', h('div.setup-mark', 'GAFFER'), h('div.setup-tag', ed.label)),
+        h('div', h('div.setup-mark', 'The Special One'), h('div.setup-tag', 'Football manager career · ' + ed.label)),
         h('div.setup-season', h('b', ed.season))),
       careerEntry(saves, cb, s, draw, ed, other),
 
@@ -79,7 +79,7 @@ function screen(s, draw, cb) {
         },
         title: s.step > 1 ? 'Previous step' : 'Career menu',
       }, icon('next'), s.step > 1 ? 'Back' : 'Career menu'),
-      h('div', h('div.setup-mark', 'GAFFER'), h('div.setup-tag', ed.label)),
+      h('div', h('div.setup-mark', 'The Special One'), h('div.setup-tag', 'Football manager career · ' + ed.label)),
       h('div.setup-season', h('span', 'New Career'), h('b', ed.season))),
     h('div.steps',
       step('League', 1, s), step('Club', 2, s), step('Manager', 3, s)),

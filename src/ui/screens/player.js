@@ -7,7 +7,7 @@ import { promiseMinutes, activePromise } from '../../game/story.js';
 import { h, icon } from '../../core/dom.js';
 import { money, wage, ovrClass, pct, posGroup } from '../../core/fmt.js';
 import { ATTR_GROUPS, ATTR_LABELS, photoCredits } from '../../core/data.js';
-import { attrValue } from '../../game/development.js';
+import { attrValue, growthProfile } from '../../game/development.js';
 import { portrait, associationBadge, crest, ovrPill, posPill, meter, modal, closeModal, toast, subTabs, sixValues, ratingWord, matchRatingColour }
   from '../components.js';
 import { avgRating, happiness, renewalDemand, TRAINING, contractExpiring,
@@ -122,6 +122,7 @@ function card(app, p, club) {
           h('span.chip', `Skill ${'★'.repeat(p.sm)}`),
           h('span.chip', `Weak foot ${'★'.repeat(p.wf)}`),
           h('span.chip', `${p.workAtt} / ${p.workDef} work rate`),
+          ps ? h('span.chip', {title: growthProfile(ps).note}, 'Growth ', h('b', growthProfile(ps).name)) : null,
           ...(p.traits || []).slice(0, 4).map((t) => h('span.chip.good', t))),
         h('div.meta', { style: { marginTop: '10px' } },
           h('span.chip', 'Value ', h('b', money(ps?.value ?? p.value))),
@@ -177,7 +178,7 @@ function sixStats(p) {
 /* ---------------------------------------------------- scouting analysis */
 
 /**
- * Six-axis player radar. These are GAFFER's familiar headline groups, derived
+ * Six-axis player radar. These are the game's familiar headline groups, derived
  * from the detailed source attributes; they are not an extra official rating.
  */
 export function playerRadarPanel(p, compare = null) {
@@ -244,7 +245,7 @@ function similarPlayers(app, p, limit = 6) {
 function similarPlayersPanel(app, p) {
   const rows = similarPlayers(app, p);
   return h('div.panel', h('h3', h('span', 'Similar players'), h('div.grow'),
-      h('span.tiny.muted', 'GAFFER attribute match')),
+      h('span.tiny.muted', 'Attribute match')),
     h('div.similar-list', rows.map(({ player: q, similarity }) =>
       h('div.similar-candidate',h('button.similar-row', { onclick: () => comparePlayers(app, p, q) },
         portrait(q, 34, app.game.data),
@@ -268,7 +269,7 @@ function comparePlayers(app, a, b) {
         h('b', { className: bv >= av ? 'winner' : '' }, String(bv)));
     })),
     h('p.tiny.muted',
-      'Similarity and the radar are GAFFER calculations from the underlying attributes, '
+      'Similarity and the radar are this game\'s own calculations from the underlying attributes, '
       + 'based on the player’s attributes.'));
 
   modal({ title: 'Compare players', size: 'wide', body, actions: [

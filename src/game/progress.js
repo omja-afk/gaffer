@@ -2,7 +2,7 @@
  * fitness, sharpness, form, morale, injuries, development and contracts. */
 
 import { clamp, stableUnit, randInt } from '../core/rng.js';
-import { realiseChange, ageDrift, ratingDelta, compactAttrs, trainSkillFocus } from './development.js';
+import { realiseChange, ageDrift, ratingDelta, compactAttrs, trainSkillFocus, growthProfile, positionFall } from './development.js';
 
 export const TRAINING = [
   { id: 'balanced',  name: 'Balanced',               growth: 1.00, fatigue: 1.00, injury: 1.00,
@@ -255,6 +255,7 @@ export function dailyTick(ps, rng, ctx) {
   // Injuries heal.
   if (ps.injury) {
     ps.injury.days--;
+    if (ps.season) ps.season.injuredDays = (ps.season.injuredDays || 0) + 1;
     ps.fitness = clamp(ps.fitness - 0.004, 0.25, 1);
     ps.sharpness = clamp(ps.sharpness - 0.012, 0.15, 1);
     if (ps.injury.days <= 0) {
@@ -301,21 +302,34 @@ export function dailyTick(ps, rng, ctx) {
 export function seasonPotentialReview(ps, availableMinutes) {
   const s = ps.season || {};
   const share = availableMinutes > 0 ? clamp((s.minutes || 0) / availableMinutes, 0, 1) : 0;
-  const avg = avgRating(s), age = ps.age, before = ps.pot;
+  const raw = avgRating(s), age = ps.age, before = ps.pot;
+  // Consistency counts: a steady run of sevens is worth more than tens and fives.
+  const spread = s.apps >= 12 && s.ratingSq ? Math.sqrt(Math.max(0, s.ratingSq / s.apps - raw * raw)) : 0.8;
+  const avg = raw + (spread < 0.6 ? 0.06 : spread > 1.05 ? -0.06 : 0);
+  // A late bloomer is judged as a younger player; an early developer as an older one.
+  const stage = age - growthProfile(ps).shift;
   let change = 0;
   const big = Object.keys(s.byComp || {}).some((k) =>
     /champions|europa|conference|libertadores|sudamericana/i.test(k) && s.byComp[k].apps >= 4);
 
-  if (age <= 21) {
-    if (share >= 0.35 && avg >= 6.9) change = 1 + (avg >= 7.3 ? 1 : 0) + (share >= 0.6 && avg >= 7.1 ? 1 : 0);
-    else if (share >= 0.35 && avg < 6.2) change = -1;
-  } else if (age <= 27) {
-    if (share >= 0.5 && avg >= 7.2) change = 1 + (avg >= 7.5 ? 1 : 0);
-    else if (share >= 0.4 && avg < 6.3) change = -1;
-  } else if (age <= 30) {
-    if (share >= 0.5 && avg >= 7.4) change = 1;
+  // Thresholds follow the engine's own spread of season averages for regulars:
+  // median about 6.4, top tenth 6.85, top fiftieth 7.1, bottom tenth 5.95.
+  if (stage <= 21) {
+    if (share >= 0.35 && avg >= 6.55) change = 1 + (avg >= 6.8 ? 1 : 0) + (share >= 0.6 && avg >= 6.95 ? 1 : 0);
+    else if (share >= 0.35 && avg < 5.95) change = -1;
+  } else if (stage <= 27) {
+    if (share >= 0.5 && avg >= 6.75) change = 1 + (avg >= 7.0 ? 1 : 0);
+    else if (share >= 0.4 && avg < 5.95) change = -1;
+  } else if (stage <= 30) {
+    if (share >= 0.5 && avg >= 6.95) change = 1;
   }
   if (change > 0 && big) change += 1;
+  // World-class ceilings are hard to raise further.
+  if (change > 0 && ps.pot >= 90) change = Math.max(0, change - 2);
+  else if (change > 0 && ps.pot >= 86) change -= 1;
+
+  // A season mostly lost to injury costs a developing player some of his ceiling.
+  if (age >= 23 && (s.injuredDays || 0) >= 120) change -= 1;
 
   // Wasting years on the bench.
   if (age >= 22 && share < 0.15) {
@@ -324,6 +338,8 @@ export function seasonPotentialReview(ps, availableMinutes) {
   } else ps.benchSeasons = 0;
 
   ps.pot = clamp(Math.round(ps.pot + clamp(change, -3, 3)), ps.ovr, 96);
+  // Past his peak, his ceiling is what he is now, give or take a point.
+  if (age >= 31 + Math.max(0, growthProfile(ps).decline)) ps.pot = Math.max(ps.ovr, Math.min(ps.pot, ps.ovr + 1));
   return ps.pot - before;
 }
 
@@ -345,6 +361,7 @@ export function applyMatchToPlayer(ps, line, rng, competition) {
   credit(s, c, 'goals', line.goals);
   credit(s, c, 'assists', line.assists);
   credit(s, c, 'ratingSum', line.rating);
+  s.ratingSq = (s.ratingSq || 0) + line.rating * line.rating;
   if (line.yellow >= 1) credit(s, c, 'yellows');
   if (line.red) credit(s, c, 'reds');
   ps.career.apps++;
@@ -397,20 +414,31 @@ export function weeklyDevelopment(ps, rng, ctx = {}) {
   const age = ps.age;
   const minutesShare = clamp(ctx.minutesShare ?? 0.5, 0, 1);
   const facility = ctx.facility ?? 1;
+  const profile = growthProfile(ps);
+  // His development clock: a late bloomer of 24 develops like a standard 22.
+  const stage = age - profile.shift;
 
   // Rate per week, per point of unrealised potential. A regular 19-year-old with
   // ten points to find gains roughly five or six over a season; a 26-year-old with
   // two to find gains about one.
-  const rate = age <= 20 ? 0.016
-             : age <= 23 ? 0.013
-             : age <= 26 ? 0.008
-             : age <= 29 ? 0.004
-             : 0.0015;
+  const rate = stage <= 18 ? 0.017
+             : stage <= 21 ? 0.015
+             : stage <= 24 ? 0.011
+             : stage <= 27 ? 0.006
+             : stage <= 30 ? 0.003
+             : 0.0012;
   let delta = rate * gap;
 
-  // Minutes are the single biggest driver of a young player's progress.
-  delta *= 0.35 + minutesShare * 1.1;
-  delta *= tr.growth * facility;
+  // Minutes are the single biggest driver of a young player's progress, and
+  // from 22 growth depends on them more than on training.
+  delta *= stage <= 21 ? 0.35 + minutesShare * 1.1 : 0.2 + minutesShare * 1.25;
+  delta *= tr.growth * facility * profile.growth;
+  // From 22 the gap closes on performance: an average season (about 6.4)
+  // realises it slowly, a standout one quickly, a poor one barely at all.
+  if (stage > 21) {
+    const s = ps.season, rated = s?.apps >= 5 ? s.ratingSum / s.apps : ps.form;
+    delta *= clamp(0.75 + (rated - 6.4) * 1.1, 0.35, 1.3);
+  }
   delta *= 0.8 + ps.morale * 0.4;
   if (ps.injury) delta *= 0.15;
 
@@ -422,10 +450,14 @@ export function weeklyDevelopment(ps, rng, ctx = {}) {
   // Decline, steepening with age: around a point a season at 31, two or so at 34,
   // three by 37. A player who has stopped playing falls away faster, and the very
   // best manage their decline better than squad players do.
-  if (age >= 30) {
-    const over = age - 29;
-    const resilience = ps.ovr >= 84 ? 0.55 : ps.ovr >= 78 ? 0.75 : 1;
-    delta -= 0.009 * over * (1 + over * 0.04) * resilience
+  // Peak years run to 30; decline starts at 31, earlier or later by profile,
+  // and bites hardest on positions that live on pace.
+  const declineFrom = 30 + profile.decline;
+  if (age > declineFrom) {
+    const over = age - declineFrom;
+    const resilience = ps.ovr >= 84 ? 0.8 : ps.ovr >= 78 ? 0.9 : 1;
+    delta -= 0.009 * over * (1 + over * 0.04) * resilience * profile.fall
+             * positionFall(ctx.pos || ctx.base?.pos)
              * (0.75 + (1 - minutesShare) * 0.45);
   }
 
@@ -455,9 +487,7 @@ export function weeklyDevelopment(ps, rng, ctx = {}) {
     if (ps.ovr > ps.pot) ps.ovr = ps.pot;
     const change = ps.ovr - before;
 
-    if (change > 0 && age <= 21 && ps.ovr >= ps.pot - 1 && rng() < 0.16) {
-      ps.pot = Math.min(96, ps.pot + 1 + (rng() < 0.3 ? 1 : 0));
-    }
+    // Ceilings move once a season, in seasonPotentialReview, from the year he had.
     return change;
   }
 
@@ -467,9 +497,6 @@ export function weeklyDevelopment(ps, rng, ctx = {}) {
   let change = 0;
   while (ps.xp >= 1 && ps.ovr < ps.pot) { ps.ovr++; ps.xp -= 1; change++; }
   while (ps.xp <= -1 && ps.ovr > 40) { ps.ovr--; ps.xp += 1; change--; }
-  if (change > 0 && age <= 21 && ps.ovr >= ps.pot - 1 && rng() < 0.16) {
-    ps.pot = Math.min(96, ps.pot + 1 + (rng() < 0.3 ? 1 : 0));
-  }
   return change;
 }
 

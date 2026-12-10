@@ -142,7 +142,7 @@ export async function changeRecoveredPassword(token, password) {
     issuer = JSON.parse(atob(payload)).iss;
   } catch { /* An incomplete link cannot identify the project that issued it. */ }
   const cfg = issuer === hostedProject.url + '/auth/v1' && hostedProject;
-  if (!cfg) throw new Error('Open a new password reset link from your GAFFER project.');
+  if (!cfg) throw new Error('Open a new password reset link from The Special One.');
   const response = await fetch(cfg.url + '/auth/v1/user', {
     method: 'PUT',
     headers: { apikey: cfg.anonKey, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },

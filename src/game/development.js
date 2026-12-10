@@ -20,7 +20,47 @@
  * calibrated rating curve without pulling season-long development out of band.
  */
 
+import { stableUnit } from '../core/rng.js';
+
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+/* ------------------------------------------------------- growth profiles */
+
+/**
+ * Players do not all peak or fade at the same age. Each has one of six
+ * profiles, fixed for his career and read off his id so it never changes
+ * between saves:
+ *   shift      years his development clock runs behind (+) or ahead (−)
+ *   growth     multiplier on how fast he closes the gap to his ceiling
+ *   decline    years his decline starts later (+) or earlier (−) than 31
+ *   fall       multiplier on how quickly he declines once it starts
+ */
+export const GROWTH_PROFILES = [
+  { id: 'standard', name: 'Standard',         weight: 40, shift: 0,  growth: 1.00, decline: 0,  fall: 1.00,
+    note: 'Develops and declines on the usual curve.' },
+  { id: 'early',    name: 'Early developer',  weight: 12, shift: -2, growth: 1.15, decline: -1, fall: 1.10,
+    note: 'Grows fast as a teenager and reaches his level early.' },
+  { id: 'late',     name: 'Late bloomer',     weight: 14, shift: 2,  growth: 0.92, decline: 1,  fall: 0.90,
+    note: 'Keeps improving into his mid-twenties.' },
+  { id: 'prime',    name: 'Long prime',       weight: 12, shift: 0,  growth: 1.00, decline: 2,  fall: 0.65,
+    note: 'Holds his level well into his thirties.' },
+  { id: 'fade',     name: 'Early decline',    weight: 10, shift: -1, growth: 1.00, decline: -2, fall: 1.30,
+    note: 'Peaks on time, then fades sooner than most.' },
+  { id: 'steady',   name: 'Steady',           weight: 12, shift: 1,  growth: 0.85, decline: 1,  fall: 0.80,
+    note: 'Slow to grow, slow to fade.' },
+];
+const PROFILE_TOTAL = GROWTH_PROFILES.reduce((a, p) => a + p.weight, 0);
+export function growthProfile(ps) {
+  let r = stableUnit(ps?.id ?? 0, 41) * PROFILE_TOTAL;
+  for (const p of GROWTH_PROFILES) { if ((r -= p.weight) < 0) return p; }
+  return GROWTH_PROFILES[0];
+}
+
+/* How hard each position's game is hit by age. Keepers last longest; wide
+ * players who live on acceleration go first. */
+const POSITION_FALL = { GK: 0.55, CB: 0.85, CDM: 0.8, CM: 0.8, CAM: 0.85, ST: 1, CF: 1,
+  LB: 1.15, RB: 1.15, LWB: 1.15, RWB: 1.15, LM: 1.2, RM: 1.2, LW: 1.25, RW: 1.25 };
+export const positionFall = (pos) => POSITION_FALL[pos] ?? 1;
 
 /* ------------------------------------------------------------- the groups */
 

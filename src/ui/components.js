@@ -227,13 +227,23 @@ export function closeModal() {
 
 /* --------------------------------------------------------------- toast */
 
-export function toast(text, kind = '') {
+/* The host is a persistent live region: it exists before the first toast, so
+ * screen readers announce each toast as it is added. Warnings and failures are
+ * alerts; everything else is a polite status. */
+function toastHost() {
   let host = document.getElementById('toasts');
   if (!host) {
-    host = h('div#toasts');
+    host = h('div#toasts', { 'aria-live': 'polite', 'aria-relevant': 'additions' });
     document.body.appendChild(host);
   }
-  const t = h(`div.toast${kind ? '.' + kind : ''}`, text);
+  return host;
+}
+if (typeof document !== 'undefined' && document.body) toastHost();
+
+export function toast(text, kind = '') {
+  const host = toastHost();
+  const t = h(`div.toast${kind ? '.' + kind : ''}`,
+    { role: kind === 'warn' || kind === 'bad' ? 'alert' : 'status' }, text);
   host.appendChild(t);
   setTimeout(() => {
     t.style.transition = 'opacity .3s, transform .3s';

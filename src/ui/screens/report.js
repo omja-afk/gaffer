@@ -17,7 +17,7 @@ export function matchConsequences(r) {
   const a = r?.aftermath;
   if (!a) return null;
   return h('div.panel-body', h('h3','Dressing room'),
-    r.decider ? h('p',(r.neutral ? 'Final' : 'Aggregate '+(r.homeGoals+r.decider.home)+'–'+(r.awayGoals+r.decider.away))+(r.extraTime?' · After extra time':'')+(r.shootout?' · Penalties '+r.shootout.join('–'):'')+(r.decider.awayGoals && r.homeGoals+r.decider.home===r.awayGoals+r.decider.away && !r.shootout?' · Away goals':'')+(r.qualifier?' · '+r.qualifier+(r.neutral?' win the final':' advance'):'')) : null,
+    r.decider ? h('p',(r.neutral ? 'Final' : r.decider.single ? 'Knockout tie '+r.homeGoals+'–'+r.awayGoals : 'Aggregate '+(r.homeGoals+r.decider.home)+'–'+(r.awayGoals+r.decider.away))+(r.extraTime?' · After extra time':'')+(r.shootout?' · Penalties '+r.shootout.join('–'):'')+(r.decider.awayGoals && r.homeGoals+r.decider.home===r.awayGoals+r.decider.away && !r.shootout?' · Away goals':'')+(r.qualifier?' · '+r.qualifier+(r.neutral?' win the final':' advance'):'')) : null,
     h('div.consequence-grid',[
       ['tactics','Shape',a.formation+' · '+a.mentality],
       ['board','Board impact',(a.boardChange>0?'+':'')+a.boardChange+' pp'],
@@ -36,7 +36,7 @@ export function latestReportButton(app) {
       h('p',`Shots ${r.stats.home.shots}–${r.stats.away.shots} · Possession ${r.stats.home.possession}%–${r.stats.away.possession}%`),
       h('p','Player of the match · '+(g.base(r.motm?.id)?.name || '—')),
       tacticalBreakdown(r,home,away), matchConsequences(r),
-      r.events.filter((e) => ['goal','sub','injury','card-r'].includes(e.type)).map((e) => h('p', `${e.minute}′ · ${e.text}`)),
+      r.events.filter((e) => ['goal','sub','injury','card-r','extra-time','shootout'].includes(e.type)).map((e) => h('p', `${e.minute}′ · ${e.text}`)),
       h('div.grid.g2',['home','away'].map((side) => h('div',h('h3',side === 'home' ? home.name : away.name),
         r.players[side].map((p) => h('p',`${g.base(p.id)?.name} · ${p.rating.toFixed(1)} · ${p.minutes}′`)))))),
     actions:[h('button.btn',{onclick:closeModal},'Close report')]})}, 'Last match report');

@@ -10,7 +10,7 @@ export function legacyCleanup() {
   const label = legacy.count + (legacy.count === 1 ? ' old browser career' : ' old browser careers');
   const button = h('button.btn.sm', { onclick: () => modal({
     title: 'Clear old browser data?', size: 'narrow',
-    body: h('p', 'Permanently delete ' + label + ' and the old GAFFER settings from this browser?'),
+    body: h('p', 'Permanently delete ' + label + ' and the old saved settings from this browser?'),
     actions: [h('button.btn', { onclick: closeModal }, 'Cancel'), h('button.btn.danger', { onclick: () => {
       try { discardLegacyData(); closeModal(); button.remove(); toast('Old browser data cleared'); }
       catch (err) { toast(err.message, 'bad'); }
@@ -20,27 +20,49 @@ export function legacyCleanup() {
 }
 
 export function renderLogin(root, onSignedIn, { newCareer = false, back } = {}) {
-  const ui = { email: '', password: '', busy: '' };
-  const draw = () => mount(root, h('main.setup.account-gate', h('div.login-card',
-    h('div.setup-brand.compact', h('div', h('div.setup-mark', 'GAFFER'), h('div.setup-tag', edition().label))),
-    h('h1', 'Sign in to play'), h('p.dim', 'Your careers follow your account.'),
-    authForm(ui, draw, onSignedIn, newCareer), legacyCleanup(),
-    h('footer', back && h('button.btn.sm', { onclick: back }, 'Back to home'), h('a', { href: otherEdition().href }, otherEdition().label),
-      h('a', { href: new URL('../../../privacy.html', import.meta.url).href }, 'Privacy')))));
+  const ui = { email: '', password: '', busy: '', error: '' };
+  let first = true;
+  const draw = () => {
+    // Redraws replace every control, so keep keyboard focus on the card: the
+    // heading on first render (the screen was just swapped in), and again
+    // whenever a redraw drops focus to the body.
+    const heading = h('h1', { tabindex: '-1' }, 'Sign in to play');
+    mount(root, h('main.setup.account-gate', h('div.login-card',
+      h('div.setup-brand.compact', h('div', h('div.setup-mark', 'The Special One'), h('div.setup-tag', 'Football manager career · ' + edition().label))),
+      heading, h('p.dim', 'Your careers follow your account.'),
+      authForm(ui, draw, onSignedIn, newCareer), legacyCleanup(),
+      h('footer', back && h('button.btn.sm', { onclick: back }, 'Back to home'), h('a', { href: otherEdition().href }, otherEdition().label),
+        h('a', { href: new URL('../../../privacy.html', import.meta.url).href }, 'Privacy')))));
+    if (first || !document.activeElement || document.activeElement === document.body) heading.focus({ preventScroll: first ? false : true });
+    first = false;
+  };
   draw();
 }
 
 function authForm(ui, draw, onSignedIn, newCareer) {
-  const emailInput = h('input.input', {
-    type: 'email', placeholder: 'you@example.com', value: ui.email, autocomplete: 'username', 'aria-label': 'Email',
+  // Validation and sign-in failures show inline, next to the fields they are
+  // about. The message node is a persistent alert region, updated in place.
+  const errorEl = h('p#auth-error.auth-error', { role: 'alert' }, ui.error);
+  const invalid = () => (ui.error ? 'true' : null);
+  const emailInput = h('input#auth-email.input', {
+    type: 'email', placeholder: 'you@example.com', value: ui.email, autocomplete: 'username',
+    'aria-describedby': 'auth-error', 'aria-invalid': invalid(),
     oninput: (e) => { ui.email = e.target.value; },
   });
-  const pwInput = h('input.input', {
+  const pwInput = h('input#auth-password.input', {
     type: 'password', placeholder: 'password', value: ui.password,
-    autocomplete: 'current-password', 'aria-label': 'Password',
+    autocomplete: 'current-password', 'aria-describedby': 'auth-error', 'aria-invalid': invalid(),
     oninput: (e) => { ui.password = e.target.value; },
     onkeydown: (e) => { if (e.key === 'Enter') go(false); },
   });
+  const showError = (text, field) => {
+    ui.error = text;
+    errorEl.textContent = text;
+    for (const input of [emailInput, pwInput]) {
+      if (text) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+    }
+    field?.focus();
+  };
 
   const setBusy = (what) => { ui.busy = what; draw(); };
 
@@ -60,9 +82,10 @@ function authForm(ui, draw, onSignedIn, newCareer) {
   async function go(creating) {
     if (ui.busy) return;
     if (!ui.email.trim() || !ui.password) {
-      toast('Enter an email and a password.', 'warn');
+      showError('Enter an email and a password.', ui.email.trim() ? pwInput : emailInput);
       return;
     }
+    ui.error = '';
     setBusy(creating ? 'create' : 'signin');
     try {
       if (creating) {
@@ -80,7 +103,7 @@ function authForm(ui, draw, onSignedIn, newCareer) {
       await onSignedIn();
     } catch (err) {
       ui.busy = '';
-      toast(String(err.message || err), 'bad');
+      ui.error = String(err.message || err);
       draw();
     }
   }
@@ -91,8 +114,9 @@ function authForm(ui, draw, onSignedIn, newCareer) {
       ui.busy === 'google' ? 'Opening Google…' : 'Continue with Google'),
     h('details.email-login', { open: !!ui.emailOpen, ontoggle: e => { ui.emailOpen = e.target.open; } },
       h('summary', 'Sign in with email'),
-    h('div.field', h('label', 'Email'), emailInput),
-    h('div.field', { style: { marginTop: '10px' } }, h('label', 'Password'), pwInput),
+    h('div.field', h('label', { for: 'auth-email' }, 'Email'), emailInput),
+    h('div.field', { style: { marginTop: '10px' } }, h('label', { for: 'auth-password' }, 'Password'), pwInput),
+    errorEl,
     h('div', { style: { display: 'flex', gap: '8px', marginTop: '14px', flexWrap: 'wrap' } },
       h('button.btn.pri', { onclick: () => go(false), disabled: !!ui.busy },
         ui.busy === 'signin' ? 'Signing in…' : 'Sign in'),
@@ -100,7 +124,8 @@ function authForm(ui, draw, onSignedIn, newCareer) {
         ui.busy === 'create' ? 'Creating…' : 'Create account'),
       h('button.btn.sm', {
         onclick: async () => {
-          if (!ui.email.trim()) { toast('Enter your email first.', 'warn'); return; }
+          if (!ui.email.trim()) { showError('Enter your email first.', emailInput); return; }
+          showError('');
           try {
             await cloud.sendPasswordReset(ui.email);
             toast('If your account can receive a reset email, check your inbox.');
@@ -118,7 +143,7 @@ export function handleAccountLink() {
     return;
   }
   if (params.get('type') !== 'recovery') {
-    toast('Email confirmed. Sign in to your GAFFER account.');
+    toast('Email confirmed. Sign in to your account.');
     return;
   }
   const password = h('input.input', {
@@ -138,7 +163,7 @@ export function handleAccountLink() {
     }
   } }, 'Update password');
   modal({
-    title: 'Reset your GAFFER password', size: 'narrow',
+    title: 'Reset your password', size: 'narrow',
     body: h('div', h('label.field', 'New password', password), message), actions: [submit],
   });
 }

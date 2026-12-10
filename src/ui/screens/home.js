@@ -1,4 +1,4 @@
-import { h, mount } from '../../core/dom.js';
+import { h, mount, icon } from '../../core/dom.js';
 import { edition, otherEdition } from '../../core/edition.js';
 import { legacyCleanup } from './cloud.js';
 
@@ -6,9 +6,9 @@ const photo = new URL('../../../assets/brand/mourinho-touchline.jpg', import.met
 export function renderHome(root, play) {
   const ed = edition(), other = otherEdition();
   mount(root, h('main.public-home',
-    h('header', h('div.setup-mark','GAFFER'), h('a', {href:other.href}, other.label + ' edition ↗')),
-    h('section.home-feature', h('div.home-copy', h('p.home-edition', ed.label + ' · ' + ed.season),
-      h('h1','Take the job.'), h('p', 'Build your squad, pick your XI and manage every match from the touchline.'),
+    h('header', h('div.home-brand', h('div.setup-mark','The Special One'), h('div.home-tag','Football manager career mode')), h('a.edition-switch', {href:other.href}, other.label + ' edition', icon('next', 14))),
+    h('section.home-feature', h('div.home-copy', h('p.home-edition', 'Manager career · ' + ed.label + ' ' + ed.season),
+      h('h1','Take the job.'), h('p', 'A football manager career mode. Build your squad, pick your XI and manage every match from the touchline.'),
       h('div.account-tools', h('button.btn.pri',{onclick:()=>play(false)},'Enter game'),
         h('button.btn',{onclick:()=>play(true)},'Start a career')),
       h('button.special-one',{onclick:()=>{

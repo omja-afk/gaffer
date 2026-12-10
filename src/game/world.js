@@ -24,7 +24,7 @@ import { getSettings } from './save.js';
 import { attrValue } from './development.js';
 import { planTick } from './plans.js';
 import {
-  buildFixtures, buildCalendar, buildCup, drawCupRound, recordCupResult, closeCupRound,
+  buildFixtures, buildCalendar, buildCup, drawCupRound, recordCupResult, closeCupRound, ensureCupDeciders, singleLegDecider,
   cupRoundName, emptyRow, applyResult, standings, positionOf, entriesOn, windowOpen,
   prizeMoney, leagueOutcome,
 } from './season.js';
@@ -56,6 +56,19 @@ export const DIFFICULTIES = [
   { id: 'hard', name: 'World Class', budget: 0.72, board: 1.3, market: 1.12 },
   { id: 'brutal', name: 'Legendary', budget: 0.5, board: 1.65, market: 1.28 },
 ];
+
+/* generateYouth hands out ceilings in the high eighties as a matter of course.
+ * The user's academy already scales that down; AI clubs take one or two boys a
+ * summer, and left alone every division filled with future internationals
+ * within a decade. Most academy graduates top out as squad players; about one
+ * in twelve is the real thing. */
+function realisticIntake(kids) {
+  for (const k of kids) {
+    const reach = stableUnit(k.id, 67) < 0.08 ? 0.9 : 0.5;
+    k.pot = Math.round(clamp(k.ovr + (k.pot - k.ovr) * reach, k.ovr + 3, 94));
+  }
+  return kids;
+}
 
 export class Game {
   constructor(data, save) {
@@ -600,6 +613,7 @@ export class Game {
     if (!cup || cup.winner) return;
     if (cup.round !== round) return;
     if (!cup.ties.length && !cup.europe) drawCupRound(cup, this.rng);
+    if (!cup.europe) ensureCupDeciders(cup); // ties drawn by older saves
 
     const me = this.save.manager.clubId;
     for (const tie of cup.ties) {
@@ -732,6 +746,7 @@ export class Game {
   createUserMatch(options = {}) {
     const pm = this.save.pendingMatch;
     if (!pm) return null;
+    if (pm.type === 'cup' && pm.cup === 'domestic' && !pm.decider) pm.decider = singleLegDecider();
     const home = this.buildSide(pm.home, true, options);
     const away = this.buildSide(pm.away, false, options);
     return createMatch({
@@ -1780,7 +1795,7 @@ export class Game {
       const club = this.data.clubById.get(cid);
       if (!club || roster.length >= YOUTH_CAP) continue;
       const count = Math.min(YOUTH_CAP - roster.length, 1 + (rng() < 0.6 ? 1 : 0));
-      const kids = generateYouth(club, rng, s.nextYouthId, count);
+      const kids = realisticIntake(generateYouth(club, rng, s.nextYouthId, count));
       s.nextYouthId += kids.length + 1;
       s.youthPlayers = [...(s.youthPlayers || []), ...kids];
       for (const k of kids) {
@@ -1828,7 +1843,7 @@ export class Game {
       // Still short: promote from the academy rather than leave a club unable to play.
       if (roster.length < min) {
         const need = min - roster.length;
-        const kids = generateYouth(club, rng, s.nextYouthId, need);
+        const kids = realisticIntake(generateYouth(club, rng, s.nextYouthId, need));
         s.nextYouthId += kids.length + 1;
         s.youthPlayers = [...(s.youthPlayers || []), ...kids];
         for (const k of kids) {

@@ -37,7 +37,7 @@ export function showMoment(app,m) {
   ] : [fact('Club',club.name),fact('Season',m.season),fact('Manager',m.manager.name)];
   const body=h('section.career-film',{dataset:{kind:m.type,distinction},class:getSettings().reducedMotion || getSettings().mediaMotion===false?'still':''},
     h('div.film-landscape'),
-    h('header.film-mast',crest(club,34),h('strong',club.name),h('span','GAFFER TV')),
+    h('header.film-mast',crest(club,34),h('strong',club.name),h('span','Special One TV')),
     h('div.film-stage',appointment && h('div.appointment-emblem',crest(club,114)),playerShot || managerFigure(m.manager,true),shirt,
       trophy ? h('img.trophy-prop',{src:careerArt('trophy'),alt:'Trophy'}) : null),
     h('div.film-caption',h('small',label),h('h2',heading),

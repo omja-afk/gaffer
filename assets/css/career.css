@@ -175,8 +175,11 @@ button.glance-cell{cursor:pointer}button.glance-cell:hover{border-color:var(--li
 .career-wordmark{width:calc(145px - var(--gutter));flex:none;font:750 27px var(--fd);letter-spacing:.08em;color:#e8faf6}
 .boot-mark,.setup-brand .setup-mark,.career-wordmark{display:flex;align-items:center;gap:.24em}
 .boot-mark{justify-content:center}
-.boot-mark::before,.setup-brand .setup-mark::before,.career-wordmark::before{content:"";flex:none;width:1.15em;aspect-ratio:1;border-radius:23%;background:center / cover no-repeat url("../brand/gaffer.webp")}
-.career-wordmark{font-size:24px;letter-spacing:.04em}
+.boot-mark::before,.setup-brand .setup-mark::before,.career-wordmark::before{content:"";flex:none;width:1.15em;aspect-ratio:1;border-radius:23%;background:center / cover no-repeat url("../brand/mark.svg")}
+.career-wordmark{font-size:15px;line-height:.95;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
+.career-wordmark::before{width:1.75em}
+.career-wordmark span{display:grid}
+.career-wordmark small{font-size:.62em;font-weight:600;letter-spacing:.24em;color:#8fd8c8}
 .career-navigation{display:contents}
 .primary-sections{grid-area:2/1/4/2;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:5px;border-right:1px solid #68899152;padding:19px 8px;background:#101e24f0}
 .primary-sections .tab{display:block;text-align:left;font:650 16px var(--fb);padding:11px 12px;min-height:0;flex:none;border-left:3px solid transparent;letter-spacing:0}
@@ -217,7 +220,7 @@ img.local-flag{object-fit:contain;flex:none;vertical-align:middle}
 }
 @media(max-width:850px){.recruit-layout{grid-template-columns:minmax(0,1fr)}.recruit-dossier{position:static}}
 @media(max-width:740px){
- .career-wordmark{font-size:0;width:24px}.career-wordmark::before{width:24px}.career-shell .content{padding:7px 10px 14px}.primary-sections{gap:2px}.primary-sections .tab{font-size:14px;padding:7px}
+ .career-wordmark{width:24px}.career-wordmark::before{width:24px}.career-wordmark span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.career-shell .content{padding:7px 10px 14px}.primary-sections{gap:2px}.primary-sections .tab{font-size:14px;padding:7px}
  .sheet-left>.sq-pitch{height:435px}.scout-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
  .central-grid{margin-top:0;min-height:0}.central-room{height:auto}.context-sections button{padding-block:8px}
 }
@@ -259,13 +262,17 @@ table.tbl,.central-standings table,.tactical-facts{background-color:#192723}
 .public-home { max-width:74rem; margin:0 auto; min-height:100svh; padding:clamp(1rem,4vw,3.5rem); color:#eff5f1; }
 .public-home header,.public-home footer { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
 .public-home header { border-bottom:1px solid #476059; padding-bottom:1rem; }
+.home-brand { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.home-tag { color:#9fb8b0; font-size:11px; letter-spacing:.24em; text-transform:uppercase; padding-left:calc(1.15em + .24em); }
+@media (max-width:540px) { .home-tag { font-size:9.5px; letter-spacing:.14em; padding-left:0; } }
 .home-feature { display:grid; grid-template-columns:1.1fr 1fr; margin:clamp(1rem,3vw,2.5rem) 0; background:#192925; border:1px solid #354c45; }
 .home-copy { align-self:center; padding:clamp(1.25rem,4vw,4rem); }
 .home-edition { color:#a0e8ce; text-transform:uppercase; letter-spacing:.1em; }
 .home-copy h1 { font:700 clamp(3rem,7vw,6rem)/.95 'Barlow Condensed',sans-serif; margin:.6rem 0 1.1rem; }
 .home-copy>p:not(.home-edition) { max-width:34ch; font-size:1.1rem; color:#c1cec6; margin-bottom:1.6rem; }
-.home-feature figure { position:relative; margin:0; min-width:0; }
-.home-feature img { display:block; width:100%; height:clamp(18rem,35vw,29rem); object-fit:cover; object-position:50% 28%; }
+.home-feature figure { position:relative; display:grid; margin:0; min-width:0; }
+/* The photo fills the whole panel height so its caption sits on the image, not below it. */
+.home-feature img { display:block; width:100%; height:100%; min-height:clamp(18rem,35vw,29rem); object-fit:cover; object-position:50% 28%; }
 .home-feature figcaption { position:absolute; bottom:0; right:0; background:#111c19e6; padding:.4rem .7rem; font-size:.8rem; }
 .special-one { display:flex; flex-direction:column; align-items:flex-start; gap:2px; margin-top:1rem; padding:.7rem 1rem; background:#10201b; border:1px solid #c9a227; border-left:4px solid #c9a227; color:#f3ead0; text-align:left; cursor:pointer; font:inherit; }
 .special-one strong { font:700 1.05rem/1.1 'Barlow Condensed',sans-serif; letter-spacing:.06em; text-transform:uppercase; color:#e6c45a; }
@@ -278,11 +285,15 @@ table.tbl,.central-standings table,.tactical-facts{background-color:#192723}
 .home-points h2 { font:600 1.35rem/1.1 'Barlow Condensed',sans-serif; margin:0 0 .4rem; }
 .home-points p { margin:0; color:#c1cec6; }
 .public-home footer { justify-content:flex-start; border-top:1px solid #364b43; padding-top:1rem; margin-top:1.4rem; }
-@media(max-width:650px) { .home-feature,.home-points {grid-template-columns:1fr;} .home-feature img{height:15rem;object-position:50% 18%;} }
+@media(max-width:650px) { .home-feature,.home-points {grid-template-columns:1fr;} .home-feature img{height:15rem;min-height:0;object-position:50% 18%;} }
 
 .pattern-choice {display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.5rem 1rem;}
 .pattern-choice select {width:auto;max-width:65%;}
 #app:has(.public-home) {overflow-y:auto;}
-.public-home .setup-mark {display:flex;align-items:center;gap:.3em;}
-.public-home .setup-mark::before {content:"";width:1em;aspect-ratio:1;border-radius:23%;background:center/cover url("../brand/gaffer.webp");}
+.public-home .setup-mark {display:flex;align-items:center;gap:.4em;font-size:clamp(1.35rem,3vw,1.9rem);letter-spacing:.1em;text-shadow:none;}
+.public-home .setup-mark::before {content:"";flex:none;width:1.2em;aspect-ratio:1;border-radius:23%;background:center/cover url("../brand/mark.svg");}
+.public-home .setup-mark,.public-home .edition-switch {white-space:nowrap;}
+.public-home .edition-switch {display:inline-flex;align-items:center;gap:.35em;}
+@media(max-width:480px) { .public-home .setup-mark{font-size:1.1rem;} .public-home .edition-switch{font-size:.88rem;} }
+.public-home .edition-switch svg {stroke:currentColor;fill:none;stroke-width:2;}
 .coach-art.touchline-photo img {object-fit:cover;object-position:center 20%;}

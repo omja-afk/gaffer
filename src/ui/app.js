@@ -120,7 +120,7 @@ export class App {
     const inbox=(mode)=>{
       this.inboxFilter=mode==='chat'?'decisions':'all'; this.inboxSel=null; this.go('inbox');
     };
-    return h('header.clubbar',h('b.career-wordmark','GAFFER'),h('div.cb-identity',crest(g.club,37),h('div',h('strong',g.club.name),h('small',g.seasonLabel+' · '+g.league.name)),
+    return h('header.clubbar',h('b.career-wordmark',h('span',h('small','The'),'Special One')),h('div.cb-identity',crest(g.club,37),h('div',h('strong',g.club.name),h('small',g.seasonLabel+' · '+g.league.name)),
       h('button.club-favourite',{'aria-label':'Favourite club','aria-pressed':String(!!m.favourite),title:'Favourite club',onclick:e=>{
         m.favourite=!m.favourite;e.currentTarget.textContent=m.favourite?'★':'☆';e.currentTarget.setAttribute('aria-pressed',String(m.favourite));this.autosave();
       }},m.favourite?'★':'☆')),

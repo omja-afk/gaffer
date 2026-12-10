@@ -9,7 +9,7 @@ export function managerFigure(manager, full = false) {
   const face = faces[manager.face] ? Number(manager.face) : 0;
   const outfit = Math.max(0,outfits.indexOf(manager.avatar));
   const box = h('span.coach-art',{class:full?'full':'head',dataset:{face,outfit},
-    'aria-label':name || 'Your manager'},h('span.coach-initials',(name || 'GAFFER').slice(0,1)));
+    'aria-label':name || 'Your manager'},h('span.coach-initials',(name || 'Manager').slice(0,1)));
   const img = h('img',{alt:name || 'Manager appearance',decoding:'async',
     onload:()=>{box.classList.add('ready');box.dataset.media='ready';},onerror:e=>{e.currentTarget.remove();box.classList.remove('ready');box.dataset.media='unavailable';}});
   if (face === 3) {

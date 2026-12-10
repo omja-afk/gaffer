@@ -61,7 +61,7 @@ export function pressRoom(app, phase, fixture) {
       sound('click');app.autosave();
     }},h('strong',label),h('small',hint),icon('next',16)));
   const room=h('section.press-room.broadcast-interview',
-    h('header.interview-mast',crest(game.club,24),h('strong','GAFFER TV'),h('span',post?'Mixed zone':'Press room'),
+    h('header.interview-mast',crest(game.club,24),h('strong','Special One TV'),h('span',post?'Mixed zone':'Press room'),
       h('div.interview-controls',audio,motion)),
     stage,h('div.interview-caption',post?match:null,h('span',fixture.competition || game.league.name)),
     h('div.interview-question',playerCard,

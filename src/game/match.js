@@ -777,8 +777,12 @@ function finish(state, rng) {
     }
   }
 
+  // A knockout settled after 90 minutes says how: the score alone reads as a draw.
+  const settled = state.shootout
+    ? ` after extra time. ${(state.penWinner === h.club.id ? h : a).club.name} win ${Math.max(...state.shootout)}–${Math.min(...state.shootout)} on penalties`
+    : state.extraTime ? ' after extra time' : '';
   push(state, state.minute, 'fulltime', 'big',
-       `Full time: ${h.club.name} ${h.goals}–${a.goals} ${a.club.name}.`);
+       `Full time: ${h.club.name} ${h.goals}–${a.goals} ${a.club.name}${settled}.`);
 }
 
 function result(state) {
