@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { loadEdition } from '../src/core/data.js';
 import { Game } from '../src/game/world.js';
-import { buildCup, drawCupRound, recordCupResult } from '../src/game/season.js';
+import { buildCup, drawCupRound, recordCupResult, resultFor, theName } from '../src/game/season.js';
 import { decisiveMargin } from '../src/game/europe.js';
 import { applyPreset } from '../src/game/tactics.js';
 import { makeRng } from '../src/core/rng.js';
@@ -24,6 +24,10 @@ import { makeRng } from '../src/core/rng.js';
 const store = new Map();
 globalThis.localStorage = {getItem:k => store.get(k) ?? null, setItem:(k,v) => store.set(k,v), removeItem:k => store.delete(k)};
 globalThis.fetch = async url => ({ ok:true, json:async () => JSON.parse(await readFile(new URL(url),'utf8')) });
+
+/* ---- Competition names that already carry "The" are not given another. */
+assert.equal(theName('The National Cup'), 'The National Cup');
+assert.equal(theName('Premier League'), 'the Premier League');
 
 /* ---- The bracket alone: a level score needs a shootout winner, never xG. */
 {
@@ -75,7 +79,18 @@ function checkUserReport(g) {
     if (!types.has('extra-time') || !types.has('shootout')) fail(`user tie ${r.competition}: report lacks extra-time/shootout events`);
     if (!r.decider || !r.shootout || !r.qualifier) fail(`user tie ${r.competition}: report lacks decider, shootout or qualifier`);
     if (!/penalties/.test(r.events.find(e => e.type === 'fulltime')?.text)) fail(`user tie ${r.competition}: full-time line omits penalties`);
+    // The saved result row and the inbox message say how the tie was settled.
+    const row = g.save.results.filter(x => x.mine).at(-1);
+    if (!row?.extraTime || !row.shootout || row.penWinner !== r.penWinner) fail(`user tie ${r.competition}: results row omits extra time or the shootout`);
+    const f = resultFor(row, g.club.id);
+    if (f.letter !== 'D' || !f.pens) fail(`user tie ${r.competition}: a shootout should read as a D with the shootout outcome beside it`);
+    const mail = g.save.inbox.find(m => m.kind === 'result' && /^\d+–\d+/.test(m.title));
+    const said = `${mail?.title} ${mail?.body}`;
+    if (!new RegExp(`${f.pens} \\d+–\\d+ on penalties`).test(mail?.title || '')) fail(`user tie: inbox headline "${mail?.title}" does not say ${f.pens} on penalties`);
+    if (/\bdraw\b/.test(mail?.title || '')) fail(`user tie: inbox headline "${mail?.title}" calls a shootout a draw`);
+    if (!/after extra time/.test(said)) fail(`user tie: inbox message omits extra time`);
   }
+  for (const m of g.save.inbox) if (/\bthe The\b/.test(`${m.title} ${m.body}`)) fail(`inbox doubles "the": ${m.title}`);
 }
 
 const careers = [

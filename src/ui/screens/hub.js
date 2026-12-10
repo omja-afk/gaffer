@@ -9,7 +9,7 @@ import { h, icon } from '../../core/dom.js';
 import { money, wage, fmtDate, ordinal, ovrClass } from '../../core/fmt.js';
 import { competitionBadge, toast, crest, portrait, panel, pageHead, formRun, ovrPill, meter, starRow, statStrip }
   from '../components.js';
-import { standings, positionOf } from '../../game/season.js';
+import { standings, positionOf, scoreLine } from '../../game/season.js';
 import { avgRating } from '../../game/progress.js';
 import { openPlayer } from './player.js';
 
@@ -199,8 +199,7 @@ function nextFixtureCard(app, next) {
           app.go('squad');
         } }, icon('tactics'), 'Set up the side')),
       h2h.length ? h('div.tiny.muted', { style: { marginTop: '10px' } },
-        'Recent meetings: ' + h2h.map((r) =>
-          `${r.hg}–${r.ag}`).join(', ')) : null));
+        'Recent meetings: ' + h2h.map((r) => scoreLine(r)).join(', ')) : null));
 }
 
 function miniTable(app) {

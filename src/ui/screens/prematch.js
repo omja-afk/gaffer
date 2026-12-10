@@ -4,6 +4,7 @@ import { fixtureFacts } from '../../game/matchfacts.js';
 import { venueBand } from './venue.js';
 import { pressRoom } from './press.js';
 import { rivalry } from '../../game/clubdata.js';
+import { resultFor, scoreLine } from '../../game/season.js';
 /* The hour before kick-off: who you are playing, what they are, who you have
  * picked, and what you say to them. Nothing here is a formality — the XI is
  * still editable, and the team talk moves the squad's morale, which the match
@@ -76,7 +77,7 @@ export function renderPreMatch(app) {
           absent.length ? h('p.tiny.dim','Unavailable · ' + absent.map((p) => p.name).join(', ')) : null);
       })), h('div.panel-body', (() => {
         const previous = g.save.results.filter((r) => [home.id,away.id].includes(r.homeId) && [home.id,away.id].includes(r.awayId));
-        return previous.length ? previous.slice(-3).map((r) => h('p',g.data.clubById.get(r.homeId).name + ' ' + r.hg + '–' + r.ag + ' ' + g.data.clubById.get(r.awayId).name)) : 'First meeting this season.';
+        return previous.length ? previous.slice(-3).map((r) => h('p',g.data.clubById.get(r.homeId).name + ' ' + scoreLine(r) + ' ' + g.data.clubById.get(r.awayId).name)) : 'First meeting this season.';
       })())));
 }
 
@@ -144,11 +145,7 @@ function recentForm(g, clubId) {
   return g.save.results
     .filter((r) => r.homeId === clubId || r.awayId === clubId)
     .slice(-5)
-    .map((r) => {
-      const mine = r.homeId === clubId ? r.hg : r.ag;
-      const th = r.homeId === clubId ? r.ag : r.hg;
-      return mine > th ? 'W' : mine === th ? 'D' : 'L';
-    });
+    .map((r) => resultFor(r, clubId).letter);
 }
 
 const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);

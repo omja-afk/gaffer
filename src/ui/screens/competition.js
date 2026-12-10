@@ -4,7 +4,7 @@ import { europeanTable, cupFixtures } from '../../game/europe.js';
 import { h, icon } from '../../core/dom.js';
 import { fmtDate, ordinal } from '../../core/fmt.js';
 import { competitionBadge, crest, formRun, panel, pageHead, statStrip } from '../components.js';
-import { standings, entriesOn, cupRoundName } from '../../game/season.js';
+import { standings, entriesOn, cupRoundName, resultFor, deciderNote } from '../../game/season.js';
 
 /* ----------------------------------------------------------------- table */
 
@@ -257,10 +257,11 @@ function resultRow(app, r, me) {
   const mineHome = r.homeId === me;
   const mine = r.mine;
   let outcome = '';
-  if (mine) {
-    const my = mineHome ? r.hg : r.ag, th = mineHome ? r.ag : r.hg;
-    outcome = my > th ? 'W' : my === th ? 'D' : 'L';
-  }
+  if (mine) outcome = resultFor(r, me).letter;
+  // How a knockout tie was settled, from our side when it is our match.
+  const settled = mine ? deciderNote(r, me)
+    : r.shootout ? `${g.data.clubById.get(r.penWinner)?.name} won ${Math.max(...r.shootout)}–${Math.min(...r.shootout)} on penalties`
+    : r.extraTime ? 'after extra time' : '';
 
   return h('div', {
     style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 14px',
@@ -270,9 +271,12 @@ function resultRow(app, r, me) {
     h('div.tiny.muted', { style: { width: '58px' } }, fmtDate(g.startYear, r.day, 'short')),
     crest(home, 20),
     h('span', { style: { flex: 1, fontSize: '13px' } }, home?.name),
-    h('span.num', { style: { minWidth: '44px', textAlign: 'center', fontSize: '15px' } },
-      `${r.hg}–${r.ag}`),
+    h('span.num', { style: { minWidth: '44px', textAlign: 'center', fontSize: '15px' },
+      title: settled || undefined },
+      `${r.hg}–${r.ag}`, settled ? h('span.tiny.muted', { style: { display: 'block', fontSize: '10px' } },
+        r.shootout ? `pens ${r.shootout[0]}–${r.shootout[1]}` : 'aet') : null),
     h('span', { style: { flex: 1, textAlign: 'right', fontSize: '13px' } }, away?.name),
     crest(away, 20),
-    outcome ? h('div.form-run', h(`i.${outcome}`, outcome)) : h('span', { style: { width: '19px' } }));
+    outcome ? h('div.form-run', { title: settled ? `${outcome === 'D' ? 'Draw' : outcome === 'W' ? 'Win' : 'Defeat'}, ${settled}` : undefined },
+      h(`i.${outcome}`, outcome)) : h('span', { style: { width: '19px' } }));
 }

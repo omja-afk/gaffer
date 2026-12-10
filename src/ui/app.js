@@ -1,6 +1,7 @@
 import { sections, currentSection, sectionItem } from './sections.js';
 import { managerFigure } from './manager.js';
 import { replyOptions } from '../game/story.js';
+import { resultFor } from '../game/season.js';
 import { renderFixtures } from './screens/competition.js';
 import { renderBriefing } from './screens/hub.js';
 import { showMoment, momentHistory } from './screens/splash.js';
@@ -130,10 +131,7 @@ export class App {
   }
   recentPoints(n = 5) {
     const g = this.game, me = g.club.id;
-    return g.save.results.filter((r) => r.mine).slice(-n).map((r) => {
-      const my = r.homeId === me ? r.hg : r.ag, th = r.homeId === me ? r.ag : r.hg;
-      return my > th ? 3 : my === th ? 1 : 0;
-    });
+    return g.save.results.filter((r) => r.mine).slice(-n).map((r) => resultFor(r, me).points);
   }
 
   /* The band across the top: who you are, what you have, and the one button
@@ -421,7 +419,8 @@ export class App {
             h('label', 'Final position'), h('b', ordinal(info.position))),
           h('div.hero-stat', h('label', 'Points'),
             h('b', String(g.save.table[g.save.manager.clubId].pts))),
-          h('div.hero-stat', h('label', 'Prize money'), h('b', money(info.prize)))),
+          h('div.hero-stat', { title: 'Added to next season\'s transfer budget' },
+            h('label', 'Prize money · transfer budget'), h('b', money(info.prize)))),
         h('p', info.met
           ? `You met the board's target. ${info.outcome.label}.`
           : `The board wanted ${g.myClubState().objective.text}. ${info.outcome.label}.`),

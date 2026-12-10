@@ -26,7 +26,7 @@ import { planTick } from './plans.js';
 import {
   buildFixtures, buildCalendar, buildCup, drawCupRound, recordCupResult, closeCupRound, ensureCupDeciders, singleLegDecider,
   cupRoundName, emptyRow, applyResult, standings, positionOf, entriesOn, windowOpen,
-  prizeMoney, leagueOutcome,
+  prizeMoney, leagueOutcome, resultFor, theName,
 } from './season.js';
 import {
   initPlayerState, dailyTick, applyMatchToPlayer, weeklyDevelopment, revalue, seasonPotentialReview,
@@ -576,7 +576,18 @@ export class Game {
     const s = this.save;
     for (const cid in s.clubs) {
       const ids = s.rosters[cid] || [];
-      const bill = ids.reduce((a, id) => a + (s.states[id]?.contract.wage || 0), 0);
+      let bill = 0;
+      for (const id of ids) {
+        const ps = s.states[id];
+        if (!ps) continue;
+        // A loanee costs the borrower only the agreed share; the parent club
+        // pays the rest, so the two always add up to the contracted wage.
+        const { borrower, parent } = loanWageSplit(ps);
+        bill += borrower;
+        if (parent && ps.loan.parentClubId !== cid && s.clubs[ps.loan.parentClubId]) {
+          s.clubs[ps.loan.parentClubId].balance -= parent;
+        }
+      }
       s.clubs[cid].balance -= bill;
       // Gate receipts and commercial income, roughly in line with reputation.
       const c = this.data.clubById.get(cid);
@@ -646,16 +657,16 @@ export class Game {
       if (cup.winner === this.save.manager.clubId) {
         wonTrophy(this, cup.name);
         this.post('board', `${cup.name} winners!`,
-          `You have won the ${cup.name}. The board are delighted and the city is celebrating.`);
+          `You have won ${theName(cup.name)}. The board are delighted and the city is celebrating.`);
         this.save.clubs[cup.winner].boardConfidence = clamp(
           this.save.clubs[cup.winner].boardConfidence + 0.2, 0, 1);
       } else {
-        this.post('result', `${w?.name} win the ${cup.name}`,
-          `${w?.name} have lifted the ${cup.name} this season.`);
+        this.post('result', `${w?.name} win ${theName(cup.name)}`,
+          `${w?.name} have lifted ${theName(cup.name)} this season.`);
       }
     } else if (wasAlive && !stillAlive) {
-      this.post('result', `Knocked out of the ${cup.name}`,
-        `Your ${cup.name} run is over. The league is where the season is won now.`);
+      this.post('result', `Knocked out of ${theName(cup.name)}`,
+        `Your ${cup.name.replace(/^the\s+/i, '')} run is over. The league is where the season is won now.`);
       this.save.clubs[this.save.manager.clubId].boardConfidence = clamp(
         this.save.clubs[this.save.manager.clubId].boardConfidence - 0.05, 0, 1);
     }
@@ -852,6 +863,10 @@ export class Game {
       mine: isMine,
       motm: res.motm,
       stats: isMine ? res.stats : undefined,
+      // A knockout tie level after 90 goes to extra time and then penalties.
+      // The score stays the score; these say how the tie was settled.
+      ...(res.extraTime ? { extraTime: true } : {}),
+      ...(res.shootout ? { shootout: res.shootout, penWinner: res.penWinner } : {}),
     });
 
 
@@ -877,10 +892,20 @@ export class Game {
       cs.fanConfidence = clamp(cs.fanConfidence + swing * 1.5, 0, 1);
       cs.balance += Math.round(this.club.capacity * (mineHome && !meta.neutral ? 42 : 0));
 
+      // A shootout is a draw in the score but settles the tie, so the message
+      // leads with who went through rather than calling it a draw.
+      const f = resultFor(s.results.at(-1), me);
+      const where = `${meta.neutral ? 'against' : mineHome ? 'at home to' : 'away at'} ${opp?.name}`;
+      const aet = f.aet ? ' after extra time' : '';
       const verb = my > theirs ? 'beat' : my === theirs ? 'drew with' : 'lost to';
-      this.post('result', `${my}–${theirs} ${my > theirs ? 'win' : my === theirs ? 'draw' : 'defeat'}`
-        + ` ${meta.neutral ? 'against' : mineHome ? 'at home to' : 'away at'} ${opp?.name}`,
-        `${this.club.name} ${verb} ${opp?.name} ${my}–${theirs} in the ${res.competition}.`
+      const headline = f.pens
+        ? `${my}–${theirs}, ${f.pens} ${f.shootout[0]}–${f.shootout[1]} on penalties ${where}`
+        : `${my}–${theirs} ${my > theirs ? 'win' : my === theirs ? 'draw' : 'defeat'}${aet} ${where}`;
+      const settled = f.pens
+        ? ` and ${f.pens === 'won' ? 'went through' : 'went out'} ${f.shootout[0]}–${f.shootout[1]} on penalties`
+        : '';
+      this.post('result', headline,
+        `${this.club.name} ${verb} ${opp?.name} ${my}–${theirs}${aet} in ${theName(res.competition)}${settled}.`
         + (res.motm ? ` ${this.base(res.motm.id)?.name} was the standout with a `
             + `${res.motm.rating.toFixed(1)} rating.` : ''));
     }
@@ -1039,10 +1064,10 @@ export class Game {
     const ps = this.state(playerId);
     if (!ps) return 0;
     if (!ps.loan) return ps.contract.wage;
-    const mine = ps.loan.parentClubId === this.save.manager.clubId;
-    return mine
-      ? Math.max(0, ps.contract.wage - (ps.loanWage ?? 0))   // we kept the rest
-      : (ps.loanWage ?? ps.contract.wage);                   // we pay our share
+    const { borrower, parent } = loanWageSplit(ps);
+    return ps.loan.parentClubId === this.save.manager.clubId
+      ? parent      // we kept the rest
+      : borrower;   // we pay our share
   }
 
   registrationRoom(wage, extraPlayers = 1) {
@@ -1398,6 +1423,9 @@ export class Game {
       const club = this.data.clubById.get(cid);
       const squad = this.roster(cid);
       if (squad.length >= 30) continue;
+      // A club already in the red does not add to its wage bill. Fees come out
+      // of the transfer budget, but every signing's wages come out of cash.
+      if (cs.balance < 0) continue;
 
       const slots = formationOf(cs.formation).slots.map((x) => x[0]);
       const moves = aiTransferPass({
@@ -1419,7 +1447,12 @@ export class Game {
 
         this.movePlayer(mv.playerId, mv.to);
         movedThisRound.add(mv.playerId);
-        ps.contract.wage = mv.wage;
+        // A move earns a rise, but only up to what the buying club pays its top
+        // earners (15% of its wage bill) or the wage he is already on. A flat
+        // 20% rise per move compounded: a keeper passed around the AI market
+        // reached €45m a week and sank a club €740m into debt in five seasons.
+        ps.contract.wage = Math.min(mv.wage,
+          Math.max(ps.contract.wage, Math.round((club?.wageBill || 0) * 0.15 / 500) * 500));
         delete ps.contract.wageOrigin;
         cs.budget -= mv.fee;
         if (s.clubs[fromId]) s.clubs[fromId].budget += mv.fee;
@@ -1498,7 +1531,10 @@ export class Game {
     const obj = s.clubs[me].objective;
     const met = pos <= obj.position;
 
-    s.clubs[me].balance += prize;
+    // As in a FIFA-style career, prize money boosts the transfer budget. The
+    // board resets that budget when the new season starts, so the prize is
+    // held here and added on top of the new kitty then (see startNextSeason).
+    s.clubs[me].prizeMoney = (s.clubs[me].prizeMoney || 0) + prize;
     s.clubs[me].boardConfidence = clamp(
       s.clubs[me].boardConfidence + (met ? 0.25 : -0.2), 0, 1);
 
@@ -1515,11 +1551,11 @@ export class Game {
     });
 
     this.post('board', `Season review — ${pos}${ordinalSuffix(pos)} place`,
-      `${this.club.name} finished ${pos}${ordinalSuffix(pos)} in the ${this.league.name} `
+      `${this.club.name} finished ${pos}${ordinalSuffix(pos)} in ${theName(this.league.name)} `
       + `on ${s.table[me].pts} points. ${outcome.label}. `
       + `${met ? 'The board are satisfied — you met the brief.'
               : 'The board expected better and have said so.'} `
-      + `Prize money of €${(prize / 1e6).toFixed(1)}m has been added to the budget.`);
+      + `Prize money of €${(prize / 1e6).toFixed(1)}m will be added to next season's transfer budget.`);
 
     s.seasonReview = { position: pos, size, outcome, prize, met, history: s.history.at(-1) };
     return { seasonEnd: s.seasonReview };
@@ -1711,8 +1747,19 @@ export class Game {
       if (!cs || !c) continue;
       const finishBonus = cid === s.manager.clubId
         ? 0.55 + cs.boardConfidence * 0.6 : 1;
-      const fromBank = Math.max(0, cs.balance) * 0.2;
+      // Debt counts against the kitty as surely as savings add to it; a club
+      // deep in the red used to be handed its full baseline budget regardless.
+      const fromBank = cs.balance * 0.2;
       cs.budget = Math.max(0, Math.round((c.budget * finishBonus + fromBank) / 100_000) * 100_000);
+      // Last season's league prize money goes into this season's transfer
+      // budget, after the board has set the baseline it would otherwise replace.
+      if (cs.prizeMoney) {
+        cs.budget += cs.prizeMoney;
+        if (cid === s.manager.clubId) {
+          s.finance.income.push({ season: s.seasonNo, day: 0, kind: 'prize money', amount: cs.prizeMoney });
+        }
+        delete cs.prizeMoney;
+      }
       cs.balance = Math.round(cs.balance * 0.65);
       cs.wageBudget = Math.round(c.wageBill * 1.18 * (0.95 + cs.boardConfidence * 0.2));
     }
@@ -1891,13 +1938,27 @@ export class Game {
     const me = positionOf(s.table, s.manager.clubId);
     if (this.rng() < 0.5) {
       this.post('news', `${leader?.name} set the pace`,
-        `${leader?.name} lead the ${this.league.name} on ${table[0].pts} points. `
+        `${leader?.name} lead ${theName(this.league.name)} on ${table[0].pts} points. `
         + `${this.club.name} sit ${me}${ordinalSuffix(me)}.`);
     }
   }
 }
 
 /* ------------------------------------------------------------- helpers */
+
+/**
+ * Who pays a player's wage this week. Without a loan it is all his club's. On
+ * loan, the borrower pays the agreed share (ps.loanWage, or the wage share if an
+ * older save never stored it) and the parent club pays whatever is left, so the
+ * two parts always add up to the contracted wage.
+ */
+export function loanWageSplit(ps) {
+  const wage = ps?.contract?.wage || 0;
+  if (!ps?.loan) return { borrower: wage, parent: 0 };
+  const share = ps.loanWage ?? Math.round(wage * (ps.loan.wageShare ?? 1));
+  const borrower = Math.min(wage, Math.max(0, share));
+  return { borrower, parent: wage - borrower };
+}
 
 function boardObjective(rank, size, diff, lastPosition) {
   // What the board wants is anchored on where the squad sits in the division.

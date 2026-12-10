@@ -1,5 +1,6 @@
 // Career decisions live in the save so the inbox, profile and match report agree.
 import { rivalry } from './clubdata.js';
+import { theName } from './season.js';
 
 const bound = (n) => Math.max(0, Math.min(1, n));
 const now = (g) => g.save.seasonNo * 500 + g.day;
@@ -142,7 +143,7 @@ export function pressQuestion(g, phase, fixture) {
     : pressure ? `With results under scrutiny, how will your side respond against ${opp.name}?`
     : transfer ? `Will rival interest in ${g.base(transfer.playerId).name} distract the squad against ${opp.name}?`
     : injury ? `How will you approach ${opp.name} without ${injury.name}?`
-    : `What do you expect from your side against ${opp.name} in the ${fixture.competition}?`;
+    : `What do you expect from your side against ${opp.name} in ${theName(fixture.competition)}?`;
   let playerId;
   if(phase==='post') {
     const report=g.save.lastMatchReport;
