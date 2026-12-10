@@ -191,8 +191,8 @@ export function squadRoleOf(ps, squadAvg) {
  * Keeping them separate — rather than one opaque "condition" number — is what
  * lets the profile show you *why* a man is playing below himself. */
 export const FACTORS = {
-  fitness:   { label: 'Condition',     f: (ps) => clamp(ps.fitness, 0.25, 1), neutral: 1 },
-  sharpness: { label: 'Match Fitness', f: (ps) => 0.80 + 0.20 * ps.sharpness, neutral: 1 },
+  fitness:   { label: 'Physical condition', f: (ps) => clamp(ps.fitness, 0.25, 1), neutral: 1 },
+  sharpness: { label: 'Match sharpness', f: (ps) => 0.80 + 0.20 * ps.sharpness, neutral: 1 },
   morale:    { label: 'Morale',        f: (ps) => 0.92 + 0.16 * ps.morale, neutral: 0.92 + 0.16 * 0.6 },
   form:      { label: 'Form',          f: (ps) => 0.96 + clamp((ps.form - 6.4) * 0.012, -0.04, 0.055),
                                        neutral: 0.96 },
@@ -241,7 +241,7 @@ export const formLabel = (ps) => band(ps.form,
 export const moraleLabel = (ps) => band(ps.morale,
   [[0.86, 'Ecstatic'], [0.68, 'Happy'], [0.46, 'Content'], [0.28, 'Unsettled'], [-1, 'Unhappy']]);
 export const sharpnessLabel = (ps) => band(ps.sharpness,
-  [[0.82, 'Sharp'], [0.6, 'Match Fit'], [0.38, 'Rusty'], [-1, 'Very Rusty']]);
+  [[0.82, 'Sharp'], [0.6, 'Match-ready'], [0.38, 'Rusty'], [-1, 'Very Rusty']]);
 export const conditionLabel = (ps) => (ps.injury ? 'Injured'
   : ps.bannedMatches > 0 ? 'Suspended'
   : band(ps.fitness, [[0.88, 'Ready to Play'], [0.72, 'Fit'], [0.55, 'Tired'], [-1, 'Exhausted']]));

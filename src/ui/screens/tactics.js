@@ -49,8 +49,8 @@ export function pitchView(app) {
     const other=usable && sixValues(usable);
     const labels={PAC:'Pace',SHO:'Shooting',PAS:'Passing',DRI:'Dribbling',DEF:'Defending',PHY:'Physical',DIV:'Diving',HAN:'Handling',KIC:'Kicking',REF:'Reflexes',SPD:'Speed',POS:'Positioning'};
     return h('div.detail-inner',h('header',portrait(p,90,g.data),h('div',h('small',(p.live?.shirtClub===g.club.id?'#'+p.live.shirtNumber+' · ':'')+p.pos+' · '+p.age+' years'),h('h2',p.name)),h('b',String(p.ovr)),radar),
-      h('div.selection-facts',fact('Fitness',Math.round((ps?.fitness ?? 1)*100)+'%'),
-        fact('Sharpness',Math.round((ps?.sharpness ?? 0)*100)+'%'),fact('Morale',Math.round((ps?.morale ?? 0)*100)+'%')),
+      h('div.selection-facts',fact('Physical condition',Math.round((ps?.fitness ?? 1)*100)+'%'),
+        fact('Match sharpness',Math.round((ps?.sharpness ?? 0)*100)+'%'),fact('Morale',Math.round((ps?.morale ?? 0)*100)+'%')),
       h('section.sheet-attributes',h('h3',usable?'Comparison · '+usable.name:'Player attributes'),sixValues(p).map(([key,n],i)=>
         h('div.attribute-line',h('span',labels[key] || key),h('div',h('i',{style:{width:n+'%',background:n>=80?'#91df87':n>=65?'#e7d079':'#df8c70'}})),
           h('b',String(n)),other && h('em',String(other[i][1]))))),
@@ -416,7 +416,7 @@ function slotNode(app, { index, slot, player },selectPlayer) {
     const ps=player.live, fitness=Math.round(ps.fitness*100);
     const state = ps.injury ? 'INJ' : ps.bannedMatches ? 'SUS' : ps.morale >= .7 ? '↑' : ps.morale < .45 ? '↓' : '→';
     const availability = ps.injury?.name || (ps.bannedMatches ? 'Suspended' : 'Available');
-    const condition = 'Fitness '+fitness+'% · Morale '+Math.round(ps.morale*100)+'% · '+availability;
+    const condition = 'Physical condition '+fitness+'% · Morale '+Math.round(ps.morale*100)+'% · '+availability;
     node.append(h('span.sheet-condition', { title: condition, 'aria-label': condition }, fitness+'% '+state));
   }
 

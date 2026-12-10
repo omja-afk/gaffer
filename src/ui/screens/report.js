@@ -22,7 +22,7 @@ export function matchConsequences(r) {
       ['tactics','Shape',a.formation+' · '+a.mentality],
       ['board','Board impact',(a.boardChange>0?'+':'')+a.boardChange+' pp'],
       ['injury','Medical report',a.injuries.join(', ') || 'No new injuries'],
-      ['squad','Below 72% fitness',a.tired.join(', ') || 'All above threshold']
+      ['squad','Below 72% physical condition',a.tired.join(', ') || 'All above threshold']
     ].map(([symbol,label,value])=>h('div',icon(symbol,20),h('small',label),h('b',value)))));
 
 }

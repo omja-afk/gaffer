@@ -172,12 +172,12 @@ the profile prints each with what it is worth in rating points:
 |---|---|
 | **Form** | the mean of his recent match ratings |
 | **Morale** | how he feels about the club, his minutes and his contract |
-| **Match Fitness** | sharpness — minutes in the legs, not freshness |
-| **Condition** | fatigue and injury |
+| **Match sharpness** | minutes in the legs, not freshness |
+| **Physical condition** | fatigue and injury |
 
 The deltas are read off the very multipliers the engine applies. If the card
 says −3 for morale, he is playing three points below himself for exactly that
-reason. The damping matters: a man at 70% condition is not 70% of a footballer,
+reason. The damping matters: a man at 70% physical condition is not 70% of a footballer,
 and an earlier version that forgot this reported Van Dijk as a 60.
 
 **Stats are kept by competition**, not pooled. Every counting stat goes through

@@ -22,7 +22,7 @@ export function developmentPanel(app, p) {
     panel.replaceChildren(h('h3','Development plan'), body);
     const plan = ps.plan;
     const quoteLine = (keys, quote) => keys.map((key,i) => skillName(key)+' +'+quote.gains[i].toFixed(2)+'/wk').join(' · ') +
-      ' · '+quote.fatigue+' fitness points per week';
+      ' · '+quote.fatigue+' physical condition points per week';
     if (plan) {
       const skills = plan.kind === 'skills';
       const quote = skills && focusQuote(ps,base,plan.keys,programme);

@@ -245,7 +245,7 @@ function squadWatch(app) {
   const squad = g.mySquad();
   const injured = squad.filter((p) => p.live?.injury);
   const banned = squad.filter((p) => p.live?.bannedMatches > 0);
-  const tired = squad.filter((p) => !p.live?.injury && p.condition < 0.7);
+  const tired = squad.filter((p) => !p.live?.injury && (p.live?.fitness ?? 1) < 0.75);
   const expiring = squad.filter((p) => p.live?.contract.years <= 1);
 
   const group = (title, list, render) => list.length ? h('div', { style: { marginBottom: '12px' } },
@@ -264,8 +264,8 @@ function squadWatch(app) {
       line(p, h('span.chip.bad', `${p.live.injury.days}d · ${p.live.injury.name}`))),
     group('Suspended', banned, (p) =>
       line(p, h('span.chip.warn', `${p.live.bannedMatches} match${p.live.bannedMatches > 1 ? 'es' : ''}`))),
-    group('Short of fitness', tired, (p) =>
-      line(p, meter(p.condition))),
+    group('Low physical condition', tired, (p) =>
+      line(p, meter(p.live.fitness))),
     group('Contract running down', expiring, (p) =>
       line(p, h('span.chip.warn', `${p.live.contract.years}y left`))),
   ].filter(Boolean);

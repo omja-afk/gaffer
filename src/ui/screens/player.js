@@ -142,7 +142,7 @@ function card(app, p, club) {
 /**
  * Why he is not his rating today.
  *
- * Form, morale, match fitness and condition are four separate things in a
+ * Form, morale, match sharpness and physical condition are four separate things in a
  * footballer and were one opaque number here. Each delta is read off the very
  * multiplier the engine applies, so the card cannot flatter a player the
  * simulation is quietly punishing — if it says −3 for morale, he is playing
@@ -161,8 +161,8 @@ function modifiers(p, ps) {
         `base ${b.base}`)),
     cell('Form', formLabel(ps), b.form),
     cell('Morale', moraleLabel(ps), b.morale),
-    cell('Match Fitness', sharpnessLabel(ps), b.sharpness),
-    cell('Condition', conditionLabel(ps), b.fitness));
+    cell('Match sharpness', sharpnessLabel(ps), b.sharpness),
+    cell('Physical condition', conditionLabel(ps), b.fitness));
 }
 
 const delta = (v) => h('span.num', {
@@ -327,7 +327,7 @@ function seasonPanel(app, p) {
         cell('Avg', s.apps ? avgRating(s).toFixed(2) : '—')),
       competitionTable(s),
       h('div', { style: { marginTop: '12px' } },
-        h('div.tiny.muted.up', { style: { marginBottom: '4px' } }, 'Match fitness'),
+        h('div.tiny.muted.up', { style: { marginBottom: '4px' } }, 'Physical condition'),
         meter(p.live.fitness),
         h('div.tiny.muted.up', { style: { margin: '8px 0 4px' } }, 'Match sharpness'),
         meter(p.live.sharpness),

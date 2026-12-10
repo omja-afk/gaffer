@@ -205,7 +205,7 @@ function hubDetail(app, p, hubTab, squadAvg) {
     body = facts(
       ['Age', String(ps?.age ?? p.age)],
       ['Height & weight', `${p.height}cm / ${p.weight}kg`],
-      ['Condition', ps ? conditionLabel(ps) : '—'],
+      ['Physical condition', ps ? conditionLabel(ps) : '—'],
       ['Form', ps ? `${formLabel(ps)} (${mod(b.form)})` : '—'],
       ['Squad role', ps ? squadRoleOf(ps, squadAvg).name : '—'],
       ['Minutes played', String(ps?.season.minutes ?? 0)]);
@@ -225,8 +225,8 @@ function hubDetail(app, p, hubTab, squadAvg) {
         h('span', h('i', 'TODAY'), String(b.effective)),
         h('span', h('i', 'FORM'), mod(b.form)),
         h('span', h('i', 'MORALE'), mod(b.morale)),
-        h('span', h('i', 'FITNESS'), Math.round(ps.fitness*100)+'%'),
-        h('span', h('i', 'SHARPNESS'), Math.round(ps.sharpness*100)+'% ('+mod(b.sharpness)+' OVR)')) : null),
+        h('span', { title: 'Physical condition' }, h('i', 'CONDITION'), Math.round(ps.fitness*100)+'%'),
+        h('span', { title: 'Match sharpness' }, h('i', 'SHARPNESS'), Math.round(ps.sharpness*100)+'% ('+mod(b.sharpness)+' OVR)')) : null),
     developmentPanel(app,p),
     h('div.pbig-body', body),
     h('div.pbig-selection',
@@ -289,7 +289,7 @@ function trainingView(app, squad) {
         return h('span.num', { style: { color: gap > 4 ? 'var(--good)' : 'var(--ink-3)' } },
           gap > 0 ? `+${gap}` : '—');
       } },
-    { key: 'fit', label: 'Fitness', width: '82px',
+    { key: 'fit', label: 'Condition', title: 'Physical condition', width: '82px',
       value: (p) => p.live?.fitness ?? 1,
       render: (p) => h('div',Math.round((p.live?.fitness ?? 1)*100)+'%',meter(p.live?.fitness ?? 1, 1, 0.78, 0.6)) },
     { key: 'status', label: '', width: '104px', sortable: false,
@@ -326,8 +326,8 @@ function trainingView(app, squad) {
               t.note ? h('div.tiny.muted', t.note) : null),
             h('span.chip.tiny', String(counts.get(t.id) || 0)),
             h('button.btn.sm', { onclick: () => setAll(t.id) }, 'All')))))),
-      panel('Fitness', h('div.panel-body',
-        stat('Below 75% fit', String(tired)),
+      panel('Physical condition', h('div.panel-body',
+        stat('Below 75% condition', String(tired)),
         stat('Injured', String(injured)),
         tired > 4
           ? h('p.tiny', { style: { color: 'var(--amber)', marginTop: '8px', lineHeight: 1.6 } },
@@ -396,11 +396,11 @@ const COLUMN_SETS = {
           value: (p) => p.live?.morale ?? 0,
           render: (p) => (p.live
             ? mod(moraleLabel(p.live), ovrBreakdown(p.live, p.ovr).morale) : '') },
-        { key: 'sharp', label: 'Match Fitness', width: '94px',
+        { key: 'sharp', label: 'Sharpness', title: 'Match sharpness', width: '94px',
           value: (p) => p.live?.sharpness ?? 0,
           render: (p) => (p.live
             ? mod(sharpnessLabel(p.live), ovrBreakdown(p.live, p.ovr).sharpness) : '') },
-        { key: 'cond', label: 'Condition', width: '104px',
+        { key: 'cond', label: 'Condition', title: 'Physical condition', width: '104px',
           value: (p) => p.live?.fitness ?? 1,
           render: (p) => h('div',
             h('div.tiny', { style: { marginBottom: '3px' } },

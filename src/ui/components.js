@@ -171,7 +171,7 @@ export function statusChip(player) {
   }
   if (ps.bannedMatches > 0) return h('span.chip.warn', icon('card'), `Ban ${ps.bannedMatches}`);
   if (ps.listed) return h('span.chip.warn', 'Listed');
-  // Match fitness is the honest number here — the composite "condition" also folds
+  // Physical condition is the honest number here — the composite "condition" also folds
   // in sharpness and morale, which is not what "tired" means to a manager.
   if (ps.fitness < 0.75) return h('span.chip.warn', 'Recovering');
   if (ps.sharpness < 0.4) return h('span.chip', 'Short of match sharpness');
@@ -276,6 +276,7 @@ export function dataTable(rows, columns, opts = {}) {
       `th${c.sortable === false ? '' : '.s'}${c.key === sortKey ? '.sorted' : ''}`,
       {
         style: { width: c.width || 'auto', textAlign: c.align || 'left' },
+        title: c.title || null,
         tabIndex:c.sortable===false?null:0,'aria-sort':c.key===sortKey?(dir===1?'ascending':'descending'):null,
         onkeydown:e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();e.currentTarget.click();}},
         onclick: c.sortable === false ? null : () => {

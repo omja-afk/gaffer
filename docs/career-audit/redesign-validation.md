@@ -1,6 +1,8 @@
-# GAFFER career redesign verification
+# Career redesign verification
 
-The Contemporary and Classic editions use the same career interface. Five destinations share a navigation rail on desktop and a horizontal menu on smaller screens. Each destination has one subsection menu. The standings and next fixture share the centre of Touchline. Team Room puts the selected player beside the formation, and Clubhouse places the saved manager beside the budget.
+> **Historical captures.** Every screenshot linked on this page was taken before the game was renamed from GAFFER to The Special One, so they show the old GAFFER branding and may show labels that have since changed. They are kept as a record of the redesign as it was verified at the time, not as a picture of the current interface. No new captures have been taken for this page.
+
+In The Special One, the Contemporary and Classic editions use the same career interface. Five destinations share a navigation rail on desktop and a horizontal menu on smaller screens. Each destination has one subsection menu. The standings and next fixture share the centre of Touchline. Team Room puts the selected player beside the formation, and Clubhouse places the saved manager beside the budget.
 
 ## Browser captures
 
@@ -15,7 +17,7 @@ The Contemporary and Classic editions use the same career interface. Five destin
 | Pre-match press conference | [Text interview](before-press-room.jpg) | [Press room](press-1366x768.jpg) | |
 | Post-match interview | [Text interview](before-mixed-zone.jpg) | [Mixed zone](postmatch-1366x768.jpg) | |
 
-A Liverpool career in 5-4-1 places Frimpong and Kerkez at wing-back and Van Dijk, Araujo and Gomez at centre-back. Each card has its own portrait or shirt, name and fitness bar. The bench is directly below. A narrower scouting view measured 592 pixels for both the results panel’s inner width and the table. The Buy button ends six pixels inside the panel. [Liverpool 5-4-1](liverpool-541.jpg) · [592-pixel results table](recruitment-narrow.jpg) · [Leicester’s budget](leicester-budget-1366x768.jpg)
+A Liverpool career in 5-4-1 places Frimpong and Kerkez at wing-back and Van Dijk, Araujo and Gomez at centre-back. Each card has its own portrait or shirt, name and physical condition bar. The bench is directly below. A narrower scouting view measured 592 pixels for both the results panel’s inner width and the table. The Buy button ends six pixels inside the panel. [Liverpool 5-4-1](liverpool-541.jpg) · [592-pixel results table](recruitment-narrow.jpg) · [Leicester’s budget](leicester-budget-1366x768.jpg)
 
 ## Career events and data
 

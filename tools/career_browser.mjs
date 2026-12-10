@@ -95,7 +95,7 @@ async function arsenalRegression(data) {
     el.value=value;el.dispatchEvent(new Event('change'));
   };
   for(const [i,key] of ['sprintSpeed','finishing','standTackle'].entries()) choose('[aria-label="Focus attribute '+(i+1)+'"]',key);
-  check(root.querySelector('.development-editor').textContent.includes('fitness points per week'),'Three chosen skills show their weekly rate and fitness cost');
+  check(root.querySelector('.development-editor').textContent.includes('physical condition points per week'),'Three chosen skills show their weekly rate and physical condition cost');
   press(/^Start skill focus$/);
   check(g.state(p.id).plan.keys.length===3 && root.querySelector('.development-editor progress').value===0,'Starting a focus immediately shows its saved progress');
   await scene('arsenal-development');
