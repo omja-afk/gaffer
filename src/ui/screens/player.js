@@ -1,3 +1,4 @@
+import { isGone, retiredSet } from '../../game/market.js';
 import { assignmentAt, roleById } from '../../game/roles.js';
 import { shapeOf } from '../../game/tactics.js';
 import { promiseMinutes, activePromise } from '../../game/story.js';
@@ -223,8 +224,10 @@ export function playerRadarPanel(p, compare = null) {
 function similarPlayers(app, p, limit = 6) {
   const source = sixValues(p).map((x) => x[1]);
   const group = posGroup(p.pos);
+  const retired = retiredSet(app.game);
   return app.game.data.players
-    .filter((q) => q.id !== p.id && (app.game.state(q.id)?.clubId ?? q.clubId)!==app.game.club.id && posGroup(q.pos) === group)
+    .filter((q) => q.id !== p.id && (app.game.state(q.id)?.clubId ?? q.clubId)!==app.game.club.id && posGroup(q.pos) === group
+      && !isGone(app.game, q, retired))
     .map((base) => {
       // Compute against the immutable record so opening a profile does not
       // allocate ~18,000 merged UI players. Only the six winners are hydrated.
