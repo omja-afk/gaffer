@@ -1,7 +1,6 @@
 import { divisionCountries } from '../../core/flags.js';
 import { appearanceEditor } from '../manager.js';
-import { audioGesture, crowd, mix } from '../../core/audio.js';
-import { setSetting } from '../../game/save.js';
+import { crowd } from '../../core/audio.js';
 /* The front end: continue a career, or start one — edition, league, club, manager. */
 
 import { h, icon, mount } from '../../core/dom.js';
@@ -39,7 +38,6 @@ export function renderSetup(root, { onStart, onLoad, saves = [], newCareer = fal
 
   function leave(fn,value) {crowd(0);fn(value);}
   const draw = () => {
-    if (state.step && state.ambience) {crowd(0);state.ambience=false;}
     mount(root,screen(state,draw,{onStart:v=>leave(onStart,v),onLoad:v=>leave(onLoad,v)}));
   };
   draw();
@@ -122,9 +120,6 @@ function careerEntry(saves, cb, s, draw, ed, other) {
             h('i', 'Start'), h('b', 'New career'),
             h('small', `${ed.label} · ${ed.season}`)),
           icon('next', 25))),
-      h('button.btn.sm.entry-sound',{'aria-pressed':String(!!s.ambience),onclick:()=>{
-        s.ambience=!s.ambience;if(s.ambience){setSetting('muted',false);audioGesture();mix();}crowd(s.ambience ? .15 : 0);draw();
-      }},s.ambience?'Mute tunnel ambience':'Play tunnel ambience'),
       h('div.entry-footnote',
         s.data && h('span',s.data.meta.playerCount.toLocaleString()+' players'), s.data && h('span',s.data.leagues.filter(l=>l.playable).length+' playable divisions'),
         h('span', 'Full season simulation'))),

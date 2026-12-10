@@ -6,6 +6,7 @@ import { matchConsequences, tacticalBreakdown } from './report.js';
 import { pressRoom } from './press.js';
 import { crowd, sound, mix, audioGesture, whistle, matchMoments } from '../../core/audio.js';
 import { stinger } from '../../core/music.js';
+import { stadium } from '../../core/stadium.js';
 /* Matchday: the live game. Minute-by-minute commentary, running stats, and the
  * touchline decisions — substitutions and a change of shape while it is happening. */
 
@@ -307,8 +308,9 @@ export function renderMatchday(app) {
     feedPitch(evs);
     crowd(evs.some((e) => e.type === 'goal') ? 1.5 : evs.some((e) => ['save','shot-off','penalty'].includes(e.type)) ? 0.85 : 0.32);
     const mineSide = mine === m.state.home ? 'home' : 'away';
-    matchMoments(evs, { mine: mineSide, minute: m.state.minute,
-      margin: (mine.goals - (mine === m.state.home ? m.state.away : m.state.home).goals) });
+    const margin = mine.goals - (mine === m.state.home ? m.state.away : m.state.home).goals;
+    matchMoments(evs, { mine: mineSide, minute: m.state.minute, margin });
+    stadium(evs, { side: mineSide, club: mine.club.id, rival: (mine === m.state.home ? m.state.away : m.state.home).club.id, minute: m.state.minute, margin });
     clockStart = performance.now();
     drawScore();
     drawEvents();

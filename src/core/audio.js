@@ -31,6 +31,8 @@ export function mix() {
 
 /** The shared graph, for the music engine. Null until a user gesture creates it. */
 export const audioParts = () => (ctx ? { ctx, music, ui, noise } : null);
+/** The match bus, for the stadium voices (src/core/stadium.js). */
+export const matchParts = () => (ctx && ctx.state === 'running' ? { ctx, match, noise } : null);
 export function crowd(level) {
   if (!ctx) return;
   if (!level) {

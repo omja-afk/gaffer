@@ -300,3 +300,7 @@ table.tbl,.central-standings table,.tactical-facts{background-color:#192723}
 .cb-actions .btn-sound{width:36px;padding:0;display:inline-grid;place-items:center}
 .cb-actions .btn-sound svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.9}
 .cb-actions .btn-sound[aria-pressed=false]{color:#8b98a8}
+.public-home .home-account{display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:flex-end}
+.public-home .home-signed{display:flex;flex-direction:column;align-items:flex-end;font-size:.85rem;color:#cfe3dc;line-height:1.2}
+.public-home .home-signed small{color:#8fa9a1;font-size:.75rem}
+@media(max-width:480px){.public-home .home-account{gap:8px}.public-home .home-signed small{display:none}}

@@ -26,10 +26,16 @@ export function renderLogin(root, onSignedIn, { newCareer = false, back } = {}) 
     // Redraws replace every control, so keep keyboard focus on the card: the
     // heading on first render (the screen was just swapped in), and again
     // whenever a redraw drops focus to the body.
-    const heading = h('h1', { tabindex: '-1' }, 'Sign in to play');
+    // Say what the sign-in is for: the Mourinho start and a new career are
+    // carried through it, so the player can see their choice was kept.
+    let special = false;
+    try { special = sessionStorage.getItem('gaffer.special') === '1'; } catch {}
+    const heading = h('h1', { tabindex: '-1' }, special ? 'Sign in to manage as José Mourinho' : newCareer ? 'Sign in to start a career' : 'Sign in to play');
+    const lead = special ? 'Once you are signed in, your career starts as the Special One: his name, look and nationality are filled in.'
+      : newCareer ? 'Once you are signed in, you choose your club.' : 'Your careers follow your account.';
     mount(root, h('main.setup.account-gate', h('div.login-card',
       h('div.setup-brand.compact', h('div', h('div.setup-mark', 'The Special One'), h('div.setup-tag', 'Football manager career · ' + edition().label))),
-      heading, h('p.dim', 'Your careers follow your account.'),
+      heading, h('p.dim', lead),
       authForm(ui, draw, onSignedIn, newCareer), legacyCleanup(),
       h('footer', back && h('button.btn.sm', { onclick: back }, 'Back to home'), h('a', { href: otherEdition().href }, otherEdition().label),
         h('a', { href: new URL('../../../privacy.html', import.meta.url).href }, 'Privacy')))));

@@ -2313,7 +2313,6 @@ details.panel > summary { cursor:pointer; padding:12px 16px; font:600 17px var(-
 .save-delete:focus-visible{opacity:1}
 .entry-empty p{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .entry-empty small{margin-left:auto}
-.entry-sound{align-self:start;justify-self:start;width:max-content;margin-top:10px}
 @media(prefers-reduced-motion:no-preference){html:not(.reduce-motion) .entry-hero{animation:tunnel-zoom 25s ease-in-out infinite alternate}
 @keyframes tunnel-zoom{from{background-size:auto 105%}
 to{background-size:auto 115%}}}
