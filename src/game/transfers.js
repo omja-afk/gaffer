@@ -174,6 +174,54 @@ export function projectedRole(player, squadPlayers) {
   return clamp(1 - better / 2.2, 0, 1);
 }
 
+/* ---------------------------------------------------------- squad depth */
+
+/**
+ * The natural-position cover every club has to carry. Headcount alone is not
+ * enough: a club can have twenty-four players and no goalkeeper, and the old
+ * rollover only ever counted heads. Groups go by a player's natural position,
+ * because a centre-back who can play full-back in a pinch is still one man.
+ *
+ * `fill` is the order positions are generated in when a club has to promote a
+ * youngster to plug the gap.
+ */
+export const DEPTH_GROUPS = [
+  { id: 'GK', label: 'goalkeepers', positions: ['GK'], min: 2, fill: ['GK'] },
+  { id: 'CB', label: 'centre-backs', positions: ['CB'], min: 3, fill: ['CB'] },
+  { id: 'FB', label: 'full-backs', positions: ['LB', 'RB', 'LWB', 'RWB'], min: 2, fill: ['LB', 'RB'] },
+  { id: 'CM', label: 'central midfielders', positions: ['CDM', 'CM', 'CAM'], min: 3, fill: ['CM', 'CDM', 'CAM'] },
+  { id: 'FW', label: 'forwards and wingers', positions: ['ST', 'CF', 'LF', 'RF', 'LW', 'RW', 'LM', 'RM'], min: 3, fill: ['ST', 'LW', 'RW'] },
+];
+const GROUP_OF = new Map(DEPTH_GROUPS.flatMap((g) => g.positions.map((p) => [p, g])));
+
+/** The depth group a natural position belongs to, or null. */
+export const depthGroup = (pos) => GROUP_OF.get(pos) || null;
+
+/** Natural-position counts for a list of positions: {GK: 2, CB: 4, ...}. */
+export function depthCounts(positions) {
+  const out = Object.fromEntries(DEPTH_GROUPS.map((g) => [g.id, 0]));
+  for (const pos of positions) {
+    const g = GROUP_OF.get(pos);
+    if (g) out[g.id]++;
+  }
+  return out;
+}
+
+/** Groups below their minimum, thinnest first, as [group, missing] pairs. */
+export function depthShortfall(positions) {
+  const counts = depthCounts(positions);
+  return DEPTH_GROUPS
+    .filter((g) => counts[g.id] < g.min)
+    .map((g) => [g, g.min - counts[g.id]])
+    .sort((a, b) => (a[0].id === 'GK' ? -1 : b[0].id === 'GK' ? 1 : b[1] - a[1]));
+}
+
+/** Can a club with these counts let a player of this natural position go? */
+export function canRelease(counts, pos) {
+  const g = GROUP_OF.get(pos);
+  return !g || (counts[g.id] ?? 0) > g.min;
+}
+
 /* ------------------------------------------------------------- AI market */
 
 /**
@@ -206,6 +254,24 @@ export function aiTransferPass(ctx, rng) {
   let spend = 0;
   const wanted = needs.slice(0, 3);
 
+  // What every selling club has left, by natural position. The candidate pool is
+  // built once per market round, so a player's club is read from his live state
+  // rather than from the pool: two buyers in one round must not between them
+  // strip a club of both its keepers.
+  let depth = null;
+  const depthOf = () => {
+    if (depth) return depth;
+    depth = new Map();
+    for (const p of candidates) {
+      const cid = states[p.id]?.clubId;
+      if (!cid || states[p.id].futureMove) continue;
+      const counts = depth.get(cid) || depth.set(cid, depthCounts([])).get(cid);
+      const g = depthGroup(p.pos);
+      if (g) counts[g.id]++;
+    }
+    return depth;
+  };
+
   for (const [slot, severity] of wanted) {
     if (rng() > clamp(0.18 + severity * 0.16, 0.1, 0.55)) continue;
 
@@ -214,10 +280,11 @@ export function aiTransferPass(ctx, rng) {
     const bar = best ? best.ovr : 60;
 
     const shortlist = candidates.filter((p) => {
-      if (p.clubId === club.id) return false;
       if (p.pos !== slot && !(p.alt || []).includes(slot)) return false;
       const ps = states[p.id];
-      if (!ps) return false;
+      if (!ps || !ps.clubId || ps.clubId === club.id) return false;
+      // No club sells the man who keeps it above its minimum cover.
+      if (!canRelease(depthOf().get(ps.clubId) || {}, p.pos)) return false;
       if (ps.ovr < bar - 1) return false;
       const price = askingPrice(ps, p, { squadRank: 0.5 });
       return price <= (budget - spend) * 0.72;
@@ -234,8 +301,16 @@ export function aiTransferPass(ctx, rng) {
     const fee = askingPrice(ps, target, { squadRank: 0.5 });
     if (fee > budget - spend) continue;
 
+    if (moves.some((m) => m.playerId === target.id)) continue;
+
     spend += fee;
-    moves.push({ playerId: target.id, from: target.clubId, to: club.id, fee,
+    const g = depthGroup(target.pos);
+    if (g) {
+      depthOf().get(ps.clubId)[g.id]--;
+      const mine = depthOf().get(club.id);
+      if (mine) mine[g.id]++;
+    }
+    moves.push({ playerId: target.id, from: ps.clubId, to: club.id, fee,
                  wage: Math.round(ps.contract.wage * 1.2 / 500) * 500 });
   }
   return moves;
@@ -306,15 +381,21 @@ const YOUTH_LAST = ['Varela', 'Okafor', 'Lindqvist', 'Moreau', 'Dubois', 'Kovač
 /**
  * An academy intake. Ratings are modest, ceilings are the point, and the odd one
  * is genuinely special — the same shape as a real youth pull.
+ *
+ * `forced` optionally names the position of each youngster in turn, for a club
+ * that is promoting a boy to cover a gap rather than taking whoever is next.
  */
-export function generateYouth(club, rng, nextId, count = 4) {
+export function generateYouth(club, rng, nextId, count = 4, forced = null) {
   const positions = ['GK', 'CB', 'LB', 'RB', 'CDM', 'CM', 'CAM', 'LM', 'RM', 'LW', 'RW', 'ST'];
   const out = [];
   const quality = clamp((club.rep - 30) / 70, 0.1, 1);
 
   for (let i = 0; i < count; i++) {
     const id = nextId + i;
-    const pos = positions[Math.floor(rng() * positions.length)];
+    // The roll is always made, so asking for a position does not shift the
+    // random stream for everything generated after it.
+    const rolled = positions[Math.floor(rng() * positions.length)];
+    const pos = forced?.[i] || rolled;
     const age = randInt(rng, 16, 18);
     const roll = rng();
     const ovr = Math.round(46 + quality * 10 + roll * 14);
